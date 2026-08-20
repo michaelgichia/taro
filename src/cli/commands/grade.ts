@@ -14,6 +14,7 @@ import {
   runGradeForTestFile,
 } from "#cli/commands/grade-runner.ts";
 import { logToStderr as log } from "#cli/commands/log.ts";
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 
 interface GradeCommandContext {
   runGradeTestFile?: (params: {
@@ -30,10 +31,6 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
     .argument("<test-file>", "Path to the test file that should be graded")
     .action(async (targetPath: string) => {
       try {
-        const rawProjectRoot = cwd();
-        const projectRoot = await realpath(rawProjectRoot).catch(
-          () => rawProjectRoot
-        );
         const rawTargetPath = resolve(targetPath);
         const pathStat = await stat(rawTargetPath).catch(() => null);
 
@@ -48,6 +45,10 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
 
         const resolvedTargetPath = await realpath(rawTargetPath).catch(
           () => rawTargetPath
+        );
+        const projectRoot = await resolveTaroPackageRoot(
+          resolvedTargetPath,
+          cwd()
         );
 
         if (pathStat.isDirectory()) {

@@ -28,7 +28,7 @@ This skill is intentionally example-driven:
 Read in this order:
 
 1. the target test file
-2. `.taro/state.json` if present
+2. resolve the test's nearest owning `package.json`, then read only `<package-root>/.taro/state.json` if present
 3. at most 4 nearby files that materially affect provider wrappers, fixtures, helper setup, or boundary support
 
 If that context is still ambiguous, say so directly instead of expanding the scan.
@@ -37,6 +37,7 @@ If that context is still ambiguous, say so directly instead of expanding the sca
 
 After scoring, persist a new `generatedTests` snapshot in `.taro/state.json`.
 
+- run from the target test's owning package root and never read or write a monorepo ancestor or sibling package's `.taro`
 - if `.taro/state.json` is missing, initialize a valid minimal state object first
 - compare existing history by normalized `generatedTests[].testFile`
 - reuse the latest matching `packagePath` and `recordingFile` when they exist
@@ -148,6 +149,7 @@ Typical movement:
 Return:
 
 - target file path
+- resolved package root and package-owned `.taro/state.json` path
 - surface scan summary
 - previous stored score and grade when present
 - per-dimension scores

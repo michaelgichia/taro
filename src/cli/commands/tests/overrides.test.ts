@@ -24,7 +24,10 @@ const {
 
 vi.mock("node:process", () => ({ cwd: cwdMock }));
 
-vi.mock("node:fs/promises", () => ({ writeFile: writeFileMock }));
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  writeFile: writeFileMock,
+}));
 
 vi.mock("#core/state.ts", () => ({
   runLoadOrBootstrapStateWorkflow: runLoadOrBootstrapStateWorkflowMock,

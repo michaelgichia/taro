@@ -13,21 +13,23 @@ Run Taro's initialization entrypoint. This is the recommended first runtime-nati
 
 ## Workflow
 
-1. Run `{{TARO_RUNTIME_COMMAND}} __init`.
-2. If the installed runtime launcher path is stale or missing before Taro starts:
+1. Resolve the package being initialized from its nearest owning `package.json`, change to that package root, and confirm the intended state path is `<package-root>/.taro/state.json`. Never initialize from a monorepo ancestor or sibling package.
+2. Run `{{TARO_RUNTIME_COMMAND}} __init` from that package root.
+3. If the installed runtime launcher path is stale or missing before Taro starts:
    - Do not claim the Codex skill install is missing just because the launcher path is stale.
    - For local development from a Taro checkout, tell the user to rerun `npm run build:codex` from that checkout.
    - For package installs, tell the user to rerun `npx @tr-rtl/cli@latest --codex --global` or the equivalent local install flow.
-3. Report the command run and the important output or blocker.
-4. If the user wants maintenance or owned-asset repair later, route them to `$@tr-rtl/cli-refresh`.
-5. If initialization succeeds and the user has a Testing Library Recorder `.js` export, route them to `$@tr-rtl/cli-gen`.
-6. If they only need routing help, use `$@tr-rtl/cli-help`.
+4. Report the resolved package root, state path, command run, and important output or blocker.
+5. If the user wants maintenance or owned-asset repair later, route them to `$@tr-rtl/cli-refresh`.
+6. If initialization succeeds and the user has a Testing Library Recorder `.js` export, route them to `$@tr-rtl/cli-gen`.
+7. If they only need routing help, use `$@tr-rtl/cli-help`.
 
 ## Response Contract
 
 Return:
 
 - the command you ran
+- the resolved package root and package-owned `.taro/state.json` path
 - whether initialization completed or what blocked it
 - whether the blocker was a stale runtime launcher versus a missing Codex skill install
 - the next runtime entrypoint to use

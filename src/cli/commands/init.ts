@@ -2,6 +2,7 @@ import { cwd } from "node:process";
 
 import { Command } from "commander";
 
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { formatStateSummary, initTaroState } from "#core/state.ts";
 
 export function createInitCommand(): Command {
@@ -12,7 +13,7 @@ export function createInitCommand(): Command {
       "Internal runtime-only state initializer for brownfield repositories"
     )
     .action(async () => {
-      const projectRoot = cwd();
+      const projectRoot = await resolveTaroPackageRoot(cwd());
       const result = await initTaroState(projectRoot);
       for (const line of formatStateSummary(result.summary, "init")) {
         console.log(line);

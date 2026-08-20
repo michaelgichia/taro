@@ -63,8 +63,8 @@ import {
   resolveOptionalFilePath,
   resolveVisualAuthStorageStatePath,
 } from "#cli/commands/visual-auth.ts";
-import { normalizeJsBaseline } from "#core/baseline-normalizer.ts";
 import { walkBabelAst as walk } from "#core/babel-utils.ts";
+import { normalizeJsBaseline } from "#core/baseline-normalizer.ts";
 import {
   applyBoundarySupport,
   materializeBoundarySupport,
@@ -79,6 +79,7 @@ import type { Finding } from "#core/findings-reporter.ts";
 import { emitQuerySummary, generateTestFromGroups } from "#core/generator.ts";
 import { loadInput } from "#core/input-loader.ts";
 import { parseJsRecording } from "#core/js-parser.ts";
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { analyzeRecording } from "#core/recording-intelligence.ts";
 import {
   appendGeneratedTestRecord,
@@ -450,7 +451,10 @@ function toMovedRelativeModuleSpecifier(
   fromDir: string,
   absoluteTargetPath: string
 ): string {
-  const relativePath = relative(fromDir, absoluteTargetPath).replace(/\\/g, "/");
+  const relativePath = relative(fromDir, absoluteTargetPath).replace(
+    /\\/g,
+    "/"
+  );
   return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
 }
 
@@ -459,7 +463,10 @@ function isMockCallExpression(node: t.CallExpression): boolean {
     return false;
   }
 
-  if (!t.isIdentifier(node.callee.object) || !t.isIdentifier(node.callee.property)) {
+  if (
+    !t.isIdentifier(node.callee.object) ||
+    !t.isIdentifier(node.callee.property)
+  ) {
     return false;
   }
 
@@ -507,11 +514,7 @@ function rewriteRelativeModuleSpecifiersForMove(params: {
       absoluteTargetPath
     );
     const quote = source[start] === "'" ? "'" : '"';
-    replacements.push({
-      end,
-      start,
-      value: `${quote}${nextValue}${quote}`,
-    });
+    replacements.push({ end, start, value: `${quote}${nextValue}${quote}` });
   };
 
   let ast: t.File;
@@ -609,8 +612,13 @@ async function appendSelectedTargetOutputRecord(params: {
   projectRoot: string;
   scoreResult: ScoreResult;
 }): Promise<void> {
-  const { componentPath, outputPath, packageProfile, projectRoot, scoreResult } =
-    params;
+  const {
+    componentPath,
+    outputPath,
+    packageProfile,
+    projectRoot,
+    scoreResult,
+  } = params;
 
   try {
     await appendGeneratedTestRecord(projectRoot, {
@@ -1387,10 +1395,7 @@ async function resolveTargetOutputPath(params: {
     targetPath: componentPath,
     projectRoot,
   });
-  return resolveTargetOutputPathFromContext({
-    componentPath,
-    packageProfile,
-  });
+  return resolveTargetOutputPathFromContext({ componentPath, packageProfile });
 }
 
 async function buildDirectoryLoopTracker(params: {
@@ -1609,10 +1614,6 @@ export function createTargetCommand(
     )
     .action(async (componentFile: string) => {
       try {
-        const rawProjectRoot = cwd();
-        const projectRoot = await realpath(rawProjectRoot).catch(
-          () => rawProjectRoot
-        );
         const rawComponentPath = resolve(componentFile);
         const rawCommandOptions = target.opts<RawCommandOptions>();
         const minScore = parseMinScoreOption(rawCommandOptions.minScore);
@@ -1634,6 +1635,7 @@ export function createTargetCommand(
         const componentPath = await realpath(rawComponentPath).catch(
           () => rawComponentPath
         );
+        const projectRoot = await resolveTaroPackageRoot(componentPath, cwd());
         const runDirectoryLoopComponent =
           context.runDirectoryLoopComponent ??
           runDirectoryLoopComponentInSubprocess;

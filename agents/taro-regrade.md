@@ -29,6 +29,7 @@ This skill is example-driven:
 
 ## Guardrails
 
+- resolve the target's nearest owning `package.json`, run from that package root, and use only its `.taro`; never read or write a monorepo ancestor or sibling package's state
 - never invent a missing `recordingFile`; reuse the latest matching value when it exists, otherwise store `null`
 - always append a fresh `generatedTests` record for the current score
 - compare against the latest matching `generatedTests` record for the target `testFile`, with legacy `gradedTests` used only as metadata fallback when no canonical snapshot exists yet
@@ -144,6 +145,7 @@ Expected result:
 Return:
 
 - target file path or directory path
+- resolved package root and package-owned `.taro/state.json` or `.taro/directory-loop/` path
 - whether the run used single-file mode or `--directory-loop`
 - for single-file mode: whether a stored score record was matched
 - for single-file mode: previous score and grade when present

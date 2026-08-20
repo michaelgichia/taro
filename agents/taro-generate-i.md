@@ -75,10 +75,11 @@ When you do repo inspection beyond Taro's own console output, report:
 ## Preflight
 
 1. Accept only Testing Library Recorder `.js` exports.
-2. Taro must write the generated test next to the inferred component when it can resolve the owning render target.
-3. If the render target stays unresolved, keep the fallback boundary-draft output next to the recording.
-4. If that intended output file already exists, assess whether the existing test already covers the Recorder flow and whether the new generation improves quality. Keep the existing file when it already matches or exceeds the candidate; otherwise update it in place and report why.
-5. This entrypoint is for runs that should force interactive auth recovery when browser inspection hits sign-in.
+2. Resolve the package that owns the target component from its nearest `package.json`, run Taro from that package root, and use only `<package-root>/.taro`. Never use a monorepo ancestor or sibling package's `.taro` as fallback state.
+3. Taro must write the generated test next to the inferred component when it can resolve the owning render target.
+4. If the render target stays unresolved, keep the fallback boundary-draft output next to the recording, but do not persist state until the owning package is known.
+5. If that intended output file already exists, assess whether the existing test already covers the Recorder flow and whether the new generation improves quality. Keep the existing file when it already matches or exceeds the candidate; otherwise update it in place and report why.
+6. This entrypoint is for runs that should force interactive auth recovery when browser inspection hits sign-in.
 
 ## Generation Workflow
 
@@ -123,6 +124,7 @@ Report:
 
 - the command you ran
 - the generated test path
+- the resolved package root and package-owned `.taro/state.json` path
 - the score and grade
 - whether manual review is required
 - the top blockers

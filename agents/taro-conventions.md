@@ -7,6 +7,16 @@ description: "Explain and stabilize how Taro learns project test conventions fro
 
 Invoke this skill with `$@tr-rtl/cli-conventions`.
 
+## Package-owned configuration
+
+Resolve the package that owns the target file by walking upward to the nearest `package.json`. Read and write Taro files only under that package root:
+
+- `<package-root>/.taro/state.json`
+- `<package-root>/.taro/overrides.json`
+- `<package-root>/.taro/directory-loop/`
+
+Run Taro from the owning package root. Never create or reuse `.taro` from a monorepo ancestor or sibling package. If multiple `.taro` directories exist, select only the owning package's directory and report ancestor state as misplaced rather than treating it as a fallback.
+
 ## What `.taro/state.json` Controls
 
 Taro reads `.taro/state.json` on generation and resolves a package-scoped profile for the target recording/output path. Key learned signals include:
@@ -22,7 +32,7 @@ Taro reads `.taro/state.json` on generation and resolves a package-scoped profil
 | `packages.<path>.boundaryProfiles[]` | learned from repo | Captures collaborator boundary strategy, canonical support module, confidence, and reusable exports |
 | `packages.<path>.boundaryExemplars[]` | learned from repo | Tells Taro which real tests to derive future boundary structure from |
 
-Taro accumulates this knowledge from existing tests during `init`, `refresh`, and post-generation refresh. Commit `.taro/state.json` to your repo when you want that learning to persist for all team members.
+Taro accumulates this knowledge from existing tests during `init`, `refresh`, and post-generation refresh. Commit the owning package's `.taro/state.json` when you want that learning to persist for all team members.
 
 ## What `.taro/overrides.json` Controls
 
@@ -39,7 +49,7 @@ When repo evidence is ambiguous, `.taro/overrides.json` can pin package-level po
 
 ## Investigation Workflow
 
-1. Check whether `.taro/state.json` exists. If it is missing, the fix is to run `init`. `gen` can bootstrap lightly, but that is a fallback, not the preferred brownfield workflow.
+1. Resolve the target's nearest owning package and check whether `<package-root>/.taro/state.json` exists. If it is missing, run `init` from that package root. `gen` can bootstrap lightly, but that is a fallback, not the preferred brownfield workflow.
 2. Sample nearby existing tests when repo context is available.
 3. Compare generated output against local patterns for runner, imports, render helpers, user-event setup, collaborator boundaries, naming, and file placement.
 4. Explain whether the mismatch comes from learned package state, explicit overrides, missing examples, or a current Taro limitation.

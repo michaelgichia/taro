@@ -13,16 +13,18 @@ Run Taro's maintenance entrypoint after `@tr-rtl/cli` is already installed.
 
 ## Workflow
 
-1. Run `{{TARO_RUNTIME_COMMAND}} __refresh`.
-2. Report the command run and the important output or blocker.
-3. Use this for maintenance, resync, and owned-asset repair.
-4. If this is a fresh install or reinstall, tell the user to start with `$@tr-rtl/cli-init`.
-5. If refresh succeeds and they want to generate a test next, route them to `$@tr-rtl/cli-gen` or `$@tr-rtl/cli-help`.
+1. Resolve the package being refreshed from its nearest owning `package.json`, change to that package root, and confirm Taro will use `<package-root>/.taro`. Never refresh state from a monorepo ancestor or sibling package.
+2. Run `{{TARO_RUNTIME_COMMAND}} __refresh` from that package root.
+3. Report the resolved package root, state path, command run, and important output or blocker.
+4. Use this for maintenance, resync, and owned-asset repair.
+5. If this is a fresh install or reinstall, tell the user to start with `$@tr-rtl/cli-init`.
+6. If refresh succeeds and they want to generate a test next, route them to `$@tr-rtl/cli-gen` or `$@tr-rtl/cli-help`.
 
 ## Response Contract
 
 Return:
 
 - the command you ran
+- the resolved package root and package-owned `.taro/state.json` path
 - whether refresh completed or what blocked it
 - the next runtime entrypoint to use

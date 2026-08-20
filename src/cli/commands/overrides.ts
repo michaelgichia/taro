@@ -4,6 +4,7 @@ import { cwd } from "node:process";
 import { Command } from "commander";
 import pc from "picocolors";
 
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { runLoadOrBootstrapStateWorkflow } from "#core/state.ts";
 import {
   ensureProjectStateDir,
@@ -137,7 +138,7 @@ export function createOverridesCommand(): Command {
       "Print the generated .taro/overrides.json payload instead of writing it"
     )
     .action(async (options: OverridesCommandOptions) => {
-      const projectRoot = cwd();
+      const projectRoot = await resolveTaroPackageRoot(cwd());
       const result = await runLoadOrBootstrapStateWorkflow(projectRoot);
       const scaffold = buildSuggestedOverrides(result.state);
       const packageCount = Object.keys(scaffold.packages ?? {}).length;

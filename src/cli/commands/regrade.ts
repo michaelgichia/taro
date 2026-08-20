@@ -22,6 +22,7 @@ import {
   updateDirectoryLoopTrackerStatus,
   writeDirectoryLoopTracker,
 } from "#cli/commands/target-directory-tracker.ts";
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { runLoadOrBootstrapStateWorkflow } from "#core/state.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
 
@@ -205,10 +206,6 @@ export function createRegradeCommand(
     )
     .action(async (targetPath: string) => {
       try {
-        const rawProjectRoot = cwd();
-        const projectRoot = await realpath(rawProjectRoot).catch(
-          () => rawProjectRoot
-        );
         const rawTargetPath = resolve(targetPath);
         const commandOptions = regrade.opts<CommandOptions>();
 
@@ -224,6 +221,10 @@ export function createRegradeCommand(
 
         const resolvedTargetPath = await realpath(rawTargetPath).catch(
           () => rawTargetPath
+        );
+        const projectRoot = await resolveTaroPackageRoot(
+          resolvedTargetPath,
+          cwd()
         );
 
         if (pathStat.isDirectory()) {

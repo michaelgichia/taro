@@ -38,6 +38,7 @@ import { logToStderr as log } from "#cli/commands/log.ts";
 import { formatScore, parseMinScoreOption } from "#cli/commands/min-score.ts";
 import { buildMockReviewFindings } from "#cli/commands/mock-review-findings.ts";
 import type { Finding } from "#core/findings-reporter.ts";
+import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import type { ReplayStepDebugTrace } from "#core/resolver.ts";
 import type { SelectorResolutionResult } from "#types/recording.ts";
 
@@ -332,7 +333,7 @@ export function createGenerateCommand(
     )
     .action(async (file: string) => {
       const filePath = resolve(file);
-      const projectRoot = cwd();
+      const projectRoot = await resolveTaroPackageRoot(cwd());
       const rawCommandOptions = generate.opts<{
         auth?: string;
         debugSelectors?: boolean;
