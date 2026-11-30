@@ -17,9 +17,7 @@ export interface ExistingTestSummaryInput {
   testFile: string;
 }
 
-export function isTestFilePath(filePath: string): boolean {
-  return /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(filePath);
-}
+export { isTestFilePath } from "#core/test-discovery.ts";
 
 function formatHistorySource(source: "graded" | "generated" | null): string {
   if (source === "generated") {

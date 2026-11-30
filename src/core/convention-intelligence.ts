@@ -1,6 +1,7 @@
-import { readdir, readFile } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { extname, relative } from "node:path";
 
+import { findTestFiles } from "#core/test-discovery.ts";
 import type {
   ConventionFile,
   ConventionsSchema,
@@ -10,49 +11,11 @@ import type {
 import { DEFAULT_CONVENTIONS } from "#types/conventions.ts";
 import type { RepoRenderTargetCandidate } from "#types/state.ts";
 
-const SKIP_DIRS = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  ".taro",
-  "coverage",
-  ".next",
-  ".nuxt",
-]);
-
-const TEST_FILE_REGEX = /\.(test|spec)\.(ts|tsx|js|jsx)$/;
+export { findTestFiles } from "#core/test-discovery.ts";
 
 export interface TestFileContent {
   path: string;
   content: string;
-}
-
-export async function findTestFiles(root: string): Promise<string[]> {
-  const results: string[] = [];
-
-  async function walk(dir: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      const fullPath = join(dir, entry.name);
-
-      if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) {
-          await walk(fullPath);
-        }
-      } else if (entry.isFile() && TEST_FILE_REGEX.test(entry.name)) {
-        results.push(fullPath);
-      }
-    }
-  }
-
-  await walk(root);
-  return results;
 }
 
 export async function readTestFiles(root: string): Promise<TestFileContent[]> {

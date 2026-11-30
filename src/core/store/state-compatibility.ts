@@ -39,6 +39,7 @@ import {
   makeTestFileRow,
   readTestContentHash,
 } from "#core/store/snapshot.ts";
+import { classifyTestSource } from "#core/test-discovery.ts";
 import type {
   TaroGeneratedTestRecord,
   TaroPackageProfile,
@@ -219,8 +220,13 @@ async function toPackageProfile(
       const code = await readFile(join(projectRoot, path), "utf8").catch(
         () => ""
       );
-      return /(?:\bfrom\s*|\brequire\(\s*|\bimport\s*)["']@testing-library\/react["']/u.test(
-        code
+      return (
+        classifyTestSource(
+          code,
+          join(projectRoot, path),
+          projectRoot,
+          profile.renderHelpers
+        ) === "rtl"
       );
     })
   );
