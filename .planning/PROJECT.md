@@ -27,8 +27,11 @@ Taro should produce repo-aware, auditable RTL output and score history that make
 ### Out of Scope
 
 - Parallel regrading across multiple workers — the existing directory-loop model is sequential and avoids tracker/state conflicts.
-- Changing the scoring rubric or letter-grade thresholds — this milestone extends orchestration, not evaluation policy.
 - Replacing the Markdown tracker with a database or UI dashboard — current batch UX is file-based under `.taro/directory-loop/`.
+
+### Was out of scope in v1.0, reversed in V2
+
+Changes to the scoring rubric and letter-grade thresholds were out of scope in v1.0. V2 introduces a new scoring rubric and retains the existing letter-grade thresholds.
 
 ## Context
 
