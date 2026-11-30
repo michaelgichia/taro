@@ -15,7 +15,11 @@ import {
 } from "#core/query-policy.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
 import { applyDeductions, GENERATION_CAPS } from "#core/rubric.ts";
-import { clampScore, toGrade } from "#core/score-utils.ts";
+import {
+  clampScore,
+  IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
+  toGrade,
+} from "#core/score-utils.ts";
 import type { QueryResult } from "#types/recording.ts";
 import type {
   GenerationScoreResult,
@@ -66,6 +70,7 @@ interface TestBlockMetrics {
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
+  implementationDetailAssertionCount: number;
 }
 
 interface DescribeBlockMetrics {
@@ -73,14 +78,11 @@ interface DescribeBlockMetrics {
   bodyText: string;
 }
 
-interface TestCodeAnalysis {
+interface TestCodeAnalysis extends TestBlockMetrics {
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
   testIdQueryCountFromCode: number;
-  strongAssertionCount: number;
-  presenceAssertionCount: number;
-  visibilityAssertionCount: number;
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
   unverifiedScenarioCount: number;
@@ -429,6 +431,7 @@ function collectTestBlockMetrics(
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
+    implementationDetailAssertionCount: 0,
   };
 
   walk(
@@ -440,6 +443,16 @@ function collectTestBlockMetrics(
 
       const matcherName = extractMatcherName(candidate);
       if (!matcherName) {
+        return;
+      }
+
+      if (
+        matcherName === "toHaveClass" ||
+        matcherName === "toHaveStyle" ||
+        (matcherName === "toHaveAttribute" &&
+          getStringLiteralValue(candidate.arguments[0]) === "class")
+      ) {
+        metrics.implementationDetailAssertionCount += 1;
         return;
       }
 
@@ -509,7 +522,7 @@ function analyzeTestCode(
   const ast = parseCode(code);
   if (!ast) {
     const strongAssertionCount = countMatches(
-      code,
+      code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
       /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
     );
     const presenceAssertionCount = countMatches(code, /\.toBeInTheDocument\(/g);
@@ -522,6 +535,10 @@ function analyzeTestCode(
       strongAssertionCount,
       presenceAssertionCount,
       visibilityAssertionCount,
+      implementationDetailAssertionCount: countMatches(
+        code,
+        IMPLEMENTATION_DETAIL_ASSERTION_REGEX
+      ),
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
       unverifiedScenarioCount: 0,
@@ -619,6 +636,10 @@ function analyzeTestCode(
     (total, block) => total + block.visibilityAssertionCount,
     0
   );
+  const implementationDetailAssertionCount = testBlocks.reduce(
+    (total, block) => total + block.implementationDetailAssertionCount,
+    0
+  );
 
   return {
     describeCount,
@@ -628,25 +649,29 @@ function analyzeTestCode(
     strongAssertionCount,
     presenceAssertionCount,
     visibilityAssertionCount,
+    implementationDetailAssertionCount,
     visibilityOnlyTestCount: testBlocks.filter((block) => {
       return (
         block.visibilityAssertionCount > 0 &&
         block.strongAssertionCount === 0 &&
-        block.presenceAssertionCount === 0
+        block.presenceAssertionCount === 0 &&
+        block.implementationDetailAssertionCount === 0
       );
     }).length,
     presenceOnlyTestCount: testBlocks.filter((block) => {
       return (
         block.presenceAssertionCount > 0 &&
         block.strongAssertionCount === 0 &&
-        block.visibilityAssertionCount === 0
+        block.visibilityAssertionCount === 0 &&
+        block.implementationDetailAssertionCount === 0
       );
     }).length,
     unverifiedScenarioCount: testBlocks.filter(
       (block) =>
         block.strongAssertionCount +
           block.presenceAssertionCount +
-          block.visibilityAssertionCount ===
+          block.visibilityAssertionCount +
+          block.implementationDetailAssertionCount ===
         0
     ).length,
     fireEventCount,
@@ -1089,6 +1114,7 @@ function collectReasons(params: {
 
   if (
     signals.strongAssertionCount === 0 &&
+    analysis.implementationDetailAssertionCount === 0 &&
     (signals.presenceAssertionCount > 0 || signals.visibilityAssertionCount > 0)
   ) {
     reasons.push(
@@ -1106,7 +1132,8 @@ function collectReasons(params: {
   const hasNoRecognizedAssertion =
     signals.strongAssertionCount +
       signals.presenceAssertionCount +
-      signals.visibilityAssertionCount ===
+      signals.visibilityAssertionCount +
+      analysis.implementationDetailAssertionCount ===
     0;
   if (hasNoRecognizedAssertion) {
     reasons.push(
@@ -1128,6 +1155,19 @@ function collectReasons(params: {
         "negative",
         75,
         "A scenario needs a verifiable outcome for the behavior it describes.",
+        "advisory"
+      )
+    );
+  }
+
+  if (analysis.implementationDetailAssertionCount > 0) {
+    reasons.push(
+      createReason(
+        "implementation-detail-assertions",
+        "assertionSpecificity",
+        "negative",
+        40,
+        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
         "advisory"
       )
     );

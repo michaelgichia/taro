@@ -19,6 +19,12 @@ function entry(
 export const REASON_CATALOG: Readonly<
   Partial<Record<string, ReasonDescription>>
 > = {
+  "implementation-detail-assertions": entry(
+    "Class or style assertion",
+    "assertions",
+    "advisory",
+    "Assert a user-observable result that survives a restyle and use a real browser to verify layout because jsdom does not compute it."
+  ),
   "module-mock-replaces-exports": entry(
     "Package mock replaces exports",
     "boundaries",

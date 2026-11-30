@@ -1,6 +1,9 @@
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
 import { applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
-import { toGrade } from "#core/score-utils.ts";
+import {
+  IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
+  toGrade,
+} from "#core/score-utils.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -141,7 +144,10 @@ function collectSignals(code: string): ExistingTestGradeSignals {
     querySelectorCount: countMatches(code, QUERY_SELECTOR_REGEX),
     positionalRoleQueryCount: countMatches(code, POSITIONAL_ROLE_QUERY_REGEX),
     payloadAssertionCount: countMatches(code, PAYLOAD_ASSERTION_REGEX),
-    strongAssertionCount: countMatches(code, STRONG_ASSERTION_REGEX),
+    strongAssertionCount: countMatches(
+      code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
+      STRONG_ASSERTION_REGEX
+    ),
     presenceAssertionCount: countMatches(code, PRESENCE_ASSERTION_REGEX),
     visibilityAssertionCount: countMatches(code, VISIBILITY_ASSERTION_REGEX),
     mockCallAssertionCount: countMatches(code, MOCK_CALL_ASSERTION_REGEX),
@@ -279,6 +285,7 @@ function collectReadabilityReasons(
 
 function collectAssertionReasons(
   signals: ExistingTestGradeSignals,
+  hasImplementationDetailAssertions: boolean,
   reasons: ExistingTestGradeReason[]
 ): void {
   const hasVisibleOutcome =
@@ -313,7 +320,23 @@ function collectAssertionReasons(
     });
   }
 
-  if (!hasVisibleOutcome && signals.payloadAssertionCount === 0) {
+  if (hasImplementationDetailAssertions) {
+    pushReason(reasons, {
+      code: "implementation-detail-assertions",
+      dimension: "assertionStrength",
+      impact: "negative",
+      weight: 4,
+      message:
+        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
+      severity: "advisory",
+    });
+  }
+
+  if (
+    !hasVisibleOutcome &&
+    !hasImplementationDetailAssertions &&
+    signals.payloadAssertionCount === 0
+  ) {
     pushReason(reasons, {
       code: "missing-visible-outcome",
       dimension: "assertionStrength",
@@ -328,6 +351,7 @@ function collectAssertionReasons(
   if (
     (signals.presenceAssertionCount > 0 ||
       signals.visibilityAssertionCount > 0) &&
+    !hasImplementationDetailAssertions &&
     signals.strongAssertionCount === 0 &&
     signals.payloadAssertionCount === 0
   ) {
@@ -388,6 +412,7 @@ function collectMockReasons(
 
 function collectMaintainabilityReasons(
   signals: ExistingTestGradeSignals,
+  hasImplementationDetailAssertions: boolean,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {
@@ -402,11 +427,12 @@ function collectMaintainabilityReasons(
   }
 
   if (
+    !hasImplementationDetailAssertions &&
     signals.strongAssertionCount +
       signals.presenceAssertionCount +
       signals.visibilityAssertionCount +
       signals.payloadAssertionCount ===
-    0
+      0
   ) {
     pushReason(reasons, {
       code: "unverified-scenario",
@@ -452,13 +478,19 @@ function deriveBlockers(reasons: ExistingTestGradeReason[]): string[] {
 
 export function gradeExistingTest(code: string): ExistingTestGradeResult {
   const signals = collectSignals(code);
+  const hasImplementationDetailAssertions =
+    countMatches(code, IMPLEMENTATION_DETAIL_ASSERTION_REGEX) > 0;
   const repoIssues = detectRepoContractIssues(code);
   const reasons: ExistingTestGradeReason[] = [];
   collectRobustnessReasons(code, signals, reasons);
   collectReadabilityReasons(signals, reasons);
-  collectAssertionReasons(signals, reasons);
+  collectAssertionReasons(signals, hasImplementationDetailAssertions, reasons);
   collectMockReasons(code, signals, reasons);
-  collectMaintainabilityReasons(signals, reasons);
+  collectMaintainabilityReasons(
+    signals,
+    hasImplementationDetailAssertions,
+    reasons
+  );
   for (const issue of repoIssues) {
     const config = ISSUE_REASON_CONFIG[issue.code];
     if (config) {

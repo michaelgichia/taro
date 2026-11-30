@@ -72,8 +72,47 @@ describe("rubric v2 golden fixtures", () => {
   });
 
   it("scores class-name assertions below outcome assertions", () => {
-    expect(
-      gold.overall - evaluate("class-assertions").score.overall
-    ).toBeGreaterThanOrEqual(6);
+    const { score, reasons } = evaluate("class-assertions");
+    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(6);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "implementation-detail-assertions",
+          severity: "advisory",
+          impact: "negative",
+        }),
+      ])
+    );
+    expect(reasons.map(({ code }) => code)).not.toContain("no-assertions");
+  });
+
+  it.each([
+    'toHaveClass("active")',
+    'toHaveStyle({ color: "red" })',
+    'toHaveAttribute("class", "active")',
+  ])("recognizes %s as an implementation-detail assertion", (matcher) => {
+    const score = scoreTestQuality(
+      `test("changes appearance", () => { expect(node).${matcher}; });`,
+      { queryEvidencePolicy: "code-only" }
+    );
+    for (const family of Object.values(score.families)) {
+      expect(
+        family?.reasons.filter(({ impact }) => impact === "negative")
+      ).toEqual([
+        expect.objectContaining({
+          code: "implementation-detail-assertions",
+          severity: "advisory",
+        }),
+      ]);
+    }
+  });
+
+  it("keeps accessible attribute assertions as strong assertions", () => {
+    const score = scoreTestQuality(
+      'test("expands", () => { expect(node).toHaveAttribute("aria-expanded", "true"); });',
+      { queryEvidencePolicy: "code-only" }
+    );
+    expect(score.overall).toBe(100);
+    expect(score.families.generation.signals.strongAssertionCount).toBe(1);
   });
 });

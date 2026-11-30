@@ -1,3 +1,6 @@
+export const IMPLEMENTATION_DETAIL_ASSERTION_REGEX =
+  /\.(?:(?:toHaveClass|toHaveStyle)\s*\(|toHaveAttribute\s*\(\s*(?:"class"|'class'|`class`)\s*(?=[,)]))/g;
+
 export function clampScore(score: number): number {
   return Math.min(100, Math.max(0, Math.round(score)));
 }
