@@ -44,6 +44,8 @@ function parseGradeOptions(paths: string[], flags: GradeFlags): GradeOptions {
   }
   if (flags.force && !flags.updateBaseline)
     throw new Error("--force requires --update-baseline.");
+  if (!flags.write && flags.updateBaseline)
+    throw new Error("--update-baseline cannot be used with --no-write.");
   const { format } = flags;
   if (format !== "text" && format !== "json" && format !== "markdown") {
     throw new Error("--format must be text, json, or markdown.");

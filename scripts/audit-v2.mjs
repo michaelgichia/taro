@@ -721,6 +721,63 @@ check("3.2", "Score ratchet", async ({ projectRoot }) => {
       (entry) => entry.testFile === sampleFormTest
     )?.overall;
   const original = await readFile(form, "utf8");
+  const missing = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    sampleFormTest,
+    "--ratchet",
+    "--no-write"
+  );
+  if (
+    missing.code !== 2 ||
+    !missing.stderr.includes(".taro/grades/baseline.json") ||
+    !missing.stderr.includes("taro grade --all --update-baseline")
+  )
+    return {
+      pass: false,
+      detail: `Missing baseline exit ${missing.code}: ${missing.stderr}`,
+    };
+
+  const legacyPath = join(projectRoot, ".taro", "state.json");
+  const legacy = await readFile(
+    new URL("../tests/fixtures/state/v2-absolute-paths.json", import.meta.url)
+  );
+  await mkdir(join(projectRoot, ".taro"), { recursive: true });
+  await writeFile(legacyPath, legacy);
+  const legacyResults = await Promise.all([
+    runCliWithStatus(
+      projectRoot,
+      "grade",
+      sampleFormTest,
+      "--no-write",
+      "--ratchet"
+    ),
+    runCliWithStatus(
+      projectRoot,
+      "grade",
+      sampleFormTest,
+      "--no-write",
+      "--min-score",
+      "0"
+    ),
+    runCliWithStatus(projectRoot, "grade", sampleFormTest, "--no-write"),
+  ]);
+  const diagnostics = legacyResults.map(
+    ({ stderr }) =>
+      stderr.split("\n").filter((line) => line.includes("taro migrate")).length
+  );
+  if (
+    legacyResults.map(({ code }) => code).join() !== "2,2,0" ||
+    diagnostics.join() !== "1,1,1" ||
+    !legacy.equals(await readFile(legacyPath)) ||
+    (await readdir(join(projectRoot, ".taro"))).join() !== "state.json"
+  )
+    return {
+      pass: false,
+      detail: `Unexpected legacy-state exits or diagnostics: ${JSON.stringify(diagnostics)}`,
+    };
+  await rm(legacyPath);
+
   await runCli(projectRoot, "grade", "--all", "--update-baseline");
   const initial = await baseline();
   const initialScore = formScore(initial);
@@ -730,6 +787,41 @@ check("3.2", "Score ratchet", async ({ projectRoot }) => {
       detail: "Baseline did not have one row per RTL test",
     };
   }
+
+  const newTest = join(projectRoot, "src/components/tests/New.test.tsx");
+  await writeFile(newTest, original);
+  const newRatchet = await Promise.all(
+    ["text", "markdown", "json"].map((format) =>
+      runCliWithStatus(
+        projectRoot,
+        "grade",
+        "--all",
+        "--ratchet",
+        "--no-write",
+        "--format",
+        format
+      )
+    )
+  );
+  await rm(newTest);
+  if (
+    newRatchet.some(({ code }) => code !== 0) ||
+    newRatchet
+      .slice(0, 2)
+      .some(
+        ({ stdout }) =>
+          !stdout.includes("new, no baseline") ||
+          !stdout.includes("(2 compared, 1 new)")
+      ) ||
+    gradeResultSchema.parse(JSON.parse(newRatchet[2].stdout)).summary
+      .compared !== 2 ||
+    JSON.parse(newRatchet[2].stdout).summary.new !== 1
+  )
+    return {
+      pass: false,
+      detail:
+        "The ratchet did not report two comparisons and one unbaselined file",
+    };
 
   await writeFile(form, useFireEvent(original));
   const regression = await runCliWithStatus(

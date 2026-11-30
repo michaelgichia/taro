@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
@@ -78,6 +79,8 @@ export type GradeBatchResult = {
     unchanged: number;
     improved: number;
     regressed: number;
+    compared: number;
+    new: number;
     gate: "passed" | "failed";
   };
   files: GradedFile[];
@@ -168,6 +171,8 @@ async function selectCandidates(
       }
     }
   }
+  if (groups.size === 0 && scope.workspacePatterns === null && options.ratchet)
+    add(scope.root, []);
   return { outputRoot: gitRoot, groups };
 }
 
@@ -243,14 +248,27 @@ export async function runGradeBatch(
   directory = cwd()
 ): Promise<GradeBatchResult> {
   const { outputRoot, groups } = await selectCandidates(directory, options);
+  const legacyWarning =
+    "Legacy .taro/state.json found and was not migrated. Run taro migrate.";
   const packages = await Promise.all(
     [...groups].map(async ([root, candidates]) => {
       await checkGradeStorePaths(root);
+      const paths = storePaths(root);
+      const pendingMigration =
+        !options.write &&
+        existsSync(paths.legacyState) &&
+        !existsSync(paths.manifest);
+      if (pendingMigration && (options.ratchet || options.minScore !== null)) {
+        const baselineHelp = options.ratchet
+          ? " To create a missing .taro/grades/baseline.json, run taro grade --all --update-baseline."
+          : "";
+        throw new Error(legacyWarning + baselineHelp);
+      }
       if (options.write) await migrateStateIfNeeded(root);
       const [profiles, overrides, storedFiles, latest, baseline] =
         await Promise.all([
           readPackageProfiles(root),
-          readStoreJson(storePaths(root).overrides, taroOverridesSchema),
+          readStoreJson(paths.overrides, taroOverridesSchema),
           readTestFiles(root),
           latestSnapshotByFile(root),
           readBaseline(root),
@@ -276,6 +294,7 @@ export async function runGradeBatch(
       );
       return {
         root,
+        pendingMigration,
         byPath,
         latest,
         profiles,
@@ -284,6 +303,8 @@ export async function runGradeBatch(
       };
     })
   );
+  if (packages.some(({ pendingMigration }) => pendingMigration))
+    process.stderr.write(`[taro] Warning: ${legacyWarning}\n`);
   let processed = 0;
   const total = packages.reduce((sum, { tests }) => sum + tests.length, 0);
   const files: GradedFile[] = [];
@@ -393,6 +414,9 @@ export async function runGradeBatch(
     const failure = evaluateGradeGate(file, options);
     return failure ? [failure] : [];
   });
+  const compared = options.ratchet
+    ? files.filter((file) => file.baseline !== null).length
+    : 0;
   return {
     rubricVersion: RUBRIC_VERSION,
     taroVersion: TARO_VERSION,
@@ -401,6 +425,8 @@ export async function runGradeBatch(
       unchanged: files.filter((file) => file.status === "unchanged").length,
       improved: files.filter((file) => (file.delta ?? 0) > 0).length,
       regressed: files.filter((file) => (file.delta ?? 0) < 0).length,
+      compared,
+      new: options.ratchet ? files.length - compared : 0,
       gate: failures.length ? "failed" : "passed",
     },
     files,

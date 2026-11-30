@@ -16,6 +16,11 @@ export function assertCompatibleBaseline(
   baseline: BaselineFile | null,
   options: { ratchet: boolean; updateBaseline: boolean; force: boolean }
 ): void {
+  if (options.ratchet && !baseline) {
+    throw new Error(
+      "Missing .taro/grades/baseline.json. Create it: taro grade --all --update-baseline"
+    );
+  }
   if (
     baseline &&
     baseline.rubricVersion !== RUBRIC_VERSION &&

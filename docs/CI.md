@@ -17,6 +17,8 @@ Add these steps to a pull request job. Give the job `contents: read` and `pull-r
 
 Create or raise baselines on the default branch or locally with `taro grade --all --update-baseline` and commit `.taro/grades/baseline.json`. Pull requests use `--no-write` so routine grading leaves package state untouched.
 
+`--ratchet` exits 2 when the package has no `.taro/grades/baseline.json`. With a baseline, a file without an entry appears as `new, no baseline` and still passes the ratchet. With legacy state and `--no-write`, Taro advises running `taro migrate`. Adding `--ratchet` or `--min-score` in that state exits 2.
+
 The comment command uses the repository and pull request from the GitHub Actions environment. Outside Actions, supply `--repo owner/repo --pr 42` along with the token. The command looks for the marker embedded in the Markdown and updates the existing comment when it finds one.
 
 ## JSON output
@@ -34,6 +36,8 @@ The comment command uses the repository and pull request from the GitHub Actions
     "unchanged": 0,
     "improved": 0,
     "regressed": 1,
+    "compared": 1,
+    "new": 0,
     "gate": "failed"
   },
   "files": [
@@ -87,4 +91,5 @@ The comment command uses the repository and pull request from the GitHub Actions
 - `status` is `graded` or `unchanged`. A cached score still runs through any requested gates.
 - File `delta` compares with the previous snapshot and is `null` when the previous snapshot is missing or uses a different rubric. A gate failure's `delta` compares with the baseline.
 - `baseline` is `null` when the test has no compatible baseline. A missing baseline leaves the test subject to `--min-score` when supplied.
+- `summary.compared` counts tests checked against an existing ratchet entry. `summary.new` counts tests without an entry in that run. Both counts are zero when `--ratchet` is absent.
 - Reasons have `positive`, `negative`, or `neutral` impact. Severity is optional and can be `info`, `advisory`, or `blocker`.

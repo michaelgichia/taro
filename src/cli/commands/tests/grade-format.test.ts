@@ -42,6 +42,8 @@ const result: GradeBatchResult = {
     unchanged: 0,
     improved: 0,
     regressed: 1,
+    compared: 1,
+    new: 0,
     gate: "failed",
   },
   files: [file],

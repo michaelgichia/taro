@@ -24,6 +24,7 @@
 | 6.1 | PASS | Replacing the grading command with `--version` made the audit report `FAIL 6.1` and exit 1. | `7a30062` |
 | 6.2 | PASS | Removing the migration guide from the package file list made the audit report `FAIL 6.2` and exit 1. | `8a43ce8` |
 | 6.3 | TODO | Evidence and decision await user interviews. | |
+| Review fix 1 (3.2) | PASS | Disabling the missing-baseline guard made `FAIL 3.2` report exit 0 for a ratchet without a baseline. Restoring the guard passed the full gate. | Fix 1 |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
 

@@ -48,6 +48,8 @@ export const gradeResultSchema = z
         unchanged: z.number().int().nonnegative(),
         improved: z.number().int().nonnegative(),
         regressed: z.number().int().nonnegative(),
+        compared: z.number().int().nonnegative(),
+        new: z.number().int().nonnegative(),
         gate: z.enum(["passed", "failed"]),
       })
       .strict(),
@@ -88,6 +90,7 @@ function markdownCell(value: string): string {
 
 function formatMarkdown(result: GradeBatchResult): string {
   const { summary } = result;
+  const comparison = `(${summary.compared} compared, ${summary.new} new)`;
   const failurePaths = new Set(result.failures.map(({ testFile }) => testFile));
   const files = [...result.files].sort(
     (left, right) =>
@@ -99,7 +102,7 @@ function formatMarkdown(result: GradeBatchResult): string {
     GRADE_COMMENT_MARKER,
     "## Taro: test quality",
     "",
-    `**${summary.graded} files graded** · ${summary.unchanged} unchanged · ${summary.improved} improved · ${summary.regressed} regressed · gate: ${summary.gate.toUpperCase()}`,
+    `**${summary.graded} files graded** · ${summary.unchanged} unchanged · ${summary.improved} improved · ${summary.regressed} regressed · gate: ${summary.gate.toUpperCase()} ${comparison}`,
     "",
     "| File | Score | Grade | Delta | Top issues |",
     "|---|---|---|---|---|",
@@ -109,7 +112,12 @@ function formatMarkdown(result: GradeBatchResult): string {
           file.testFile,
           String(file.overall),
           file.grade,
-          formatDelta(file, result.rubricVersion),
+          [
+            formatDelta(file, result.rubricVersion),
+            ...(summary.new && file.baseline === null
+              ? ["new, no baseline"]
+              : []),
+          ].join(" · "),
           topNegativeIssues(file.reasons).join(" · "),
         ]
           .map(markdownCell)
@@ -122,6 +130,7 @@ function formatMarkdown(result: GradeBatchResult): string {
 }
 
 function formatText(result: GradeBatchResult): string {
+  const { summary } = result;
   const groups = new Map<string, GradedFile[]>();
   for (const file of result.files) {
     const files = groups.get(file.packagePath) ?? [];
@@ -134,8 +143,10 @@ function formatText(result: GradeBatchResult): string {
     for (const file of files) {
       const delta = formatDelta(file, result.rubricVersion);
       const detail = delta === "—" ? "" : ` · ${delta}`;
+      const newFile =
+        summary.new && file.baseline === null ? " · new, no baseline" : "";
       lines.push(
-        `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}${detail}`
+        `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}${detail}${newFile}`
       );
     }
   }
@@ -148,9 +159,8 @@ function formatText(result: GradeBatchResult): string {
       `FAIL ${failure.testFile} (current ${failure.current}, ${baseline})${failure.topIssues.length ? ` — ${failure.topIssues.join(" · ")}` : ""}`
     );
   }
-  const { summary } = result;
   lines.push(
-    `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()}`
+    `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()} (${summary.compared} compared, ${summary.new} new)`
   );
   return lines.join("\n") + "\n";
 }
