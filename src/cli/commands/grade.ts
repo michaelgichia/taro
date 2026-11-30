@@ -79,6 +79,7 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
             followUpComments: result.followUpComments,
             matchedHistoryRecord: result.matchedHistoryRecord,
             matchedHistorySource: result.matchedHistorySource,
+            previousRubricVersion: result.previousRubricVersion,
             scoreResult: result.gradeResult,
             testFile: result.testFile,
           },

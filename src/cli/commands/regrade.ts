@@ -334,6 +334,7 @@ export function createRegradeCommand(
             followUpComments: result.followUpComments,
             matchedHistoryRecord: result.matchedGeneratedTestRecord,
             matchedHistorySource: result.matchedHistorySource,
+            previousRubricVersion: result.previousRubricVersion,
             scoreResult: result.scoreResult,
             testFile: result.testFile,
           },

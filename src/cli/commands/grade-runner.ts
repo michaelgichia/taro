@@ -31,6 +31,7 @@ export interface GradeRunnerResult {
     | TaroState["generatedTests"][number]
     | null;
   matchedHistorySource: "graded" | "generated" | null;
+  previousRubricVersion?: number | null;
   persistenceContext: GradePersistenceContext;
   gradeResult: ScoreResult;
   testFile: string;
@@ -43,6 +44,7 @@ async function readGradeHistory(params: {
   GradePersistenceContext & {
     matched: TaroState["generatedTests"][number] | null;
     source: TestFileSource;
+    previousRubricVersion: number | null;
   }
 > {
   const { projectRoot, testFile } = params;
@@ -55,6 +57,7 @@ async function readGradeHistory(params: {
       packagePath: file.packagePath,
       recordingFile: file.source.path,
       source: file.source,
+      previousRubricVersion: snapshot?.rubricVersion ?? null,
       matched: snapshot
         ? makeHistoryRecord(
             file,
@@ -71,6 +74,7 @@ async function readGradeHistory(params: {
     packagePath: profile?.packagePath ?? ".",
     recordingFile: null,
     source: { kind: "none", path: null },
+    previousRubricVersion: null,
     matched: null,
   };
 }
@@ -176,10 +180,11 @@ export async function runGradeForTestFile(params: {
   );
   await migrateStateIfNeeded(params.projectRoot);
   const code = await readFile(resolvedTestFile, "utf-8");
-  const { matched, source, ...persistenceContext } = await readGradeHistory({
-    projectRoot: params.projectRoot,
-    testFile: normalizedTestFile,
-  });
+  const { matched, source, previousRubricVersion, ...persistenceContext } =
+    await readGradeHistory({
+      projectRoot: params.projectRoot,
+      testFile: normalizedTestFile,
+    });
   const followUpComments: string[] = [];
   const componentScoreContext = await resolveRecordedComponentScoreContext({
     projectRoot: params.projectRoot,
@@ -207,6 +212,7 @@ export async function runGradeForTestFile(params: {
     ],
     matchedHistoryRecord: matched,
     matchedHistorySource: matched ? "generated" : null,
+    previousRubricVersion,
     persistenceContext,
     gradeResult,
     testFile: normalizedTestFile,

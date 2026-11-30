@@ -513,6 +513,49 @@ check("1.3", "Selective review flag", async () => {
   };
 });
 
+check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
+  const stateDir = join(projectRoot, ".taro");
+  await mkdir(stateDir);
+  await cp(
+    new URL("../tests/fixtures/state/v2-absolute-paths.json", import.meta.url),
+    join(stateDir, "state.json")
+  );
+  const result = await runCli(
+    projectRoot,
+    "__grade",
+    "src/components/tests/Greeting.test.tsx"
+  );
+  const files = (
+    await readFile(join(stateDir, "grades", "files.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const greeting = files.find((row) =>
+    row.testFile.endsWith("/Greeting.test.tsx")
+  );
+  const snapshots = (
+    await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const versions = new Set(
+    snapshots
+      .filter((row) => row.fileId === greeting?.fileId)
+      .map((row) => row.rubricVersion)
+  );
+  const output = result.stdout + result.stderr;
+  return {
+    pass:
+      versions.has(1) &&
+      versions.has(2) &&
+      output.includes("rubric changed (v1 to v2), delta not comparable") &&
+      !output.includes("Delta:"),
+    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}`,
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");

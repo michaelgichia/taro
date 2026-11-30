@@ -1,3 +1,4 @@
+import { RUBRIC_VERSION } from "#core/rubric.ts";
 import { readStoreJson, writeStoreJson } from "#core/store/io.ts";
 import { STORE_FILES, storePaths } from "#core/store/paths.ts";
 import {
@@ -8,8 +9,6 @@ import {
 import type { TaroManifest } from "#types/store.ts";
 import { TARO_VERSION } from "#version.ts";
 
-export const STORE_RUBRIC_VERSION = 1;
-
 export function createManifest(
   createdAt: string,
   updatedAt = createdAt
@@ -17,7 +16,7 @@ export function createManifest(
   return {
     schemaVersion: STORE_SCHEMA_VERSION,
     taroVersion: TARO_VERSION,
-    rubricVersion: STORE_RUBRIC_VERSION,
+    rubricVersion: RUBRIC_VERSION,
     createdAt,
     updatedAt,
     files: {

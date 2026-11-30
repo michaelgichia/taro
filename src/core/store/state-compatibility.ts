@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { RUBRIC_VERSION } from "#core/rubric.ts";
 import { toRepoPath } from "#core/state-paths.ts";
 import { readGradeDetails, writeGradeDetails } from "#core/store/details.ts";
 import { ensureStoreGitFiles } from "#core/store/gitfiles.ts";
@@ -17,7 +18,6 @@ import { rewriteJsonl } from "#core/store/jsonl.ts";
 import {
   createManifest,
   readManifest,
-  STORE_RUBRIC_VERSION,
   touchManifest,
   writeManifest,
 } from "#core/store/manifest.ts";
@@ -323,7 +323,7 @@ export async function writeCompatibleState(
           ? previous
           : makeSnapshotRow(file, record, {
               taroVersion: state.meta.taroVersion,
-              rubricVersion: options.rubricVersion ?? STORE_RUBRIC_VERSION,
+              rubricVersion: options.rubricVersion ?? RUBRIC_VERSION,
               contentHash: null,
               migrated: options.rubricVersion !== undefined,
             });
@@ -377,7 +377,7 @@ export async function persistGradeRecord(
   const file = makeTestFileRow(projectRoot, record, source);
   const snapshot = makeSnapshotRow(file, record, {
     taroVersion: TARO_VERSION,
-    rubricVersion: STORE_RUBRIC_VERSION,
+    rubricVersion: RUBRIC_VERSION,
     evidence,
     contentHash: await readTestContentHash(projectRoot, file.testFile),
   });

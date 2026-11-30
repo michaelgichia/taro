@@ -1,5 +1,6 @@
 import pc from "picocolors";
 
+import { RUBRIC_VERSION } from "#core/rubric.ts";
 import type { ScoreResult } from "#types/score.ts";
 import type { TaroState } from "#types/state.ts";
 
@@ -11,6 +12,7 @@ export interface ExistingTestSummaryInput {
   followUpComments: string[];
   matchedHistoryRecord: ExistingTestHistoryRecord | null;
   matchedHistorySource: "graded" | "generated" | null;
+  previousRubricVersion?: number | null;
   scoreResult: ScoreResult;
   testFile: string;
 }
@@ -80,7 +82,15 @@ export function buildSingleFileExistingTestSummaryLines(params: {
       `maintainability ${result.scoreResult.families.grading.dimensions.maintainability}`
   );
 
-  if (delta !== null) {
+  if (
+    delta !== null &&
+    result.previousRubricVersion != null &&
+    result.previousRubricVersion !== RUBRIC_VERSION
+  ) {
+    lines.push(
+      `${pc.dim("[taro]")} rubric changed (v${result.previousRubricVersion} to v${RUBRIC_VERSION}), delta not comparable`
+    );
+  } else if (delta !== null) {
     lines.push(`${pc.dim("[taro]")} Delta: ${formatDelta(delta)}`);
   }
 
