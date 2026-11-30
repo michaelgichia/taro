@@ -112,12 +112,11 @@ export function normalizeGeneratedTestHistoryPath(
   projectRoot: string,
   testFile: string
 ): string {
-  const resolvedTestFile = resolve(projectRoot, testFile);
-
-  return (
-    normalizeRepoRelativePath(projectRoot, resolvedTestFile) ??
-    normalizeComparableAbsolutePath(resolvedTestFile)
-  );
+  const repoPath = toRepoPath(projectRoot, testFile);
+  if (repoPath === null) {
+    throw new Error(`Test file is outside the project root: ${testFile}`);
+  }
+  return repoPath;
 }
 
 export function getTestConfigRoots(
