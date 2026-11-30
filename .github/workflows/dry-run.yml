@@ -31,9 +31,7 @@ jobs:
         working-directory: tests/fixtures/sample-app
         run: node ../../../dist/index.js grade --all --ratchet --no-write --format markdown --output taro-grade.md
       - name: Update the sticky grade comment
-        if: >-
-          ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('tests/fixtures/sample-app/taro-grade.md') != '' }}
-
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('tests/fixtures/sample-app/taro-grade.md') != '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
