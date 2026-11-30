@@ -252,7 +252,7 @@ describe("buildCodexOperations", () => {
       "utf8"
     );
     expect(regradeSkill).toContain("$@tr-rtl/cli-regrade");
-    expect(regradeSkill).toContain("latest 5 snapshots");
+    expect(regradeSkill).toContain("latest five snapshots");
     expect(regradeSkill).toContain(
       `${target.runtimeCommand} __regrade <test-directory> --directory-loop`
     );

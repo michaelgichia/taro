@@ -2,7 +2,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { initTaroState, readTaroState } from "#core/state.ts";
 
@@ -55,10 +55,15 @@ describe("legacy state history path repair", () => {
         "src/components/tests/Greeting.test.tsx"
       );
       expect(repaired?.generatedTests).toHaveLength(5);
-      const { summary } = await initTaroState(projectRoot);
-      expect(summary.warnings).toContain(
-        "Dropped a .taro/state.json history record whose test file could not be matched to the package."
-      );
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      try {
+        await initTaroState(projectRoot);
+        expect(stderr).toHaveBeenCalledWith(
+          "[taro] Dropped a .taro/state.json history record whose test file could not be matched to the package.\n"
+        );
+      } finally {
+        stderr.mockRestore();
+      }
     } finally {
       await rm(projectRoot, { recursive: true, force: true });
     }

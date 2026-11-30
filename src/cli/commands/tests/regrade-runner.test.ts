@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import {
   appendGeneratedTestRecord,
   runLoadOrBootstrapStateWorkflow,
 } from "#core/state.ts";
+import { storePaths } from "#core/store/paths.ts";
 import { makeHybridScoreResult } from "#tests/score-fixtures.ts";
 
 const sandboxes: string[] = [];
@@ -117,6 +118,12 @@ describe("runRegradeForTestFile", () => {
     });
 
     const result = await runRegradeForTestFile({ projectRoot: root, testFile });
+    await expect(access(storePaths(root).profile)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(access(storePaths(root).scanDirectory)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     const state = await runLoadOrBootstrapStateWorkflow(root);
     const matchingHistory = state.state.generatedTests.filter((record) =>
       record.testFile.endsWith("CheckoutFlow.test.tsx")

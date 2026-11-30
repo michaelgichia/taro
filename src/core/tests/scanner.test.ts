@@ -95,11 +95,11 @@ describe("scanConventions", () => {
     expect(flagged).toBeDefined();
   });
 
-  it("persists result to .taro/state.json (CTX-05)", async () => {
+  it("persists the package profile file (CTX-05)", async () => {
     const { readFile } = await import("node:fs/promises");
     await scanConventions(testDir);
     const content = await readFile(
-      join(testDir, ".taro", "state.json"),
+      join(testDir, ".taro", "profile", "packages.json"),
       "utf-8"
     );
     const parsed = JSON.parse(content);

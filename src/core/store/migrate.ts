@@ -37,6 +37,7 @@ export type MigrationResult = {
   snapshots: number;
   pathsRepaired: number;
   pathsNulled: number;
+  warnings: string[];
 };
 
 async function entryExists(path: string): Promise<boolean> {
@@ -76,7 +77,8 @@ function repairBackupPaths(projectRoot: string, state: TaroState): TaroState {
 function describeMigration(
   projectRoot: string,
   legacy: TaroState,
-  repaired: TaroState
+  repaired: TaroState,
+  warnings: string[]
 ): MigrationResult {
   let pathsRepaired = 0;
   let pathsNulled = 0;
@@ -96,6 +98,7 @@ function describeMigration(
     snapshots: records.length,
     pathsRepaired,
     pathsNulled,
+    warnings,
   };
 }
 
@@ -124,11 +127,12 @@ export async function migrateLegacyState(
       const legacy = safeParseTaroState(payload);
       const repaired = safeParseTaroState(payload, projectRoot);
       if (!legacy.success || !repaired.success)
-        throw new Error("Invalid legacy state shape.");
+        throw new Error("Invalid legacy state shape");
       const summary = describeMigration(
         projectRoot,
         legacy.data,
-        repaired.data
+        repaired.data,
+        repaired.warnings
       );
       if (options.dryRun) return summary;
 
@@ -201,8 +205,12 @@ export async function migrateLegacyState(
 
 export async function migrateStateIfNeeded(projectRoot: string): Promise<void> {
   const result = await migrateLegacyState(projectRoot);
-  if (result)
+  if (result) {
     process.stderr.write(
       `[taro] Migrated state: ${formatMigrationResult(result)}\n`
     );
+    for (const warning of result.warnings) {
+      process.stderr.write(`[taro] ${warning}\n`);
+    }
+  }
 }

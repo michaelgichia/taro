@@ -212,7 +212,7 @@ describe("prompt runtime install builders", () => {
       "skip the automatic mock-review loop in v1"
     );
     expect(gradeContent).toContain("Strong `B` example");
-    expect(regradeContent).toContain("latest 5 snapshots");
+    expect(regradeContent).toContain("latest five snapshots");
     expect(regradeContent).toContain(
       `${target.runtimeCommand} __regrade <test-directory> --directory-loop`
     );
@@ -354,7 +354,7 @@ describe("prompt runtime install builders", () => {
       "skip the automatic mock-review loop in v1"
     );
     expect(gradeContent).toContain("Strong B");
-    expect(regradeContent).toContain("latest 5 snapshots");
+    expect(regradeContent).toContain("latest five snapshots");
     expect(regradeContent).toContain(
       `\`${target.runtimeCommand} __regrade <test-directory> --directory-loop\``
     );
@@ -504,7 +504,7 @@ describe("prompt runtime install builders", () => {
       "skip the automatic mock-review loop in v1"
     );
     expect(gradeContent).toContain("Strong `B`");
-    expect(regradeContent).toContain("latest 5 snapshots");
+    expect(regradeContent).toContain("latest five snapshots");
     expect(regradeContent).toContain(
       `\`${target.runtimeCommand} __regrade <test-directory> --directory-loop\``
     );
