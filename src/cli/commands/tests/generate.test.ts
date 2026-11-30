@@ -2201,7 +2201,10 @@ describe('Example flow', () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(result.errors).toContain("File not found or not accessible");
+    expect(result.errors).toBe("");
+    expect(result.logs.match(/^Error: .+$/gmu)).toEqual([
+      expect.stringContaining("File not found or not accessible: "),
+    ]);
   });
 
   it("exits with code 2 when the recording file cannot be parsed", async () => {

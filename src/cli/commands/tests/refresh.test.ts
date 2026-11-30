@@ -40,4 +40,28 @@ describe("createRefreshCommand", () => {
       logSpy.mockRestore();
     }
   });
+
+  it("prints one error line if refreshing the scan cache fails", async () => {
+    refreshTaroStateMock.mockRejectedValueOnce(
+      new Error("Unable to refresh the scan cache.")
+    );
+    const exitCode = process.exitCode;
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    try {
+      await createRefreshCommand().parseAsync([], { from: "user" });
+      expect(stderr.mock.calls).toEqual([
+        ["Error: Unable to refresh the scan cache.\n"],
+      ]);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    } finally {
+      consoleError.mockRestore();
+      stderr.mockRestore();
+      process.exitCode = exitCode;
+    }
+  });
 });

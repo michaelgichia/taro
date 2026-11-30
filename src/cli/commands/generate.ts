@@ -352,7 +352,6 @@ export function createGenerateCommand(
         const message =
           error instanceof Error ? error.message : "Invalid --min-score value.";
         const formattedMessage = pc.red("Error:") + ` ${message}`;
-        console.error(formattedMessage);
         process.stderr.write(formattedMessage + "\n");
         process.exit(2);
       }
@@ -449,7 +448,6 @@ export function createGenerateCommand(
         const err = finalState.context.error;
         if (err) {
           const msg = pc.red("Error:") + ` ${err.message}`;
-          console.error(msg);
           process.stderr.write(msg + "\n");
         }
         process.exit(2);

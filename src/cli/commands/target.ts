@@ -1627,7 +1627,6 @@ export function createTargetCommand(
           const message =
             pc.red("Error:") +
             ` File not found or not accessible: ${rawComponentPath}`;
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -1646,7 +1645,6 @@ export function createTargetCommand(
             const message =
               pc.red("Error:") +
               " Directory input requires --directory-loop. Pass a single component file for one-off generation.";
-            console.error(message);
             process.stderr.write(message + "\n");
             process.exit(2);
           }
@@ -1655,7 +1653,6 @@ export function createTargetCommand(
             const message =
               pc.red("Error:") +
               " --recording is not compatible with directory input. Pass a single component file when using --recording.";
-            console.error(message);
             process.stderr.write(message + "\n");
             process.exit(2);
           }
@@ -1824,7 +1821,6 @@ export function createTargetCommand(
           const message =
             pc.red("Error:") +
             " --directory-loop is only valid when the target path is a directory.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -1836,7 +1832,6 @@ export function createTargetCommand(
           const message =
             pc.red("Error:") +
             ` Target component must be a source module (.ts/.tsx/.js/.jsx), not a test file: ${componentPath}`;
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -1864,7 +1859,6 @@ export function createTargetCommand(
           error instanceof Error
             ? error.message
             : "Target generation failed with an unknown error.";
-        console.error(pc.red("Error:") + ` ${message}`);
         process.stderr.write(pc.red("Error:") + ` ${message}\n`);
         process.exit(2);
       }
