@@ -1,27 +1,11 @@
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
+import { toGrade } from "#core/score-utils.ts";
 import { scoreGeneratedTest } from "#core/scorer.ts";
 import type {
   GenerationScoreResult,
   ScoreGeneratedTestOptions,
-  ScoreGradeLetter,
   ScoreResult,
 } from "#types/score.ts";
-
-function toGrade(total: number): ScoreGradeLetter {
-  if (total >= 90) {
-    return "A";
-  }
-  if (total >= 80) {
-    return "B";
-  }
-  if (total >= 70) {
-    return "C";
-  }
-  if (total >= 60) {
-    return "D";
-  }
-  return "F";
-}
 
 function dedupe(values: string[]): string[] {
   return [...new Set(values)];

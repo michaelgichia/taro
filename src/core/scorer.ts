@@ -17,7 +17,7 @@ import {
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { clampScore } from "#core/score-utils.ts";
+import { clampScore, toGrade } from "#core/score-utils.ts";
 import type { QueryResult } from "#types/recording.ts";
 import type {
   GenerationScoreResult,
@@ -1488,23 +1488,7 @@ function calculateAggregateScore(
       dimensions.boundaryIsolation * 0.25
   );
 
-  if (total >= 90) {
-    return { total, grade: "A" };
-  }
-
-  if (total >= 80) {
-    return { total, grade: "B" };
-  }
-
-  if (total >= 70) {
-    return { total, grade: "C" };
-  }
-
-  if (total >= 60) {
-    return { total, grade: "D" };
-  }
-
-  return { total, grade: "F" };
+  return { total, grade: toGrade(total) };
 }
 
 function resolveMarkerCoverage(

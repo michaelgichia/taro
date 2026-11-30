@@ -1,4 +1,5 @@
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
+import { toGrade } from "#core/score-utils.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -125,22 +126,6 @@ function clamp(value: number, max: number): number {
   }
 
   return Math.max(0, Math.min(max, Math.round(value)));
-}
-
-function toGrade(total: number): ExistingTestGradeResult["grade"] {
-  if (total >= 90) {
-    return "A";
-  }
-  if (total >= 80) {
-    return "B";
-  }
-  if (total >= 70) {
-    return "C";
-  }
-  if (total >= 60) {
-    return "D";
-  }
-  return "F";
 }
 
 function collectSignals(code: string): ExistingTestGradeSignals {
