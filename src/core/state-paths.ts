@@ -1,4 +1,4 @@
-import { relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, win32 } from "node:path";
 
 import { uniq } from "#core/lodash.ts";
 import type { PackageDescriptor } from "#core/state-runtime-types.ts";
@@ -79,6 +79,7 @@ export function normalizeRepoRelativePath(
 
   if (
     relativePath.length === 0 ||
+    isAbsolute(relativePath) ||
     relativePath === ".." ||
     relativePath.startsWith("../")
   ) {
@@ -86,6 +87,25 @@ export function normalizeRepoRelativePath(
   }
 
   return relativePath;
+}
+
+export function toRepoPath(
+  projectRoot: string,
+  filePath: string | null | undefined
+): string | null {
+  if (!filePath) {
+    return null;
+  }
+
+  const normalizedPath = toPosixPath(filePath);
+  if (win32.parse(normalizedPath).root.endsWith(":")) {
+    return null;
+  }
+  if (win32.isAbsolute(normalizedPath) && !isAbsolute(normalizedPath)) {
+    return null;
+  }
+
+  return normalizeRepoRelativePath(projectRoot, normalizedPath);
 }
 
 export function normalizeGeneratedTestHistoryPath(
