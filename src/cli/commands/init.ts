@@ -18,6 +18,9 @@ export function createInitCommand(): Command {
       for (const line of formatStateSummary(result.summary, "init")) {
         console.log(line);
       }
+      console.log(
+        "[taro] Add /taro-report.html to your repository’s .gitignore to keep generated reports local."
+      );
     });
 
   return init;

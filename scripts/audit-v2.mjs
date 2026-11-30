@@ -22,11 +22,7 @@ import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
-import {
-  buildReportData,
-  reportDataSchema,
-} from "../dist/report/build-data.js";
-import { renderReport } from "../dist/report/template.js";
+import { reportDataSchema } from "../dist/report/build-data.js";
 import {
   BENCHMARK_BUDGET_SECONDS,
   BENCHMARK_FILES,
@@ -1032,7 +1028,7 @@ async function prepareReport(
   const output = join(directory, "output");
   await mkdir(output);
   const path = join(output, "r.html");
-  await writeFile(path, renderReport(await buildReportData(projectRoot)));
+  await runCli(projectRoot, "report", "--output", path);
   const html = await readFile(path, "utf8");
   const embedded = html.match(
     /<script type="application\/json" id="taro-data">([\s\S]*?)<\/script>/u

@@ -14,3 +14,4 @@
 | 5.1 | Playwright loads inside the shared browser launcher. The unused SQLite learner, orchestrator, and their dedicated tests remain in the branch. | The launcher is the only production code that imports the browser runtime. Knip and a source search found no production users of the SQLite code. Automatic approval review rejected deletion pending direct confirmation. |
 | 5.2 | The failed-gate Markdown audit passes `--ratchet`. | Grading without a requested gate can show a negative delta and still exit successfully. |
 | 5.6 | The audit parses the workflow and runs its dogfood grade command locally. | The user excluded pushing this branch. A hosted PR run and live comment update require a later run on GitHub. |
+| 6.4 | Init prints a suggestion to ignore the generated report at the repository root. | The existing init output has no ignore suggestions. Store initialization writes a separate `.taro/.gitignore` for state internals. |

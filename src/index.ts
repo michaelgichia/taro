@@ -50,6 +50,8 @@ const loaders: Record<string, () => Promise<Command>> = {
     ),
   migrate: async () =>
     (await import("#cli/commands/migrate.ts")).createMigrateCommand(),
+  report: async () =>
+    (await import("#cli/commands/report.ts")).createReportCommand(),
   ci: async () =>
     (await import("#cli/commands/ci-comment.ts")).createCiCommand(),
   version: async () =>
@@ -84,6 +86,7 @@ async function runInstaller(): Promise<void> {
     ["init", "Initialize the Taro package profile"],
     ["refresh", "Refresh the Taro package profile and scan cache"],
     ["migrate", "Upgrade legacy Taro state to the split store"],
+    ["report", "Write an offline HTML grading report"],
     ["ci", "Publish Taro grading results from CI"],
     ["version", "Print the Taro version"],
   ]) {
