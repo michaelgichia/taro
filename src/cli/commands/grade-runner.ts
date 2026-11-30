@@ -16,6 +16,7 @@ import { readHistoryDetails } from "#core/store/state-compatibility.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import type { ComponentScoreContext, ScoreResult } from "#types/score.ts";
 import type { TaroState } from "#types/state.ts";
+import type { TestFileSource } from "#types/store.ts";
 
 export interface GradePersistenceContext {
   packagePath: string;
@@ -37,7 +38,12 @@ export interface GradeRunnerResult {
 async function readGradeHistory(params: {
   projectRoot: string;
   testFile: string;
-}) {
+}): Promise<
+  GradePersistenceContext & {
+    matched: TaroState["generatedTests"][number] | null;
+    source: TestFileSource;
+  }
+> {
   const { projectRoot, testFile } = params;
   const file = (await readTestFiles(projectRoot)).find(
     (row) => row.testFile === testFile
@@ -47,6 +53,7 @@ async function readGradeHistory(params: {
     return {
       packagePath: file.packagePath,
       recordingFile: file.source.path,
+      source: file.source,
       matched: snapshot
         ? makeHistoryRecord(
             file,
@@ -62,6 +69,7 @@ async function readGradeHistory(params: {
   return {
     packagePath: profile?.packagePath ?? ".",
     recordingFile: null,
+    source: { kind: "none", path: null },
     matched: null,
   };
 }
@@ -166,7 +174,7 @@ export async function runGradeForTestFile(params: {
     resolvedTestFile
   );
   const code = await readFile(resolvedTestFile, "utf-8");
-  const { matched, ...persistenceContext } = await readGradeHistory({
+  const { matched, source, ...persistenceContext } = await readGradeHistory({
     projectRoot: params.projectRoot,
     testFile: normalizedTestFile,
   });
@@ -185,7 +193,7 @@ export async function runGradeForTestFile(params: {
 
   await appendGeneratedTestRecord(params.projectRoot, {
     packagePath: persistenceContext.packagePath,
-    recordingFile: persistenceContext.recordingFile,
+    source,
     testFile: normalizedTestFile,
     scoreResult: gradeResult,
   });

@@ -7,6 +7,7 @@ import { appendGeneratedTestRecord } from "#core/state.ts";
 import { verifySyntax } from "#core/verifier.ts";
 import type { ScoreResult } from "#types/score.ts";
 import type { ResolvedTaroPackageProfile } from "#types/state.ts";
+import type { TestFileSource } from "#types/store.ts";
 
 export async function maybeAnalyzeMocks(
   projectRoot: string,
@@ -23,7 +24,9 @@ export async function finalizeGeneratedOutput(params: {
   code: string;
   outputPath: string;
   projectRoot: string;
-  recordingFile: string;
+  /** @deprecated Pass source instead. */
+  recordingFile?: string | null;
+  source?: TestFileSource;
   scoreResult: ScoreResult;
   packageProfile: ResolvedTaroPackageProfile | null;
 }): Promise<void> {
@@ -32,6 +35,7 @@ export async function finalizeGeneratedOutput(params: {
     outputPath,
     projectRoot,
     recordingFile,
+    source,
     scoreResult,
     packageProfile,
   } = params;
@@ -50,6 +54,7 @@ export async function finalizeGeneratedOutput(params: {
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: packageProfile?.packagePath ?? ".",
       recordingFile,
+      source,
       testFile: outputPath,
       scoreResult,
     });

@@ -134,6 +134,7 @@ import type {
   TaroStateSummary,
   TaroTestRunner,
 } from "#types/state.ts";
+import type { TestFileSource } from "#types/store.ts";
 import { TARO_VERSION } from "#version.ts";
 
 async function isReadableFile(filePath: string): Promise<boolean> {
@@ -1640,19 +1641,25 @@ export async function appendGeneratedTestRecord(
   projectRoot: string,
   record: {
     packagePath: string;
+    /** @deprecated Pass source instead. */
     recordingFile?: string | null;
+    source?: TestFileSource;
     testFile: string;
     scoreResult: ScoreResult;
   }
 ): Promise<void> {
-  await persistGradeRecord(projectRoot, {
-    createdAt: new Date().toISOString(),
-    packagePath: record.packagePath,
-    recordingFile: toRepoPath(projectRoot, record.recordingFile),
-    testFile: record.testFile,
-    quality: qualityFromScore(record.scoreResult),
-    requiresReview: record.scoreResult.requiresReview,
-  });
+  await persistGradeRecord(
+    projectRoot,
+    {
+      createdAt: new Date().toISOString(),
+      packagePath: record.packagePath,
+      recordingFile: toRepoPath(projectRoot, record.recordingFile),
+      testFile: record.testFile,
+      quality: qualityFromScore(record.scoreResult),
+      requiresReview: record.scoreResult.requiresReview,
+    },
+    record.source
+  );
 }
 
 export function formatStateSummary(

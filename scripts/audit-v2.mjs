@@ -52,8 +52,13 @@ async function findAbsoluteStatePath(directory, forbiddenPaths) {
     if (entry.isDirectory()) {
       const nested = await findAbsoluteStatePath(path, forbiddenPaths);
       if (nested) return nested;
-    } else if (entry.isFile() && /\.jsonl?$/u.test(entry.name)) {
+    } else if (entry.isFile()) {
       const content = await readFile(path, "utf8");
+      if (!/\.jsonl?$/u.test(entry.name)) {
+        if (forbiddenPaths.some((forbidden) => content.includes(forbidden)))
+          return path;
+        continue;
+      }
       const pending = (
         entry.name.endsWith(".jsonl")
           ? content.trim().split("\n").filter(Boolean)
@@ -88,6 +93,18 @@ function parseSingleScore(result) {
   return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
 }
 
+async function gradeAcrossCopies(projectRoot, directory, testFile) {
+  const otherRoot = join(directory, "relocated");
+  await cp(sampleApp, otherRoot, { recursive: true });
+  await cp(join(projectRoot, ".taro"), join(otherRoot, ".taro"), {
+    recursive: true,
+  });
+  return Promise.all([
+    runCli(projectRoot, "__grade", testFile).then(parseSingleScore),
+    runCli(otherRoot, "__grade", testFile).then(parseSingleScore),
+  ]);
+}
+
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;
   const sourceFile = "src/components/Greeting.tsx";
@@ -118,13 +135,11 @@ check("BUG-R1", "Relative paths and portable scores", async (context) => {
     return { pass: false, detail: "Package-relative source was not retained" };
   }
 
-  const otherRoot = join(directory, "relocated");
-  await cp(sampleApp, otherRoot, { recursive: true });
-  await cp(stateDirectory, join(otherRoot, ".taro"), { recursive: true });
-  const [original, relocated] = await Promise.all([
-    runCli(projectRoot, "__grade", testFile),
-    runCli(otherRoot, "__grade", testFile),
-  ]).then((results) => results.map(parseSingleScore));
+  const [original, relocated] = await gradeAcrossCopies(
+    projectRoot,
+    directory,
+    testFile
+  );
   return {
     pass: original !== undefined && original === relocated,
     detail: `Original score: ${original}, relocated score: ${relocated}`,
@@ -239,6 +254,62 @@ check(
     };
   }
 );
+
+check("2.2", "Package-relative paths", async ({ projectRoot, directory }) => {
+  await runCli(projectRoot, "__init");
+  const testFile = "src/components/tests/Greeting.test.tsx";
+  const sourceFile = "src/components/Greeting.tsx";
+  const code = await readFile(join(projectRoot, testFile), "utf8");
+  const scoreResult = scoreTestQuality(code);
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: join(projectRoot, testFile),
+    source: { kind: "component", path: join(projectRoot, sourceFile) },
+    scoreResult,
+  });
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: "src/components/tests/Form.test.tsx",
+    source: { kind: "recording", path: join(directory, "outside.js") },
+    scoreResult,
+  });
+  const state = join(projectRoot, ".taro");
+  const rows = (await readFile(join(state, "grades", "files.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const greeting = rows.find((row) => row.testFile === testFile);
+  const form = rows.find((row) => row.testFile.endsWith("/Form.test.tsx"));
+  if (
+    greeting?.source.kind !== "component" ||
+    greeting.source.path !== sourceFile ||
+    form?.source.kind !== "none" ||
+    form.source.path !== null
+  ) {
+    return {
+      pass: false,
+      detail: "Stored source kinds or package-relative paths were incorrect",
+    };
+  }
+  const [original, relocated] = await gradeAcrossCopies(
+    projectRoot,
+    directory,
+    testFile
+  );
+  const absolutePathFile = await findAbsoluteStatePath(state, [
+    directory,
+    homedir(),
+  ]);
+  if (absolutePathFile)
+    return {
+      pass: false,
+      detail: `Absolute path found in ${absolutePathFile}`,
+    };
+  return {
+    pass: original !== undefined && original === relocated,
+    detail: `Original score: ${original}, relocated score: ${relocated}`,
+  };
+});
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));

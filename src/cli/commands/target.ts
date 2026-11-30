@@ -623,7 +623,7 @@ async function appendSelectedTargetOutputRecord(params: {
   try {
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: packageProfile?.packagePath ?? ".",
-      recordingFile: componentPath,
+      source: { kind: "component", path: componentPath },
       testFile: outputPath,
       scoreResult,
     });
@@ -892,7 +892,7 @@ async function maybeAcceptExistingOutputForBlockedTarget(params: {
     code: existingCode,
     outputPath: params.outputPath,
     projectRoot: params.projectRoot,
-    recordingFile: params.componentPath,
+    source: { kind: "component", path: params.componentPath },
     scoreResult,
     packageProfile: params.packageProfile,
   });
@@ -1185,9 +1185,7 @@ async function generateForFile(params: {
         code: outputCode,
         outputPath,
         projectRoot,
-        recordingFile: commandOptions.recording
-          ? resolve(projectRoot, commandOptions.recording)
-          : componentPath,
+        source: { kind: "recording", path: recordingPath },
         scoreResult: outputResolution.outputAssessment.scoreResult,
         packageProfile: packageProfile ?? null,
       });
@@ -1343,7 +1341,7 @@ async function generateForFile(params: {
       code: outputCode,
       outputPath,
       projectRoot,
-      recordingFile: componentPath,
+      source: { kind: "component", path: componentPath },
       scoreResult: outputResolution.outputAssessment.scoreResult,
       packageProfile: packageProfile ?? null,
     });

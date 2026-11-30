@@ -701,7 +701,7 @@ export const finalizeActor = fromPromise(
       code: input.generatedCode!,
       outputPath: input.outputPath!,
       projectRoot: input.projectRoot,
-      recordingFile: input.filePath,
+      source: { kind: "recording", path: input.filePath },
       scoreResult: input.scoreResult!,
       packageProfile: input.packageProfile ?? null,
     });
