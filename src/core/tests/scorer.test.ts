@@ -196,7 +196,7 @@ describe('payment form', () => {
       },
     ]);
 
-    expect(score.dimensions.assertionSpecificity).toBe(80);
+    expect(score.dimensions.assertionSpecificity).toBe(100);
     expect(score.reasons).not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: "weak-assertions-only" }),

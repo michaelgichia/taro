@@ -46,6 +46,7 @@ const stories = [
   ["1.2", "No Recorder penalty", 3],
   ["1.3", "Selective review flag", 3],
   ["1.4", "Rubric version in score history", 3],
+  ["1.5", "Every deduction has a reason", 3],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -207,6 +208,64 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
       !tooHigh.length,
     detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, competing scores ${tooHigh.map(([name]) => name).join(", ")}`,
+  };
+});
+
+check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
+  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--no-write",
+    "--format",
+    "json"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  if (files.length !== 10)
+    return {
+      pass: false,
+      detail: `Expected ten graded RTL fixtures, received ${files.length}`,
+    };
+
+  for (const file of files) {
+    const negative = file.reasons.filter(
+      (reason) => reason.impact === "negative"
+    );
+    if (file.overall < 90 && !negative.some(({ weight }) => weight > 0))
+      return {
+        pass: false,
+        detail: `${file.testFile} scored below 90 without a negative reason`,
+      };
+    for (const [dimension, value] of Object.entries(file.dimensions)) {
+      const loss = negative
+        .filter((reason) => reason.dimension === dimension)
+        .reduce((sum, reason) => sum + reason.weight, 0);
+      if (
+        Math.abs(100 - value - loss) > 0.051 ||
+        value !== Math.round(value * 10) / 10
+      )
+        return {
+          pass: false,
+          detail: `${file.testFile} has an unexplained ${dimension} deduction`,
+        };
+    }
+  }
+  const { stdout: suite } = await run(
+    process.execPath,
+    [
+      join(repoRoot, "node_modules/vitest/vitest.mjs"),
+      "run",
+      "src/core/tests/rubric-points.test.ts",
+      "--reporter=json",
+    ],
+    { cwd: repoRoot }
+  );
+  const tests = JSON.parse(suite);
+  return {
+    pass: tests.numPassedTests === 11 && tests.numTotalTests === 11,
+    detail:
+      "The rubric deduction invariant suite must cover all eleven test fixtures",
   };
 });
 
@@ -831,10 +890,31 @@ check("3.2", "Score ratchet", async ({ projectRoot }) => {
     "--all",
     "--ratchet"
   );
+  const regressionJson = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet",
+    "--no-write",
+    "--format",
+    "json"
+  );
+  const detail = gradeResultSchema.parse(JSON.parse(regressionJson.stdout));
+  const regressedForm = detail.files.find(
+    ({ testFile }) => testFile === sampleFormTest
+  );
   if (
     regression.code !== 1 ||
     !regression.stdout.includes(`FAIL ${sampleFormTest}`) ||
-    !regression.stdout.includes("fireEvent")
+    regressionJson.code !== 1 ||
+    !detail.failures.some(
+      ({ testFile, regressedFromBaseline }) =>
+        testFile === sampleFormTest && regressedFromBaseline
+    ) ||
+    !regressedForm?.reasons.some(
+      ({ code, impact, weight }) =>
+        code === "fire-event-usage" && impact === "negative" && weight > 0
+    )
   ) {
     return {
       pass: false,

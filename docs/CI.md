@@ -46,28 +46,28 @@ The comment command uses the repository and pull request from the GitHub Actions
       "testFile": "packages/app/src/Form.test.tsx",
       "packagePath": "packages/app",
       "status": "graded",
-      "overall": 71,
-      "grade": "C",
-      "requiresReview": false,
+      "overall": 95,
+      "grade": "A",
+      "requiresReview": true,
       "evidence": "code-only",
       "dimensions": {
         "queries": 80,
-        "assertions": 65,
-        "structure": 70,
-        "boundaries": 70
+        "assertions": 100,
+        "structure": 100,
+        "boundaries": 100
       },
-      "previousOverall": 80,
+      "previousOverall": 100,
       "previousRubricVersion": 2,
-      "delta": -9,
-      "baseline": 80,
+      "delta": -5,
+      "baseline": 100,
       "reasons": [
         {
-          "code": "fire-event-usage",
-          "dimension": "structure",
+          "code": "layout-coupled-selectors",
+          "dimension": "queries",
           "impact": "negative",
-          "weight": 8,
-          "severity": "advisory",
-          "message": "The suite uses fireEvent where userEvent-level interactions are expected."
+          "weight": 20,
+          "severity": "blocker",
+          "message": "The suite uses DOM traversal selectors that couple the test to layout details."
         }
       ]
     }
@@ -75,13 +75,13 @@ The comment command uses the repository and pull request from the GitHub Actions
   "failures": [
     {
       "testFile": "packages/app/src/Form.test.tsx",
-      "current": 71,
-      "baseline": 80,
-      "delta": -9,
+      "current": 95,
+      "baseline": 100,
+      "delta": -5,
       "belowMinimum": false,
       "regressedFromBaseline": true,
       "topIssues": [
-        "The suite uses fireEvent where userEvent-level interactions are expected."
+        "The suite uses DOM traversal selectors that couple the test to layout details."
       ]
     }
   ]
@@ -93,3 +93,4 @@ The comment command uses the repository and pull request from the GitHub Actions
 - `baseline` is `null` when the test has no compatible baseline. A missing baseline leaves the test subject to `--min-score` when supplied.
 - `summary.compared` counts tests checked against an existing ratchet entry. `summary.new` counts tests without an entry in that run. Both counts are zero when `--ratchet` is absent.
 - Reasons have `positive`, `negative`, or `neutral` impact. Severity is optional and can be `info`, `advisory`, or `blocker`.
+- Subtract the sum of a dimension's negative reason weights from 100, then round to one decimal place to reproduce its score.

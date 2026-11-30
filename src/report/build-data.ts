@@ -5,7 +5,7 @@ import { z } from "zod";
 import { gradeFileSchema } from "#cli/commands/grade-format.ts";
 import { createPathMatcher } from "#core/path-globs.ts";
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
-import { RUBRIC_VERSION } from "#core/rubric.ts";
+import { roundRubricDimensions, RUBRIC_VERSION } from "#core/rubric.ts";
 import { taroOverridesSchema } from "#core/state.validation.ts";
 import { findBestPackageProfile, toRepoPath } from "#core/state-paths.ts";
 import { readBaseline } from "#core/store/baseline.ts";
@@ -228,7 +228,7 @@ export async function buildReportData(
           : null,
       lastGradedAt: latest.createdAt,
       requiresReview: latest.requiresReview,
-      dimensions: latest.dimensions,
+      dimensions: roundRubricDimensions(latest.dimensions),
       history: history.map((row) => historyPoint.parse(row)),
       reasons: latest.reasons.map((reason) => ({
         ...reason,

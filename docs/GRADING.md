@@ -6,7 +6,7 @@ For the strict contract shape, see [`taro/references/quality-scoring.md`](../tar
 
 ## The four dimensions
 
-Rubric v2 combines generation and existing-test signals. It normalizes each grading sub-score to 0–100 using its cap, averages it with the matching generation signal, and rounds the weighted sum.
+Rubric v2 combines generation and existing-test signals. Each scoring dimension starts at its cap. A negative reason records every deduction, capped by the points remaining in that dimension. Positive and neutral observations carry no score credit. Taro normalizes the deductions to the four rubric dimensions before averaging the two families.
 
 | Dimension | Weight | Generation signal | Normalized grading signal |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Rubric v2 combines generation and existing-test signals. It normalizes each grad
 
 `overall = round(queries * 0.25 + assertions * 0.30 + structure * 0.20 + boundaries * 0.25)`
 
-The normalized grading ratios in the table are multiplied by 100 before averaging. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
+The normalized grading ratios in the table are multiplied by 100 before averaging. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
 ### A. Query Quality
 

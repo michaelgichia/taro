@@ -19,6 +19,30 @@ function entry(
 export const REASON_CATALOG: Readonly<
   Partial<Record<string, ReasonDescription>>
 > = {
+  "module-mock-replaces-exports": entry(
+    "Package mock replaces exports",
+    "boundaries",
+    "advisory",
+    "Preserve the original module exports and override only the collaborator needed by the test."
+  ),
+  "overlong-scenario": entry(
+    "Overlong scenario",
+    "structure",
+    "advisory",
+    "Move shared setup into a helper and split independently verifiable scenarios."
+  ),
+  "recorded-query-stability": entry(
+    "Less stable recorded queries",
+    "queries",
+    "advisory",
+    "Replace fragile recorded queries with accessible roles and names where the UI provides them."
+  ),
+  "unverified-scenario": entry(
+    "Scenario has no verifiable outcome",
+    "structure",
+    "advisory",
+    "Give each scenario a visible result or collaborator contract that an assertion can verify."
+  ),
   "boundary-issue-1": entry(
     "Boundary issue 1",
     "boundaries",

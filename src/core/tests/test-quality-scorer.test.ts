@@ -63,7 +63,7 @@ describe("scoreTestQuality", () => {
     );
   });
 
-  it("uses conservative code-only query scoring when recorder evidence is absent", () => {
+  it("keeps full query credit when accessible queries pass code-only scoring", () => {
     const recordingAware = scoreGeneratedTest(accessibleSuite, []);
     const hybrid = scoreTestQuality(accessibleSuite, {
       queryResults: [],
@@ -71,10 +71,14 @@ describe("scoreTestQuality", () => {
     });
 
     expect(recordingAware.dimensions.queryQuality).toBe(100);
-    expect(hybrid.families.generation.dimensions.queryQuality).toBe(75);
+    expect(hybrid.families.generation.dimensions.queryQuality).toBe(100);
     expect(hybrid.families.generation.reasons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "code-only-query-scoring" }),
+        expect.objectContaining({
+          code: "code-only-query-scoring",
+          impact: "neutral",
+          weight: 0,
+        }),
       ])
     );
   });

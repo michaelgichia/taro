@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { combineRubricDimensions } from "#core/rubric.ts";
+import { combineRubricDimensions, rubricReasons } from "#core/rubric.ts";
 import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
@@ -20,7 +20,6 @@ import type {
 } from "#types/state.ts";
 import type {
   GradeSnapshotRow,
-  SnapshotReason,
   TestFileRow,
   TestFileSource,
 } from "#types/store.ts";
@@ -36,47 +35,6 @@ export function normalizeTestSource(
     return { kind: source.kind, path };
   }
   return { kind: path.endsWith(".js") ? "recording" : "component", path };
-}
-
-const generationDimensionNames = {
-  queryQuality: "queries",
-  assertionSpecificity: "assertions",
-  testStructure: "structure",
-  boundaryIsolation: "boundaries",
-} as const;
-
-const gradingDimensionNames = {
-  robustness: "queries",
-  assertionStrength: "assertions",
-  readability: "structure",
-  maintainability: "structure",
-  mockFidelity: "boundaries",
-} as const;
-
-function reduceReasons(
-  quality: TaroGeneratedTestRecord["quality"]
-): SnapshotReason[] {
-  const reasons: SnapshotReason[] = [
-    ...(quality.families.generation?.reasons ?? []).map(
-      ({ code, dimension, impact, weight, severity }) => ({
-        code,
-        dimension: generationDimensionNames[dimension],
-        impact,
-        weight,
-        severity,
-      })
-    ),
-    ...(quality.families.grading?.reasons ?? []).map(
-      ({ code, dimension, impact, weight, severity }) => ({
-        code,
-        dimension: gradingDimensionNames[dimension],
-        impact,
-        weight,
-        severity,
-      })
-    ),
-  ];
-  return [...new Map(reasons.map((reason) => [reason.code, reason])).values()];
 }
 
 export function qualityFromScore(
@@ -147,7 +105,7 @@ export function makeSnapshotRow(
     evidence?: GradeSnapshotRow["evidence"];
   }
 ): GradeSnapshotRow {
-  const reasons = reduceReasons(record.quality);
+  const reasons = rubricReasons(record.quality, metadata.migrated);
   return {
     schemaVersion: STORE_FILE_VERSIONS.snapshots,
     snapshotId: computeSnapshotId(

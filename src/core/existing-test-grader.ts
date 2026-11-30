@@ -1,4 +1,5 @@
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
+import { applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
 import type {
   ExistingTestGradeDimensions,
@@ -8,7 +9,7 @@ import type {
 } from "#types/existing-test-grade.ts";
 
 const STRONG_ASSERTION_REGEX =
-  /\b(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue)\s*\(/g;
+  /\b(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue|toBe|toEqual|toStrictEqual)\s*\(/g;
 const PRESENCE_ASSERTION_REGEX = /\btoBeInTheDocument\s*\(/g;
 const VISIBILITY_ASSERTION_REGEX = /\btoBeVisible\s*\(/g;
 const PAYLOAD_ASSERTION_REGEX = /\btoHaveBeen(?:Nth|Last)?CalledWith\s*\(/g;
@@ -32,6 +33,8 @@ const RENDER_HELPER_IMPORT_REGEX =
 const SETUP_HELPER_REGEX =
   /\b(?:const|function)\s+(setup|build[A-Z]\w*|render[A-Z]\w*|open[A-Z]\w*|make[A-Z]\w*|create[A-Z]\w*Props|with[A-Z]\w*)\b/g;
 const BEFORE_EACH_REGEX = /\bbeforeEach\s*\(/g;
+const FULL_MODULE_MOCK_REGEX =
+  /\b(?:vi|jest)\.mock\s*\(\s*["'][^."'][^"']*["']\s*,/u;
 const MOCK_RESET_REGEX =
   /\.(?:mockClear|mockReset|mockRestore)\s*\(|\breset[A-Z]\w*\s*\(/g;
 const BASE_PROPS_REGEX = /\b(?:BASE|DEFAULT)_[A-Z0-9_]*PROPS\b|\bbaseProps\b/g;
@@ -165,15 +168,12 @@ function pushReason(
   reasons.push(reason);
 }
 
-function scoreRobustness(
+function collectRobustnessReasons(
   code: string,
   signals: ExistingTestGradeSignals,
   reasons: ExistingTestGradeReason[]
-): number {
-  let score = 10;
-
+): void {
   if (signals.roleQueryCount > 0) {
-    score += 10;
     pushReason(reasons, {
       code: "role-queries",
       dimension: "robustness",
@@ -184,21 +184,12 @@ function scoreRobustness(
     });
   }
 
-  if (signals.labelQueryCount > 0) {
-    score += 4;
-  }
-
-  if (signals.textQueryCount > 0) {
-    score += 1;
-  }
-
   if (signals.testIdQueryCount > 0) {
-    score -= Math.min(3, signals.testIdQueryCount);
     pushReason(reasons, {
       code: "test-id-queries",
       dimension: "robustness",
       impact: "negative",
-      weight: 1,
+      weight: Math.min(3, signals.testIdQueryCount),
       message:
         "The suite relies on test-id queries, which are less robust than accessible queries when labels or roles exist.",
       severity: "advisory",
@@ -210,7 +201,6 @@ function scoreRobustness(
     signals.roleQueryCount === 0 &&
     signals.labelQueryCount === 0
   ) {
-    score -= 4;
     pushReason(reasons, {
       code: "placeholder-queries",
       dimension: "robustness",
@@ -223,7 +213,6 @@ function scoreRobustness(
   }
 
   if (signals.querySelectorCount > 0) {
-    score -= 10;
     pushReason(reasons, {
       code: "layout-coupled-selectors",
       dimension: "robustness",
@@ -236,7 +225,6 @@ function scoreRobustness(
   }
 
   if (signals.positionalRoleQueryCount > 0) {
-    score -= 8;
     pushReason(reasons, {
       code: "positional-role-query",
       dimension: "robustness",
@@ -249,7 +237,6 @@ function scoreRobustness(
   }
 
   if (/render\s*\(\s*<App\s*\/?/u.test(code)) {
-    score -= 5;
     pushReason(reasons, {
       code: "placeholder-render-target",
       dimension: "robustness",
@@ -260,19 +247,13 @@ function scoreRobustness(
       severity: "advisory",
     });
   }
-
-  return clamp(score, 25);
 }
 
-function scoreReadability(
+function collectReadabilityReasons(
   signals: ExistingTestGradeSignals,
-  issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
-): number {
-  let score = 11;
-
+): void {
   if (signals.setupHelperCount > 0) {
-    score += Math.min(4, signals.setupHelperCount * 4);
     pushReason(reasons, {
       code: "shared-fixtures",
       dimension: "readability",
@@ -283,36 +264,23 @@ function scoreReadability(
     });
   }
 
-  if (signals.renderHelperImportCount > 0) {
-    score += 2;
-  }
-
   if (signals.lineCount > 260) {
-    score -= 1;
     pushReason(reasons, {
       code: "large-suite",
       dimension: "readability",
       impact: "negative",
-      weight: 3,
+      weight: 1,
       message:
         "The test file is large enough that the intent becomes harder to scan quickly.",
       severity: "advisory",
     });
   }
-
-  if (issues.some((issue) => issue.code === "generic-component-contract")) {
-    score -= 3;
-  }
-
-  return clamp(score, 15);
 }
 
-function scoreAssertionStrength(
+function collectAssertionReasons(
   signals: ExistingTestGradeSignals,
-  issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
-): number {
-  let score = 6;
+): void {
   const hasVisibleOutcome =
     signals.presenceAssertionCount +
       signals.visibilityAssertionCount +
@@ -320,7 +288,6 @@ function scoreAssertionStrength(
     0;
 
   if (signals.payloadAssertionCount > 0) {
-    score += 8;
     pushReason(reasons, {
       code: "exact-payload-assertions",
       dimension: "assertionStrength",
@@ -331,19 +298,10 @@ function scoreAssertionStrength(
     });
   }
 
-  if (signals.strongAssertionCount > 0) {
-    score += Math.min(4, signals.strongAssertionCount * 3);
-  }
-
-  if (hasVisibleOutcome) {
-    score += 3;
-  }
-
   if (
     signals.mockCallAssertionCount > 0 &&
     signals.payloadAssertionCount === 0
   ) {
-    score -= 5;
     pushReason(reasons, {
       code: "generic-mock-call-assertions",
       dimension: "assertionStrength",
@@ -355,52 +313,42 @@ function scoreAssertionStrength(
     });
   }
 
-  if (!hasVisibleOutcome) {
-    score -= 5;
+  if (!hasVisibleOutcome && signals.payloadAssertionCount === 0) {
     pushReason(reasons, {
       code: "missing-visible-outcome",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 5,
+      weight: signals.mockCallAssertionCount > 0 ? 15 : 20,
       message:
-        "The suite does not assert a visible user outcome after the interaction sequence completes.",
+        "The suite needs an exact assertion for a visible outcome or collaborator payload.",
       severity: "advisory",
     });
   }
 
   if (
-    signals.presenceAssertionCount > 0 &&
+    (signals.presenceAssertionCount > 0 ||
+      signals.visibilityAssertionCount > 0) &&
     signals.strongAssertionCount === 0 &&
     signals.payloadAssertionCount === 0
   ) {
-    score -= 3;
     pushReason(reasons, {
       code: "presence-only-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 3,
+      weight: 14,
       message:
         "The suite leans on presence checks without adding exact content, value, or payload assertions.",
       severity: "advisory",
     });
   }
-
-  if (issues.some((issue) => issue.code === "loose-payload")) {
-    score -= 3;
-  }
-
-  return clamp(score, 20);
 }
 
-function scoreMockFidelity(
+function collectMockReasons(
+  code: string,
   signals: ExistingTestGradeSignals,
-  issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
-): number {
-  let score = 18;
-
+): void {
   if (signals.sharedMockImportCount > 0) {
-    score += Math.min(4, signals.sharedMockImportCount * 2);
     pushReason(reasons, {
       code: "shared-mock-support",
       dimension: "mockFidelity",
@@ -412,7 +360,6 @@ function scoreMockFidelity(
   }
 
   if (signals.passthroughModuleMockCount > 0) {
-    score += 2;
     pushReason(reasons, {
       code: "passthrough-module-mock",
       dimension: "mockFidelity",
@@ -423,39 +370,27 @@ function scoreMockFidelity(
     });
   }
 
-  for (const issue of issues) {
-    const config = ISSUE_REASON_CONFIG[issue.code];
-    if (!config || config.dimension !== "mockFidelity") {
-      continue;
-    }
-
-    score -= config.weight;
+  if (
+    signals.passthroughModuleMockCount === 0 &&
+    FULL_MODULE_MOCK_REGEX.test(code)
+  ) {
     pushReason(reasons, {
-      code: issue.code,
+      code: "module-mock-replaces-exports",
       dimension: "mockFidelity",
       impact: "negative",
-      weight: config.weight,
-      message: issue.message,
-      severity: config.severity,
+      weight: 2,
+      message:
+        "A package mock replaces its exports without preserving the existing module contract.",
+      severity: "advisory",
     });
   }
-
-  return clamp(score, 20);
 }
 
-function scoreMaintainability(
+function collectMaintainabilityReasons(
   signals: ExistingTestGradeSignals,
-  issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
-): number {
-  let score = 11;
-
-  if (signals.setupHelperCount > 0) {
-    score += Math.min(4, signals.setupHelperCount * 4);
-  }
-
+): void {
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {
-    score += 3;
     pushReason(reasons, {
       code: "clean-mock-reset",
       dimension: "maintainability",
@@ -466,32 +401,23 @@ function scoreMaintainability(
     });
   }
 
-  if (signals.renderHelperImportCount > 0) {
-    score += 2;
-  }
-
-  if (signals.lineCount > 260) {
-    score -= 3;
-  }
-
-  for (const issue of issues) {
-    const config = ISSUE_REASON_CONFIG[issue.code];
-    if (!config || config.dimension !== "maintainability") {
-      continue;
-    }
-
-    score -= config.weight;
+  if (
+    signals.strongAssertionCount +
+      signals.presenceAssertionCount +
+      signals.visibilityAssertionCount +
+      signals.payloadAssertionCount ===
+    0
+  ) {
     pushReason(reasons, {
-      code: issue.code,
+      code: "unverified-scenario",
       dimension: "maintainability",
       impact: "negative",
-      weight: config.weight,
-      message: issue.message,
-      severity: config.severity,
+      weight: 16,
+      message:
+        "The scenario needs a verifiable outcome for the behavior it describes.",
+      severity: "advisory",
     });
   }
-
-  return clamp(score, 20);
 }
 
 function dedupeReasons(
@@ -528,14 +454,26 @@ export function gradeExistingTest(code: string): ExistingTestGradeResult {
   const signals = collectSignals(code);
   const repoIssues = detectRepoContractIssues(code);
   const reasons: ExistingTestGradeReason[] = [];
-  const dimensions: ExistingTestGradeDimensions = {
-    robustness: scoreRobustness(code, signals, reasons),
-    readability: scoreReadability(signals, repoIssues, reasons),
-    assertionStrength: scoreAssertionStrength(signals, repoIssues, reasons),
-    mockFidelity: scoreMockFidelity(signals, repoIssues, reasons),
-    maintainability: scoreMaintainability(signals, repoIssues, reasons),
-  };
-  const dedupedReasons = dedupeReasons(reasons);
+  collectRobustnessReasons(code, signals, reasons);
+  collectReadabilityReasons(signals, reasons);
+  collectAssertionReasons(signals, reasons);
+  collectMockReasons(code, signals, reasons);
+  collectMaintainabilityReasons(signals, reasons);
+  for (const issue of repoIssues) {
+    const config = ISSUE_REASON_CONFIG[issue.code];
+    if (config) {
+      pushReason(reasons, {
+        ...config,
+        code: issue.code,
+        impact: "negative",
+        message: issue.message,
+      });
+    }
+  }
+  const { dimensions, reasons: dedupedReasons } = applyDeductions(
+    dedupeReasons(reasons),
+    GRADING_CAPS
+  );
   const total = clamp(
     dimensions.robustness +
       dimensions.readability +

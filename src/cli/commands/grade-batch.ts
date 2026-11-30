@@ -15,7 +15,11 @@ import { findGitRoot, listGitChangedPaths } from "#core/git-paths.ts";
 import { resolveTaroPackageScope } from "#core/package-root.ts";
 import { createPathMatcher } from "#core/path-globs.ts";
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
-import { RUBRIC_VERSION } from "#core/rubric.ts";
+import {
+  hasTraceableDimensions,
+  roundRubricDimensions,
+  RUBRIC_VERSION,
+} from "#core/rubric.ts";
 import { taroOverridesSchema } from "#core/state.validation.ts";
 import {
   findBestPackageProfile,
@@ -198,7 +202,7 @@ function outputFile(params: {
     overall: row.overall,
     grade: row.grade,
     requiresReview: row.requiresReview,
-    dimensions: row.dimensions,
+    dimensions: roundRubricDimensions(row.dimensions),
     evidence: row.evidence,
     status: details ? "graded" : "unchanged",
     previousOverall: previous?.overall ?? null,
@@ -328,7 +332,8 @@ export async function runGradeBatch(
           const packagePath = toRepoPath(outputRoot, pkg.root) ?? ".";
           if (
             previous?.contentHash === hash &&
-            previous.rubricVersion === RUBRIC_VERSION
+            previous.rubricVersion === RUBRIC_VERSION &&
+            hasTraceableDimensions(previous.dimensions, previous.reasons)
           ) {
             return {
               result: outputFile({
