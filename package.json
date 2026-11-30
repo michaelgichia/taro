@@ -26,6 +26,7 @@
     "LICENSE"
   ],
   "scripts": {
+    "audit:v2": "pnpm build && node scripts/audit-v2.mjs",
     "build": "node scripts/build-hooks.js && tsc -p tsconfig.build.json",
     "build:claude": "pnpm run build && node scripts/build-claude.js",
     "build:codex": "pnpm run build && node scripts/build-codex.js",
