@@ -274,6 +274,10 @@ Taro then computes the final `overall` score as a weighted aggregate of those fo
 
 In directory-loop mode, each tracker row starts as `pending`, moves to `in-progress` when Taro picks that test, and ends as `completed` after the regrade succeeds. Completed rows keep the current score threshold from the latest stored snapshot, the updated score threshold, and any follow-up comments returned by the regrade run.
 
+### CI grading
+
+Run `taro grade --changed origin/main --ratchet --no-write` to check changed RTL tests against their baselines. Taro can write Markdown for a pull request comment and JSON for CI tooling. [CI setup and output contract](docs/CI.md)
+
 ### Draft-quality output is explicit
 
 When Taro cannot prove the final render/query boundary yet, it keeps the output writable but marks it as draft-quality instead of pretending the gaps are solved.

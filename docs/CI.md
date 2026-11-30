@@ -1,5 +1,24 @@
 # Taro in CI
 
+## GitHub Actions
+
+Add these steps to a pull request job. Give the job `contents: read` and `pull-requests: write` when its token is permitted to comment. [GitHub issue comment API](https://docs.github.com/en/rest/issues/comments?apiVersion=2022-11-28)
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- uses: actions/setup-node@v4
+  with: { node-version: 22 }
+- run: npx @tr-rtl/cli grade --changed origin/${{ github.base_ref }} --ratchet --no-write --format markdown --output taro.md
+- if: ${{ always() && hashFiles('taro.md') != '' }}
+  run: npx @tr-rtl/cli ci comment --file taro.md
+  env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+```
+
+Create or raise baselines on the default branch or locally with `taro grade --all --update-baseline` and commit `.taro/grades/baseline.json`. Pull requests use `--no-write` so routine grading leaves package state untouched.
+
+The comment command uses the repository and pull request from the GitHub Actions environment. Outside Actions, supply `--repo owner/repo --pr 42` along with the token. The command looks for the marker embedded in the Markdown and updates the existing comment when it finds one.
+
 ## JSON output
 
 `taro grade --format json` emits one JSON object when grading completes. A failed gate still emits a report and exits 1. Invalid input or an internal error exits 2 and writes the diagnostic to stderr. Progress also goes to stderr.
