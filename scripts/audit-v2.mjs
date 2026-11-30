@@ -179,6 +179,25 @@ async function gradeAcrossCopies(projectRoot, directory, testFile) {
   ]);
 }
 
+check("1.2", "No Recorder penalty", async () => {
+  const { gold } = await scoreRubricFixtures();
+  const note = gold.reasons.find(
+    ({ code }) => code === "code-only-query-scoring"
+  );
+  const isBlocker = gold.blockers.some((blocker) =>
+    blocker.includes("Recorder query evidence")
+  );
+  return {
+    pass:
+      gold.evidence === "code-only" &&
+      note?.impact === "neutral" &&
+      note.weight === 0 &&
+      note.severity === "info" &&
+      !isBlocker,
+    detail: `Evidence ${gold.evidence}, note ${JSON.stringify(note)}, Recorder blocker ${isBlocker}`,
+  };
+});
+
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;
   const sourceFile = "src/components/Greeting.tsx";

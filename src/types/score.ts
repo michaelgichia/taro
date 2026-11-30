@@ -71,10 +71,10 @@ export interface ScoreSignals {
 export interface ScoreReason {
   code: string;
   dimension: keyof ScoreDimensions;
-  impact: "positive" | "negative";
+  impact: "positive" | "negative" | "neutral";
   weight: number;
   message: string;
-  severity?: "advisory" | "blocker";
+  severity?: "advisory" | "blocker" | "info";
 }
 
 export interface MarkerCoverageTotals {
@@ -135,6 +135,7 @@ export interface ScoreResult {
   blockers: string[];
   families: ScoreFamilies;
   rubricDimensions: GradeDimensions;
+  evidence: "recording" | "code-only";
   // Compatibility mirrors for generation-family reporting code.
   dimensions: ScoreDimensions;
   signals: ScoreSignals;

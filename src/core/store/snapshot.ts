@@ -144,6 +144,7 @@ export function makeSnapshotRow(
     rubricVersion: number;
     contentHash: string | null;
     migrated?: boolean;
+    evidence?: GradeSnapshotRow["evidence"];
   }
 ): GradeSnapshotRow {
   const reasons = reduceReasons(record.quality);
@@ -160,10 +161,11 @@ export function makeSnapshotRow(
     rubricVersion: metadata.rubricVersion,
     contentHash: metadata.contentHash,
     evidence:
-      (metadata.migrated || file.source.kind === "recording") &&
+      metadata.evidence ??
+      ((metadata.migrated || file.source.kind === "recording") &&
       !reasons.some((reason) => reason.code === "code-only-query-scoring")
         ? "recording"
-        : "code-only",
+        : "code-only"),
     overall: record.quality.overall,
     grade: record.quality.grade,
     requiresReview: record.requiresReview,

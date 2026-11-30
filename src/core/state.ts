@@ -1662,7 +1662,8 @@ export async function appendGeneratedTestRecord(
       quality: qualityFromScore(record.scoreResult),
       requiresReview: record.scoreResult.requiresReview,
     },
-    record.source
+    record.source,
+    record.scoreResult.evidence
   );
 }
 

@@ -253,10 +253,10 @@ const scoreReasonSchema = z.object({
     "testStructure",
     "boundaryIsolation",
   ]),
-  impact: z.enum(["positive", "negative"]),
+  impact: z.enum(["positive", "negative", "neutral"]),
   weight: z.number(),
   message: z.string(),
-  severity: z.enum(["advisory", "blocker"]).optional(),
+  severity: z.enum(["advisory", "blocker", "info"]).optional(),
 });
 export const packageProfileSchema = z.object({
   packagePath: z.string(),

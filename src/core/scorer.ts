@@ -801,10 +801,10 @@ function collectMissingHighSignalBranchFamilies(
 function createReason(
   code: string,
   dimension: keyof ScoreDimensions,
-  impact: "positive" | "negative",
+  impact: ScoreReason["impact"],
   weight: number,
   message: string,
-  severity?: "advisory" | "blocker"
+  severity?: ScoreReason["severity"]
 ): ScoreReason {
   return { code, dimension, impact, weight, message, severity };
 }
@@ -1150,10 +1150,10 @@ function collectReasons(params: {
       createReason(
         "code-only-query-scoring",
         "queryQuality",
-        "negative",
-        6,
+        "neutral",
+        0,
         "Recorder query evidence is unavailable, so query quality was derived from code-only heuristics.",
-        "advisory"
+        "info"
       )
     );
   }

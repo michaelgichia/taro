@@ -262,6 +262,7 @@ export function makeHybridScoreResult(
       (generation.requiresReview || grading.requiresReview),
     blockers,
     families: { generation, grading },
+    evidence: "code-only",
     rubricDimensions: combineRubricDimensions({
       families: { generation, grading },
       overall,

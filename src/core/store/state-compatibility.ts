@@ -371,12 +371,14 @@ export async function writeCompatibleState(
 export async function persistGradeRecord(
   projectRoot: string,
   record: TaroGeneratedTestRecord,
-  source?: TestFileSource
+  source?: TestFileSource,
+  evidence?: GradeSnapshotRow["evidence"]
 ): Promise<void> {
   const file = makeTestFileRow(projectRoot, record, source);
   const snapshot = makeSnapshotRow(file, record, {
     taroVersion: TARO_VERSION,
     rubricVersion: STORE_RUBRIC_VERSION,
+    evidence,
     contentHash: await readTestContentHash(projectRoot, file.testFile),
   });
   await serializeStoreWrite(projectRoot, async () => {

@@ -13,7 +13,7 @@ function dedupe(values: string[]): string[] {
 }
 
 function hasBlockerSeverity<
-  TReason extends { impact: "positive" | "negative"; severity?: string },
+  TReason extends { impact: string; severity?: string },
 >(reasons: TReason[]): boolean {
   return reasons.some(
     (reason) => reason.impact === "negative" && reason.severity === "blocker"
@@ -23,11 +23,11 @@ function hasBlockerSeverity<
 export function mergeScoreFamilies(params: {
   generation: GenerationScoreResult;
   grading: ReturnType<typeof gradeExistingTest>;
+  evidence?: ScoreResult["evidence"];
 }): ScoreResult {
-  const rubricDimensions = combineRubricDimensions({
-    families: params,
-    overall: 0,
-  });
+  const { generation, grading, evidence = "code-only" } = params;
+  const families = { generation, grading };
+  const rubricDimensions = combineRubricDimensions({ families, overall: 0 });
   const overall = scoreRubric(rubricDimensions);
   const blockers = dedupe([
     ...params.generation.blockers,
@@ -45,8 +45,9 @@ export function mergeScoreFamilies(params: {
     grade: toGrade(overall),
     requiresReview,
     blockers,
-    families: params,
+    families,
     rubricDimensions,
+    evidence,
     dimensions: params.generation.dimensions,
     signals: params.generation.signals,
     reasons: params.generation.reasons,
@@ -65,5 +66,10 @@ export function scoreTestQuality(
   const generation = scoreGeneratedTest(code, input);
   const grading = gradeExistingTest(code);
 
-  return mergeScoreFamilies({ generation, grading });
+  const queries = Array.isArray(input) ? input : (input.queryResults ?? []);
+  return mergeScoreFamilies({
+    generation,
+    grading,
+    evidence: queries.length ? "recording" : "code-only",
+  });
 }
