@@ -14,6 +14,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
@@ -813,7 +814,7 @@ check(
       "json",
     ];
     const result = await runCliWithStatus(projectRoot, ...options);
-    const files = JSON.parse(result.stdout).files;
+    const files = gradeResultSchema.parse(JSON.parse(result.stdout)).files;
     if (
       result.code !== 1 ||
       files.length !== 1 ||

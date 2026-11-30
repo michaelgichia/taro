@@ -4,9 +4,69 @@ import type {
 } from "#cli/commands/grade-batch.ts";
 import { topNegativeIssues } from "#cli/commands/grade-gates.ts";
 import type { GradeOptions } from "#cli/commands/public-grade.ts";
+import {
+  gradeSnapshotRowSchema,
+  packageRelativePathSchema,
+  snapshotReasonSchema,
+} from "#core/store/schemas.ts";
 
 export const GRADE_COMMENT_MARKER = "<!-- taro-grade -->";
 const MARKDOWN_ROW_LIMIT = 50;
+const points = z.number().min(0).max(100);
+const version = z.number().int().positive();
+
+export const gradeFileSchema = gradeSnapshotRowSchema
+  .pick({
+    fileId: true,
+    overall: true,
+    grade: true,
+    requiresReview: true,
+    dimensions: true,
+    evidence: true,
+  })
+  .extend({
+    testFile: packageRelativePathSchema,
+    packagePath: packageRelativePathSchema,
+    status: z.enum(["graded", "unchanged"]),
+    previousOverall: points.nullable(),
+    previousRubricVersion: version.nullable(),
+    delta: z.number().nullable(),
+    baseline: points.nullable(),
+    reasons: z.array(
+      snapshotReasonSchema.extend({ message: z.string() }).strict()
+    ),
+  })
+  .strict();
+
+export const gradeResultSchema = z
+  .object({
+    rubricVersion: version,
+    taroVersion: z.string(),
+    summary: z
+      .object({
+        graded: z.number().int().nonnegative(),
+        unchanged: z.number().int().nonnegative(),
+        improved: z.number().int().nonnegative(),
+        regressed: z.number().int().nonnegative(),
+        gate: z.enum(["passed", "failed"]),
+      })
+      .strict(),
+    files: z.array(gradeFileSchema),
+    failures: z.array(
+      z
+        .object({
+          testFile: packageRelativePathSchema,
+          current: points,
+          baseline: points.nullable(),
+          delta: z.number().nullable(),
+          belowMinimum: z.boolean(),
+          regressedFromBaseline: z.boolean(),
+          topIssues: z.array(z.string()).max(3),
+        })
+        .strict()
+    ),
+  })
+  .strict();
 
 function formatDelta(file: GradedFile, rubricVersion: number): string {
   const previous = file.previousRubricVersion;
@@ -100,7 +160,7 @@ export function formatGradeResult(
   format: GradeOptions["format"]
 ): string {
   if (format === "json")
-    return JSON.stringify(result, null, 2) + "\n";
+    return JSON.stringify(gradeResultSchema.parse(result), null, 2) + "\n";
   if (format === "markdown") return formatMarkdown(result);
   return formatText(result);
 }
