@@ -1240,6 +1240,33 @@ check(
   }
 );
 
+check("6.2", "Migration guide", async () => {
+  const guide = "docs/MIGRATING-TO-V2.md";
+  const markdown = await readFile(join(repoRoot, guide), "utf8");
+  const required = [
+    "source",
+    "rubric",
+    "requiresReview",
+    "taro migrate",
+    "baseline",
+  ];
+  const missing = required.filter((term) => !markdown.includes(term));
+  if (missing.length) {
+    return {
+      pass: false,
+      detail: `Missing migration topics: ${missing.join(", ")}`,
+    };
+  }
+  const { stdout } = await run("pnpm", ["pack", "--json", "--dry-run"], {
+    cwd: repoRoot,
+  });
+  const { files } = JSON.parse(stdout);
+  return {
+    pass: files.some(({ path }) => path === guide),
+    detail: "The published package must include the migration guide",
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");

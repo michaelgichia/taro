@@ -15,6 +15,8 @@ The first command prints a score and letter grade for each RTL test. Open `taro-
 
 Taro scores queries, assertions, test structure, and mock and provider boundaries. [How Taro grades a test](docs/GRADING.md)
 
+Upgrading an existing Taro project? [Migrate your state and baseline](docs/MIGRATING-TO-V2.md)
+
 ## CI
 
 Run `taro grade --changed origin/main --ratchet --no-write` to check changed RTL tests against their saved baselines. Add a Markdown pull request comment or use JSON in your CI tooling. [CI setup, baseline commands, and the JSON format](docs/CI.md)
