@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
 import { toImportPath } from "#cli/commands/generate-paths.ts";
+import { logToStderr } from "#cli/commands/log.ts";
 import { loadComponentScoreContext } from "#core/component-score-context.ts";
 import { findLatestExistingTestHistoryRecord } from "#core/graded-test-history.ts";
 import {
@@ -109,6 +110,7 @@ async function resolveRecordedComponentScoreContext(params: {
   projectRoot: string;
   recordingFile: string | null;
   testFile: string;
+  followUpComments: string[];
 }): Promise<ComponentScoreContext | null> {
   if (!params.recordingFile) {
     return null;
@@ -121,6 +123,16 @@ async function resolveRecordedComponentScoreContext(params: {
   const componentScoreContext = await loadComponentScoreContext(
     resolvedRecordingFile
   );
+  if (!componentScoreContext) {
+    try {
+      await access(resolvedRecordingFile);
+    } catch {
+      const warning = `Source file not found: ${params.recordingFile}. Scored without component context.`;
+      params.followUpComments.push(warning);
+      logToStderr(warning);
+    }
+    return null;
+  }
 
   return normalizeComponentScoreContextForOutput({
     componentPath: resolvedRecordingFile,
@@ -151,10 +163,12 @@ export async function runGradeForTestFile(params: {
         state: bootstrap.state,
         testFile: resolvedTestFile,
       });
+  const followUpComments: string[] = [];
   const componentScoreContext = await resolveRecordedComponentScoreContext({
     projectRoot: params.projectRoot,
     recordingFile: persistenceContext.recordingFile,
     testFile: resolvedTestFile,
+    followUpComments,
   });
   const gradeResult = scoreTestQuality(code, {
     ...(componentScoreContext ?? {}),
@@ -174,7 +188,10 @@ export async function runGradeForTestFile(params: {
   });
 
   return {
-    followUpComments: buildGradeFollowUpComments(gradeResult),
+    followUpComments: [
+      ...followUpComments,
+      ...buildGradeFollowUpComments(gradeResult),
+    ],
     matchedHistoryRecord: matchedHistory?.record ?? null,
     matchedHistorySource: matchedHistory?.source ?? null,
     persistenceContext,
