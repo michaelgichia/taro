@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -120,5 +121,21 @@ describe("split store migration", () => {
     expect(
       (await readdir(paths.root)).some((name) => name.startsWith(".migration-"))
     ).toBe(false);
+  });
+
+  it("keeps the legacy state when the backup directory points outside the package", async () => {
+    const paths = storePaths(root);
+    const external = await mkdtemp(join(tmpdir(), "taro-migrate-neighbor-"));
+    try {
+      await symlink(external, paths.backup, "junction");
+      await expect(migrateLegacyState(root)).rejects.toThrow(
+        /outside the package root/u
+      );
+      expect(await readFile(paths.legacyState)).toEqual(legacyContent);
+      expect(await readdir(external)).toEqual([]);
+      await expect(readManifest(root)).resolves.toBeNull();
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
   });
 });

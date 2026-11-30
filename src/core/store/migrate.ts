@@ -11,6 +11,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { resolveOwnedPath } from "#core/package-root.ts";
 import {
   repairStoredPath,
   safeParseTaroState,
@@ -136,6 +137,7 @@ export async function migrateLegacyState(
       );
       if (options.dryRun) return summary;
 
+      await resolveOwnedPath(projectRoot, paths.backup);
       const backupState = repairBackupPaths(projectRoot, repaired.data);
       await writeStoreJson(backup, backupState);
       backedUp = true;
