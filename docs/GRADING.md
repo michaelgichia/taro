@@ -1,6 +1,6 @@
-# How tr Grades a Test
+# How Taro grades a test
 
-`tr` produces a deterministic quality score for every RTL test file it touches. The same scorer runs behind `gen`, `geni`, `target`, `grade`, and `regrade`, so scores are comparable across commands and runs. There is no LLM in the scoring path — grades are computed from AST traversal plus regex pattern matching, which makes them reproducible and explainable.
+Taro produces a deterministic quality score for each RTL test file it grades. The same scorer runs behind `gen`, `geni`, `target`, `grade`, and `regrade`. Scores from the same rubric version are comparable across commands and runs. The scorer uses AST traversal and pattern matching.
 
 For the strict contract shape, see [`taro/references/quality-scoring.md`](../taro/references/quality-scoring.md). This document explains the same system from the "how does it actually decide" angle.
 

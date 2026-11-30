@@ -78,7 +78,7 @@ If you need a newer package version first, rerun the installer with your package
 6. Single-file `gen`, `geni`, and `target` runs may trigger one automatic mock-review repair pass when Taro emits mock-review findings such as `mock-boundary`, `mock-instability`, `mock-lifecycle`, or `mock-support`.
 7. That repair pass is limited to mock-scoped edits, regrades with `__regrade`, and keeps changes only when syntax, score, flow coverage, and blocking findings do not regress.
 8. `gen`, `geni`, and `target` accept `--min-score <0-100>` to require a minimum Taro score for the selected output. For single-file generation, the installed runtime entrypoint treats that as the final post-review gate instead of the first-pass gate.
-9. `target --directory-loop` stays review-only in v1 and keeps the existing direct `--min-score` behavior.
+9. `target --directory-loop` uses the review-only flow and applies `--min-score` directly.
 10. If no render target can be inferred, the fallback boundary draft is written next to the recording. Existing generated outputs are never overwritten.
 11. Draft-quality output is reported explicitly through score, blockers, and boundary warnings.
 

@@ -15,3 +15,4 @@
 | 5.2 | The failed-gate Markdown audit passes `--ratchet`. | Grading without a requested gate can show a negative delta and still exit successfully. |
 | 5.6 | The audit parses the workflow and runs its dogfood grade command locally. | The user excluded pushing this branch. A hosted PR run and live comment update require a later run on GitHub. |
 | 6.4 | Init prints a suggestion to ignore the generated report at the repository root. | The existing init output has no ignore suggestions. Store initialization writes a separate `.taro/.gitignore` for state internals. |
+| 7.1b | Current documentation uses Taro or `@tr-rtl/cli`. Historical release notes and installer cleanup paths retain the package names they describe. | `AGENTS.md` is ignored and absent in this linked worktree. The instructions provided for this task already use the current naming. |
