@@ -79,6 +79,10 @@ function formatDelta(file: GradedFile, rubricVersion: number): string {
   return file.delta > 0 ? `+${file.delta}` : String(file.delta);
 }
 
+function formatGradedCount(count: number): string {
+  return `${count} ${count === 1 ? "file" : "files"} graded`;
+}
+
 function markdownCell(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -102,7 +106,7 @@ function formatMarkdown(result: GradeBatchResult): string {
     GRADE_COMMENT_MARKER,
     "## Taro: test quality",
     "",
-    `**${summary.graded} files graded** · ${summary.unchanged} unchanged · ${summary.improved} improved · ${summary.regressed} regressed · gate: ${summary.gate.toUpperCase()} ${comparison}`,
+    `**${formatGradedCount(summary.graded)}** · ${summary.unchanged} unchanged · ${summary.improved} improved · ${summary.regressed} regressed · gate: ${summary.gate.toUpperCase()} ${comparison}`,
     "",
     "| File | Score | Grade | Delta | Top issues |",
     "|---|---|---|---|---|",
@@ -160,7 +164,7 @@ function formatText(result: GradeBatchResult): string {
     );
   }
   lines.push(
-    `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()} (${summary.compared} compared, ${summary.new} new)`
+    `${formatGradedCount(summary.graded)}, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()} (${summary.compared} compared, ${summary.new} new)`
   );
   return lines.join("\n") + "\n";
 }

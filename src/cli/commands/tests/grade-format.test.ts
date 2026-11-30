@@ -51,6 +51,23 @@ const result: GradeBatchResult = {
 };
 
 describe("grade formats", () => {
+  it.each(["text", "markdown"] as const)(
+    "uses singular and plural file counts in %s",
+    (format) => {
+      const counts = [
+        { graded: 0, expected: "0 files graded" },
+        { graded: 1, expected: "1 file graded" },
+        { graded: 2, expected: "2 files graded" },
+      ];
+      for (const { graded, expected } of counts) {
+        const summary = { ...result.summary, graded };
+        expect(formatGradeResult({ ...result, summary }, format)).toContain(
+          expected
+        );
+      }
+    }
+  );
+
   it("prints a sticky Markdown marker, negative delta, and escaped issues", () => {
     const output = formatGradeResult(result, "markdown");
     expect(output.split("\n")[0]).toBe(GRADE_COMMENT_MARKER);

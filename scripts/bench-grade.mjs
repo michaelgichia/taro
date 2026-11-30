@@ -61,7 +61,7 @@ export async function measureGradeBenchmark(directory) {
     }
   );
   const seconds = (performance.now() - start) / 1000;
-  if (!stdout.includes(`${BENCHMARK_FILES} graded, 0 unchanged`)) {
+  if (!stdout.includes(`${BENCHMARK_FILES} files graded, 0 unchanged`)) {
     throw new Error("The benchmark did not grade every fixture.");
   }
   return { files: BENCHMARK_FILES, seconds };
