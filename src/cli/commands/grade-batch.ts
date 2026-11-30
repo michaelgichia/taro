@@ -1,0 +1,394 @@
+import { realpath, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { cwd } from "node:process";
+
+import { scoreExistingTest } from "#cli/commands/grade-runner.ts";
+import type { GradeOptions } from "#cli/commands/public-grade.ts";
+import { findGitRoot, listGitChangedPaths } from "#core/git-paths.ts";
+import { resolveTaroPackageScope } from "#core/package-root.ts";
+import { createPathMatcher } from "#core/path-globs.ts";
+import { REASON_CATALOG } from "#core/reason-catalog.ts";
+import { RUBRIC_VERSION } from "#core/rubric.ts";
+import { taroOverridesSchema } from "#core/state.validation.ts";
+import {
+  findBestPackageProfile,
+  normalizeGeneratedTestHistoryPath,
+  toRepoPath,
+} from "#core/state-paths.ts";
+import { writeGradeDetails } from "#core/store/details.ts";
+import { ensureStoreGitFiles } from "#core/store/gitfiles.ts";
+import {
+  appendSnapshots,
+  latestSnapshotByFile,
+  readTestFiles,
+  upsertTestFiles,
+} from "#core/store/grades.ts";
+import { computeContentHash } from "#core/store/ids.ts";
+import { readStoreJson } from "#core/store/io.ts";
+import { touchManifest } from "#core/store/manifest.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
+import { storePaths } from "#core/store/paths.ts";
+import { readPackageProfiles } from "#core/store/profile.ts";
+import {
+  makeSnapshotRow,
+  makeTestFileRow,
+  qualityFromScore,
+} from "#core/store/snapshot.ts";
+import { serializeStoreWrite } from "#core/store/state-compatibility.ts";
+import {
+  findTestFiles,
+  findWorkspacePackages,
+  isTestFilePath,
+  readRtlTest,
+} from "#core/test-discovery.ts";
+import type { TaroGeneratedTestRecord } from "#types/state.ts";
+import type {
+  GradeSnapshotRow,
+  SnapshotReason,
+  TestFileRow,
+} from "#types/store.ts";
+import { TARO_VERSION } from "#version.ts";
+
+export type GradedFile = Pick<
+  GradeSnapshotRow,
+  "fileId" | "overall" | "grade" | "requiresReview" | "dimensions" | "evidence"
+> & {
+  testFile: string;
+  packagePath: string;
+  status: "graded" | "unchanged";
+  previousOverall: number | null;
+  previousRubricVersion: number | null;
+  delta: number | null;
+  baseline: number | null;
+  reasons: Array<SnapshotReason & { message: string }>;
+};
+
+export type GradeBatchResult = {
+  rubricVersion: number;
+  taroVersion: string;
+  summary: {
+    graded: number;
+    unchanged: number;
+    improved: number;
+    regressed: number;
+    gate: "passed" | "failed";
+  };
+  files: GradedFile[];
+};
+
+type ParsedTest = { absolutePath: string; code: Buffer };
+type NewGrade = {
+  file: TestFileRow;
+  snapshot: GradeSnapshotRow;
+  quality: TaroGeneratedTestRecord["quality"];
+};
+
+const BATCH_SIZE = 100;
+
+async function mapConcurrent<Input, Output>(
+  inputs: Input[],
+  concurrency: number,
+  map: (value: Input) => Promise<Output>
+): Promise<Output[]> {
+  const output = new Array<Output>(inputs.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, inputs.length) }, async () => {
+      while (next < inputs.length) {
+        const index = next++;
+        output[index] = await map(inputs[index]!);
+      }
+    })
+  );
+  return output;
+}
+
+async function selectCandidates(
+  directory: string,
+  options: GradeOptions
+): Promise<{ outputRoot: string; groups: Map<string, Set<string>> }> {
+  const { selection } = options;
+  const scope = await resolveTaroPackageScope(directory);
+  const gitRoot =
+    selection.kind === "changed"
+      ? await findGitRoot(directory)
+      : await findGitRoot(directory).catch(() => scope.root);
+  const groups = new Map<string, Set<string>>();
+  function add(root: string, files: string[]) {
+    const group = groups.get(root) ?? new Set<string>();
+    for (const file of files) group.add(file);
+    groups.set(root, group);
+  }
+  async function addDirectory(path: string) {
+    const owner = await resolveTaroPackageScope(path, directory);
+    if (owner.workspacePatterns === null) {
+      add(owner.root, await findTestFiles(path, { packageRoot: owner.root }));
+      return;
+    }
+    const members = await findWorkspacePackages(
+      owner.root,
+      createPathMatcher(owner.workspacePatterns)
+    );
+    for (const member of members) {
+      const memberScope = await resolveTaroPackageScope(member);
+      if (memberScope.workspacePatterns !== null) continue;
+      if (path !== owner.root && !toRepoPath(path, member)) continue;
+      add(member, await findTestFiles(member, { packageRoot: member }));
+    }
+  }
+  if (selection.kind === "all") {
+    await addDirectory(scope.root);
+  } else {
+    const paths =
+      selection.kind === "changed"
+        ? await listGitChangedPaths(gitRoot, selection.baseRef)
+        : selection.paths.map((path) => resolve(directory, path));
+    for (const requested of paths) {
+      const actual = await realpath(requested).catch((error) => {
+        if (selection.kind === "changed" && error.code === "ENOENT")
+          return null;
+        throw error;
+      });
+      if (!actual) continue;
+      if ((await stat(actual)).isDirectory()) {
+        await addDirectory(actual);
+      } else if (isTestFilePath(actual, false)) {
+        const owner = await resolveTaroPackageScope(actual, directory);
+        if (owner.workspacePatterns === null) add(owner.root, [actual]);
+      }
+    }
+  }
+  return { outputRoot: gitRoot, groups };
+}
+
+function outputFile(params: {
+  row: GradeSnapshotRow;
+  previous: GradeSnapshotRow | undefined;
+  testFile: string;
+  packagePath: string;
+  details?: NewGrade["quality"];
+}): GradedFile {
+  const { row, previous, testFile, packagePath, details } = params;
+  const messages = new Map(
+    [
+      ...(details?.families.grading?.reasons ?? []),
+      ...(details?.families.generation?.reasons ?? []),
+    ].map((reason) => [reason.code, reason.message])
+  );
+  return {
+    fileId: row.fileId,
+    testFile,
+    packagePath,
+    overall: row.overall,
+    grade: row.grade,
+    requiresReview: row.requiresReview,
+    dimensions: row.dimensions,
+    evidence: row.evidence,
+    status: details ? "graded" : "unchanged",
+    previousOverall: previous?.overall ?? null,
+    previousRubricVersion: previous?.rubricVersion ?? null,
+    delta:
+      previous?.rubricVersion === RUBRIC_VERSION
+        ? row.overall - previous.overall
+        : null,
+    baseline: null,
+    reasons: row.reasons.map((reason) => ({
+      ...reason,
+      message:
+        messages.get(reason.code) ??
+        REASON_CATALOG[reason.code]?.title ??
+        reason.code,
+    })),
+  };
+}
+
+async function persistBatch(
+  projectRoot: string,
+  grades: NewGrade[]
+): Promise<void> {
+  if (!grades.length) return;
+  await serializeStoreWrite(projectRoot, async () => {
+    await ensureStoreGitFiles(projectRoot);
+    await upsertTestFiles(
+      projectRoot,
+      grades.map(({ file }) => file)
+    );
+    await appendSnapshots(
+      projectRoot,
+      grades.map(({ snapshot }) => snapshot)
+    );
+    for (const { file, snapshot, quality } of grades) {
+      await writeGradeDetails(projectRoot, file.fileId, {
+        snapshotId: snapshot.snapshotId,
+        quality,
+      });
+    }
+    await touchManifest(projectRoot, new Date().toISOString());
+  });
+}
+
+export async function runGradeBatch(
+  options: GradeOptions,
+  directory = cwd()
+): Promise<GradeBatchResult> {
+  const { outputRoot, groups } = await selectCandidates(directory, options);
+  const packages = await Promise.all(
+    [...groups].map(async ([root, candidates]) => {
+      if (options.write) await migrateStateIfNeeded(root);
+      const [profiles, overrides, storedFiles, latest] = await Promise.all([
+        readPackageProfiles(root),
+        readStoreJson(storePaths(root).overrides, taroOverridesSchema),
+        readTestFiles(root),
+        latestSnapshotByFile(root),
+      ]);
+      const ignore = createPathMatcher(overrides?.grade?.ignore ?? []);
+      const byPath = new Map(storedFiles.map((file) => [file.testFile, file]));
+      const parsed = await mapConcurrent(
+        [...candidates].sort(),
+        options.concurrency,
+        async (file): Promise<ParsedTest | null> => {
+          const testFile = normalizeGeneratedTestHistoryPath(root, file);
+          if (ignore(testFile)) return null;
+          const profile =
+            profiles && findBestPackageProfile(profiles, testFile);
+          const bytes = await readRtlTest(
+            file,
+            root,
+            profile?.renderHelpers ?? []
+          );
+          return bytes ? { absolutePath: file, code: bytes } : null;
+        }
+      );
+      return {
+        root,
+        byPath,
+        latest,
+        profiles,
+        tests: parsed.filter((test): test is ParsedTest => test !== null),
+      };
+    })
+  );
+  let processed = 0;
+  const total = packages.reduce((sum, { tests }) => sum + tests.length, 0);
+  const files: GradedFile[] = [];
+  for (const pkg of packages.sort((left, right) =>
+    left.root.localeCompare(right.root)
+  )) {
+    for (let start = 0; start < pkg.tests.length; start += BATCH_SIZE) {
+      const chunk = await mapConcurrent(
+        pkg.tests.slice(start, start + BATCH_SIZE),
+        options.concurrency,
+        async ({ absolutePath, code }) => {
+          const relativePath = normalizeGeneratedTestHistoryPath(
+            pkg.root,
+            absolutePath
+          );
+          const stored = pkg.byPath.get(relativePath);
+          const previous = stored && pkg.latest.get(stored.fileId);
+          const hash = computeContentHash(code);
+          const testFile = toRepoPath(outputRoot, absolutePath) ?? relativePath;
+          const packagePath = toRepoPath(outputRoot, pkg.root) ?? ".";
+          if (
+            previous?.contentHash === hash &&
+            previous.rubricVersion === RUBRIC_VERSION
+          ) {
+            return {
+              result: outputFile({
+                row: previous,
+                previous,
+                testFile,
+                packagePath,
+              }),
+              grade: null,
+            };
+          }
+
+          const { gradeResult } = await scoreExistingTest({
+            projectRoot: pkg.root,
+            testFile: absolutePath,
+            code: code.toString("utf8"),
+            recordingFile:
+              stored?.source.kind === "component" ? stored.source.path : null,
+          });
+          const quality = qualityFromScore(gradeResult);
+          const profile =
+            pkg.profiles && findBestPackageProfile(pkg.profiles, relativePath);
+          const record: TaroGeneratedTestRecord = {
+            createdAt: new Date().toISOString(),
+            packagePath: stored?.packagePath ?? profile?.packagePath ?? ".",
+            recordingFile: stored?.source.path ?? null,
+            testFile: relativePath,
+            quality,
+            requiresReview: gradeResult.requiresReview,
+          };
+          const file = makeTestFileRow(pkg.root, record, stored?.source);
+          const snapshot = makeSnapshotRow(file, record, {
+            taroVersion: TARO_VERSION,
+            rubricVersion: RUBRIC_VERSION,
+            contentHash: hash,
+            evidence: gradeResult.evidence,
+          });
+          return {
+            result: outputFile({
+              row: snapshot,
+              previous,
+              testFile,
+              packagePath,
+              details: quality,
+            }),
+            grade: { file, snapshot, quality },
+          };
+        }
+      );
+      if (options.write)
+        await persistBatch(
+          pkg.root,
+          chunk.flatMap(({ grade }) => (grade ? [grade] : []))
+        );
+      files.push(...chunk.map(({ result }) => result));
+      processed += chunk.length;
+      process.stderr.write(`graded ${processed}/${total}\n`);
+    }
+  }
+  return {
+    rubricVersion: RUBRIC_VERSION,
+    taroVersion: TARO_VERSION,
+    summary: {
+      graded: files.filter((file) => file.status === "graded").length,
+      unchanged: files.filter((file) => file.status === "unchanged").length,
+      improved: files.filter((file) => (file.delta ?? 0) > 0).length,
+      regressed: files.filter((file) => (file.delta ?? 0) < 0).length,
+      gate:
+        options.minScore !== null &&
+        files.some((file) => file.overall < options.minScore!)
+          ? "failed"
+          : "passed",
+    },
+    files,
+  };
+}
+
+export async function executePublicGrade(
+  options: GradeOptions
+): Promise<number> {
+  const result = await runGradeBatch(options);
+  const { summary } = result;
+  const lines = result.files.map(
+    (file) =>
+      `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}`
+  );
+  lines.push(
+    `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()}`
+  );
+  const output =
+    options.format === "json"
+      ? JSON.stringify(result, null, 2) + "\n"
+      : options.format === "markdown"
+        ? "## Taro: test quality\n\n" +
+          lines.map((line) => `- ${line}`).join("\n") +
+          "\n"
+        : lines.join("\n") + "\n";
+  if (options.output) await writeFile(options.output, output, "utf8");
+  else process.stdout.write(output);
+  return summary.gate === "failed" ? 1 : 0;
+}

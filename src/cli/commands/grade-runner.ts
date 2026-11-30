@@ -169,6 +169,31 @@ async function resolveRecordedComponentScoreContext(params: {
   });
 }
 
+export async function scoreExistingTest(params: {
+  projectRoot: string;
+  testFile: string;
+  code: string;
+  recordingFile: string | null;
+}): Promise<{ gradeResult: ScoreResult; followUpComments: string[] }> {
+  const followUpComments: string[] = [];
+  const componentScoreContext = await resolveRecordedComponentScoreContext({
+    ...params,
+    followUpComments,
+  });
+  const gradeResult = scoreTestQuality(params.code, {
+    ...(componentScoreContext ?? {}),
+    queryResults: [],
+    queryEvidencePolicy: "code-only",
+  });
+  return {
+    gradeResult,
+    followUpComments: [
+      ...followUpComments,
+      ...buildGradeFollowUpComments(gradeResult),
+    ],
+  };
+}
+
 export async function runGradeForTestFile(params: {
   projectRoot: string;
   testFile: string;
@@ -185,17 +210,11 @@ export async function runGradeForTestFile(params: {
       projectRoot: params.projectRoot,
       testFile: normalizedTestFile,
     });
-  const followUpComments: string[] = [];
-  const componentScoreContext = await resolveRecordedComponentScoreContext({
+  const { gradeResult, followUpComments } = await scoreExistingTest({
     projectRoot: params.projectRoot,
     recordingFile: persistenceContext.recordingFile,
     testFile: resolvedTestFile,
-    followUpComments,
-  });
-  const gradeResult = scoreTestQuality(code, {
-    ...(componentScoreContext ?? {}),
-    queryResults: [],
-    queryEvidencePolicy: "code-only",
+    code,
   });
 
   await appendGeneratedTestRecord(params.projectRoot, {
@@ -206,10 +225,7 @@ export async function runGradeForTestFile(params: {
   });
 
   return {
-    followUpComments: [
-      ...followUpComments,
-      ...buildGradeFollowUpComments(gradeResult),
-    ],
+    followUpComments,
     matchedHistoryRecord: matched,
     matchedHistorySource: matched ? "generated" : null,
     previousRubricVersion,

@@ -10,6 +10,7 @@ import pc from "picocolors";
 
 import { createGenerateCommand } from "#cli/commands/generate.ts";
 import { createGradeCommand } from "#cli/commands/grade.ts";
+import { executePublicGrade } from "#cli/commands/grade-batch.ts";
 import { createInitCommand } from "#cli/commands/init.ts";
 import {
   applyInstallOptions,
@@ -18,6 +19,7 @@ import {
 } from "#cli/commands/install.ts";
 import { createMigrateCommand } from "#cli/commands/migrate.ts";
 import { createOverridesCommand } from "#cli/commands/overrides.ts";
+import { createPublicGradeCommand } from "#cli/commands/public-grade.ts";
 import { createRefreshCommand } from "#cli/commands/refresh.ts";
 import { createRegradeCommand } from "#cli/commands/regrade.ts";
 import { createTargetCommand } from "#cli/commands/target.ts";
@@ -37,6 +39,11 @@ try {
     await createGradeCommand().parseAsync(process.argv.slice(3), {
       from: "user",
     });
+  } else if (process.argv[2] === "grade") {
+    await createPublicGradeCommand(executePublicGrade).parseAsync(
+      process.argv.slice(3),
+      { from: "user" }
+    );
   } else if (process.argv[2] === "__init") {
     await createInitCommand().parseAsync(process.argv.slice(3), {
       from: "user",
@@ -80,11 +87,7 @@ try {
     program.addCommand(createInstallCommand());
     program.addCommand(createVersionCommand());
     program.addCommand(createMigrateCommand());
-    program.addCommand(
-      createGradeCommand()
-        .name("grade")
-        .description("Grade React Testing Library tests")
-    );
+    program.addCommand(createPublicGradeCommand(executePublicGrade));
     program.addCommand(
       createInitCommand()
         .name("init")

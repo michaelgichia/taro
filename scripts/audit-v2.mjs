@@ -582,6 +582,54 @@ check("3.3", "Exclude files from grading", async ({ projectRoot }) => {
   };
 });
 
+check("3.1", "Grade the whole suite", async ({ projectRoot }) => {
+  await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--format",
+    "json",
+    "--output",
+    "out.json"
+  );
+  const first = JSON.parse(
+    await readFile(join(projectRoot, "out.json"), "utf8")
+  );
+  const gradeDir = join(projectRoot, ".taro", "grades");
+  const fileRows = (await readFile(join(gradeDir, "files.jsonl"), "utf8"))
+    .trim()
+    .split("\n");
+  const history = await readFile(join(gradeDir, "snapshots.jsonl"), "utf8");
+  const expected = [
+    "src/components/tests/Form.test.tsx",
+    "src/components/tests/Greeting.test.tsx",
+  ];
+  if (
+    first.summary.graded !== 2 ||
+    fileRows.length !== 2 ||
+    JSON.stringify(first.files.map((file) => file.testFile)) !==
+      JSON.stringify(expected)
+  ) {
+    return {
+      pass: false,
+      detail:
+        "Discovered files or persisted rows did not match the two RTL tests",
+    };
+  }
+  const second = JSON.parse(
+    (await runCli(projectRoot, "grade", "--all", "--format", "json")).stdout
+  );
+  const unchanged =
+    second.summary.unchanged === 2 &&
+    second.files.every((file) => file.status === "unchanged");
+  const unmodified =
+    history === (await readFile(join(gradeDir, "snapshots.jsonl"), "utf8"));
+  return {
+    pass: unchanged && unmodified,
+    detail: `Unchanged ${unchanged}, history intact ${unmodified}`,
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");

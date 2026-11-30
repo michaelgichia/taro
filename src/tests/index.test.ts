@@ -47,6 +47,14 @@ class MockCommand {
     return this;
   }
 
+  option(): this {
+    return this;
+  }
+
+  exitOverride(): this {
+    return this;
+  }
+
   description(): this {
     return this;
   }

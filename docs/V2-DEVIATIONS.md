@@ -10,3 +10,4 @@
 | 2.5 | The Phase 2 audit uses `__grade` and `__init`. | The corresponding public commands are added in Phase 4. The installed commands already expose the behavior the audit must exercise. |
 | 2.7 | The backup contains repaired legacy JSON. A migration failure leaves the original `state.json` byte-for-byte intact. | The user confirmed that the backup must follow the same package-relative path rule as the rest of `.taro/`. |
 | 3.3 | Rubric audits call the scorer directly and read its four unified dimensions. The old generation dimensions remain available to internal callers. | Public JSON grading arrives in Phase 4. Generation code still reads the existing dimension keys for detailed findings. |
+| 4.5 | Public `grade --no-write` skips automatic legacy migration. | A read-only CI grade must leave the working tree untouched. Run `taro migrate` before CI if the package still uses legacy state. |
