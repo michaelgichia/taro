@@ -15,8 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -26,7 +29,18 @@ jobs:
       - run: pnpm build
       - name: Grade the sample application
         working-directory: tests/fixtures/sample-app
-        run: node ../../../dist/index.js grade --all --ratchet
+        run: node ../../../dist/index.js grade --all --ratchet --no-write --format markdown --output taro-grade.md
+      - name: Update the sticky grade comment
+        if: >-
+          ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('tests/fixtures/sample-app/taro-grade.md') != '' }}
+
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          report=tests/fixtures/sample-app/taro-grade.md
+          printf '\n[Workflow run](%s/%s/actions/runs/%s) · attempt %s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$report"
+          node dist/index.js ci comment --file "$report"
 
   test-publish:
     runs-on: ubuntu-latest

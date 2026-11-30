@@ -975,8 +975,23 @@ check("4.3", "Example CI workflow", async ({ projectRoot }) => {
       "utf8"
     )
   );
-  const step = workflow.jobs?.["grade-dogfood"]?.steps?.find(
-    (entry) => entry.run === "node ../../../dist/index.js grade --all --ratchet"
+  const gradeArgs = [
+    "grade",
+    "--all",
+    "--ratchet",
+    "--no-write",
+    "--format",
+    "markdown",
+    "--output",
+    "taro-grade.md",
+  ];
+  const dogfood = workflow.jobs?.["grade-dogfood"];
+  const step = dogfood?.steps?.find(
+    (entry) =>
+      entry.run === `node ../../../dist/index.js ${gradeArgs.join(" ")}`
+  );
+  const comment = dogfood?.steps?.find((entry) =>
+    entry.run?.includes("node dist/index.js ci comment --file")
   );
   if (
     !step ||
@@ -986,6 +1001,19 @@ check("4.3", "Example CI workflow", async ({ projectRoot }) => {
     return {
       pass: false,
       detail: "The dogfood ratchet step is missing or non-blocking",
+    };
+  }
+  if (
+    dogfood.permissions?.["pull-requests"] !== "write" ||
+    !comment?.if?.includes(
+      "github.event.pull_request.head.repo.full_name == github.repository"
+    ) ||
+    comment.env?.GITHUB_TOKEN !== "${{ github.token }}"
+  ) {
+    return {
+      pass: false,
+      detail:
+        "The dogfood job must publish its sticky comment on same-repository PRs",
     };
   }
   const baseline = new URL(".taro/grades/baseline.json", sampleApp);
@@ -1003,15 +1031,18 @@ check("4.3", "Example CI workflow", async ({ projectRoot }) => {
   }
   await mkdir(join(projectRoot, ".taro", "grades"), { recursive: true });
   await cp(baseline, join(projectRoot, ".taro", "grades", "baseline.json"));
-  const result = await runCliWithStatus(
-    projectRoot,
-    "grade",
-    "--all",
-    "--ratchet"
-  );
+  const result = await runCliWithStatus(projectRoot, ...gradeArgs);
+  const markdown = await readFile(
+    join(projectRoot, "taro-grade.md"),
+    "utf8"
+  ).catch(() => "");
   return {
-    pass: result.code === 0 && result.stdout.includes("2 graded"),
-    detail: `Dogfood gate exit ${result.code}. ${result.stdout}`,
+    pass:
+      result.code === 0 &&
+      markdown.startsWith("<!-- taro-grade -->") &&
+      markdown.includes("2 files graded") &&
+      markdown.includes("gate: PASSED"),
+    detail: `Dogfood gate exit ${result.code}. ${result.stderr}`,
   };
 });
 
