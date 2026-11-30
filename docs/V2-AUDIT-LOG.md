@@ -14,3 +14,5 @@
 | 3.1 | PASS | Disabling unchanged-file reuse made the audit report `FAIL 3.1` and exit 1. | `bece9c3` |
 | 3.2 | PASS | Allowing regressions below baseline made the audit report `FAIL 3.2` and exit 1. | `ed0db09` |
 | 3.3 | PASS | Ignoring the package's exclusion patterns made the audit report `FAIL 3.3` and exit 1. | `8a51895` |
+| 4.1 | PASS | Eagerly importing generation made the audit report `FAIL 4.1` and exit 1. | `0760586` |
+| 4.2 | PASS | Changing the comment marker made the audit report `FAIL 4.2` and exit 1. | `72dfe2a` |

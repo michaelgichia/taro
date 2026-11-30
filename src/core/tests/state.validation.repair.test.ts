@@ -1,6 +1,6 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,7 @@ describe("legacy state history path repair", () => {
     try {
       await cp(new URL("sample-app/", fixtures), projectRoot, {
         recursive: true,
+        filter: (path) => basename(path) !== ".taro",
       });
       const state = JSON.parse(
         await readFile(

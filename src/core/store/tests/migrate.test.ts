@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -25,7 +25,10 @@ const fixtures = new URL("../../../../tests/fixtures/", import.meta.url);
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "taro-store-migrate-"));
-  await cp(new URL("sample-app/", fixtures), root, { recursive: true });
+  await cp(new URL("sample-app/", fixtures), root, {
+    recursive: true,
+    filter: (path) => basename(path) !== ".taro",
+  });
   const paths = storePaths(root);
   await mkdir(paths.root);
   legacyContent = await readFile(

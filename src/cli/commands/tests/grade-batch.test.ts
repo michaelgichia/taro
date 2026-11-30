@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { access, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -98,7 +98,10 @@ describe("RTL discovery", () => {
 
 describe("bulk grading", () => {
   it("reuses unchanged rows and applies package ignore patterns", async () => {
-    await cp(sample, root, { recursive: true });
+    await cp(sample, root, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
     expect((await runGradeBatch(all, root)).summary).toMatchObject({
       graded: 2,
       unchanged: 0,
@@ -130,8 +133,14 @@ describe("bulk grading", () => {
     );
     const app = join(root, "packages", "app");
     const excluded = join(root, "packages", "excluded");
-    await cp(sample, app, { recursive: true });
-    await cp(sample, excluded, { recursive: true });
+    await cp(sample, app, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
+    await cp(sample, excluded, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
     const result = await runGradeBatch(all, root);
     expect(result.files.map((file) => file.packagePath)).toEqual([
       "packages/app",
@@ -150,7 +159,10 @@ describe("bulk grading", () => {
   });
 
   it("intersects Git changes with discovered RTL and leaves the tree clean", async () => {
-    await cp(sample, root, { recursive: true });
+    await cp(sample, root, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
     const git = (...args: string[]) => run("git", args, { cwd: root });
     const commit = (name: string) =>
       git(
@@ -196,7 +208,10 @@ describe("bulk grading", () => {
   });
 
   it("does not write grade metadata when reading a fresh package", async () => {
-    await cp(sample, root, { recursive: true });
+    await cp(sample, root, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
     const result = await runGradeBatch({ ...all, write: false }, root);
     expect(result.files).toHaveLength(2);
     await expect(access(storePaths(root).root)).rejects.toMatchObject({

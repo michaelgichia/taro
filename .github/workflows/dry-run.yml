@@ -11,6 +11,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  grade-dogfood:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Grade the sample application
+        working-directory: tests/fixtures/sample-app
+        run: node ../../../dist/index.js grade --all --ratchet
+
   test-publish:
     runs-on: ubuntu-latest
     permissions:

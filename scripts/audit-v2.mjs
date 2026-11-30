@@ -9,10 +9,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import { parse as parseYaml } from "yaml";
 
 import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
@@ -27,7 +29,7 @@ import {
   prepareGradeBenchmark,
 } from "./bench-grade.mjs";
 
-const completedPhase = 4;
+const completedPhase = 5;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -57,6 +59,13 @@ const stories = [
   ["6.3", "Recorder decision recorded", null],
 ];
 const checks = new Map();
+
+function copySampleApp(destination) {
+  return cp(sampleApp, destination, {
+    recursive: true,
+    filter: (path) => basename(path) !== ".taro",
+  });
+}
 
 function check(id, name, verify) {
   if (!stories.some(([storyId]) => storyId === id) || checks.has(id)) {
@@ -197,7 +206,7 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
 
 async function gradeAcrossCopies(projectRoot, directory, testFile) {
   const otherRoot = join(directory, "relocated");
-  await cp(sampleApp, otherRoot, { recursive: true });
+  await copySampleApp(otherRoot);
   await cp(join(projectRoot, ".taro"), join(otherRoot, ".taro"), {
     recursive: true,
   });
@@ -491,7 +500,7 @@ check(
       };
 
     const failingRoot = join(directory, "blocked-app");
-    await cp(sampleApp, failingRoot, { recursive: true });
+    await copySampleApp(failingRoot);
     await mkdir(join(failingRoot, ".taro"));
     await writeFile(join(failingRoot, oldStateName), legacy);
     await writeFile(join(failingRoot, ".taro", "grades"), "blocked", {
@@ -933,12 +942,80 @@ check("4.2", "Sticky PR comment", async ({ projectRoot }) => {
   };
 });
 
+check("4.3", "Example CI workflow", async ({ projectRoot }) => {
+  const docs = await readFile(
+    new URL("../docs/CI.md", import.meta.url),
+    "utf8"
+  );
+  const snippet = docs.match(/```yaml\n([\s\S]*?)\n```/u)?.[1];
+  const documented = snippet && parseYaml(snippet);
+  if (
+    !Array.isArray(documented) ||
+    snippet.split("\n").length > 10 ||
+    !documented.some(
+      (step) =>
+        step.run?.includes("--changed") && step.run?.includes("--no-write")
+    ) ||
+    !documented.some((step) => step.run?.includes("ci comment"))
+  ) {
+    return {
+      pass: false,
+      detail:
+        "CI example is missing, exceeds 10 lines, or omits grading or commenting",
+    };
+  }
+  const workflow = parseYaml(
+    await readFile(
+      new URL("../.github/workflows/dry-run.yml", import.meta.url),
+      "utf8"
+    )
+  );
+  const step = workflow.jobs?.["grade-dogfood"]?.steps?.find(
+    (entry) => entry.run === "node ../../../dist/index.js grade --all --ratchet"
+  );
+  if (
+    !step ||
+    step["continue-on-error"] ||
+    step["working-directory"] !== "tests/fixtures/sample-app"
+  ) {
+    return {
+      pass: false,
+      detail: "The dogfood ratchet step is missing or non-blocking",
+    };
+  }
+  const baseline = new URL(".taro/grades/baseline.json", sampleApp);
+  const baselineEntries = Object.values(
+    JSON.parse(await readFile(baseline, "utf8")).entries
+  );
+  if (
+    baselineEntries.length !== 2 ||
+    baselineEntries.some(({ overall }) => overall <= 0)
+  ) {
+    return {
+      pass: false,
+      detail: "The fixture ratchet needs two nonzero baselines",
+    };
+  }
+  await mkdir(join(projectRoot, ".taro", "grades"), { recursive: true });
+  await cp(baseline, join(projectRoot, ".taro", "grades", "baseline.json"));
+  const result = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet"
+  );
+  return {
+    pass: result.code === 0 && result.stdout.includes("2 graded"),
+    detail: `Dogfood gate exit ${result.code}. ${result.stdout}`,
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");
 
   try {
-    await cp(sampleApp, projectRoot, { recursive: true });
+    await copySampleApp(projectRoot);
     return await verify({ projectRoot, directory });
   } catch (error) {
     return { pass: false, detail: String(error) };
