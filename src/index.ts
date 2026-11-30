@@ -80,6 +80,21 @@ try {
     program.addCommand(createInstallCommand());
     program.addCommand(createVersionCommand());
     program.addCommand(createMigrateCommand());
+    program.addCommand(
+      createGradeCommand()
+        .name("grade")
+        .description("Grade React Testing Library tests")
+    );
+    program.addCommand(
+      createInitCommand()
+        .name("init")
+        .description("Initialize the Taro package profile")
+    );
+    program.addCommand(
+      createRefreshCommand()
+        .name("refresh")
+        .description("Refresh the Taro package profile and scan cache")
+    );
     await program.parseAsync(process.argv);
   }
 } catch (error) {

@@ -19,9 +19,15 @@ const {
   parseOverridesMock: vi.fn(),
   parseRefreshMock: vi.fn(),
   createGenerateCommandMock: vi.fn(() => ({ parseAsync: parseGenerateMock })),
-  createInitCommandMock: vi.fn(() => ({ parseAsync: parseInitMock })),
+  createInitCommandMock: vi.fn(() => ({
+    parseAsync: parseInitMock,
+    name: () => ({ description: () => ({}) }),
+  })),
   createOverridesCommandMock: vi.fn(() => ({ parseAsync: parseOverridesMock })),
-  createRefreshCommandMock: vi.fn(() => ({ parseAsync: parseRefreshMock })),
+  createRefreshCommandMock: vi.fn(() => ({
+    parseAsync: parseRefreshMock,
+    name: () => ({ description: () => ({}) }),
+  })),
   createInstallCommandMock: vi.fn(() => ({ name: () => "install" })),
   createVersionCommandMock: vi.fn(() => ({ name: () => "version" })),
   applyInstallOptionsMock: vi.fn((command) => command),
@@ -34,6 +40,10 @@ class MockCommand {
   opts = { codex: true, local: true };
 
   name(): this {
+    return this;
+  }
+
+  argument(): this {
     return this;
   }
 
