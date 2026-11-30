@@ -33,7 +33,7 @@ import {
   prepareGradeBenchmark,
 } from "./bench-grade.mjs";
 
-const completedPhase = 6;
+const completedPhase = 7;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);

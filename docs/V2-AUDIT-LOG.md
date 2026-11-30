@@ -21,3 +21,8 @@
 | 5.2 | PASS | Suppressing the worklist issues made the audit report `FAIL 5.2` and exit 1. | `84f9654` |
 | 5.3 | PASS | Dropping earlier score history made the audit report `FAIL 5.3` and exit 1. | `84f9654` |
 | 5.4 | PASS | Suppressing the ungraded files made the audit report `FAIL 5.4` and exit 1. | `84f9654` |
+| 6.1 | PASS | Replacing the grading command with `--version` made the audit report `FAIL 6.1` and exit 1. | `7a30062` |
+| 6.2 | PASS | Removing the migration guide from the package file list made the audit report `FAIL 6.2` and exit 1. | `8a43ce8` |
+| 6.3 | TODO | Evidence and decision await user interviews. | |
+
+The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
