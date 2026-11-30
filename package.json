@@ -16,6 +16,8 @@
     "docs/PIPELINE.md",
     "docs/GENERATION.md",
     "docs/GRADING.md",
+    "docs/CI.md",
+    "docs/MIGRATING-TO-V2.md",
     "docs/DESIGN.md",
     "docs/context-monitor.md",
     "taro",
