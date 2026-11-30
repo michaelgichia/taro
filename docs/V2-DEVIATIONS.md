@@ -6,3 +6,4 @@
 | 1.4 | Path repair also runs when reading the pre-state `history.json` format. | This reader feeds migrated records directly into history trimming, which now rejects test paths outside the package. |
 | 1.5 | Confirm a source is inaccessible before emitting the missing-source warning. | The component context loader also returns null for an existing Recorder script because that script exports no component. |
 | 2.1 | Each JSONL row includes `schemaVersion`. | This makes the version available when reading a nonempty JSONL file on its own, as required by section 2. |
+| 2.3 | The scan cache's conventions file includes exemplars, and its mock-targets file includes shared factories and the root mock store. | These fields exist in the current scanner and compatibility facade. Grouping them in the planned cache files preserves them without expanding the public layout. |
