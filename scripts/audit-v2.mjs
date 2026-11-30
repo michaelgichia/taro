@@ -556,6 +556,32 @@ check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
   };
 });
 
+check("3.3", "Exclude files from grading", async ({ projectRoot }) => {
+  const stateDir = join(projectRoot, ".taro");
+  await mkdir(stateDir);
+  await writeFile(
+    join(stateDir, "overrides.json"),
+    JSON.stringify({
+      grade: { ignore: ["src/components/tests/Form.test.tsx"] },
+    })
+  );
+  const result = await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--format",
+    "json"
+  );
+  const output = JSON.parse(result.stdout);
+  const files = output.files.map(({ testFile }) => testFile);
+  return {
+    pass:
+      files.length === 1 &&
+      files[0] === "src/components/tests/Greeting.test.tsx",
+    detail: `Unexpected graded files: ${files.join(", ")}`,
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");

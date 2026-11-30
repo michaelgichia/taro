@@ -163,6 +163,7 @@ describe("overridesCommandInternals.buildSuggestedOverrides", () => {
     );
 
     expect(overrides).toEqual({
+      grade: { ignore: [] },
       packages: {
         ".": {
           runner: "vitest",

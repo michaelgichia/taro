@@ -293,6 +293,7 @@ export interface TaroPackageOverrides {
 export interface TaroOverrides {
   packages?: Record<string, TaroPackageOverrides>;
   healthCommands?: string[];
+  grade?: { ignore?: string[] };
 }
 
 export interface ResolvedTaroPackageProfile extends TaroPackageProfile {
