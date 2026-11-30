@@ -168,7 +168,7 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | --- | --- | --- | --- |
 | `boundary-issue-1` | boundaries | advisory | Resolve the first reported mock or provider boundary issue. |
 | `boundary-issue-2` | boundaries | advisory | Resolve the second reported mock or provider boundary issue. |
-| `boundary-warnings` | structure | blocker | Resolve the render or mock boundary warnings shown with the generated test. |
+| `boundary-warnings` | structure | blocker | Resolve the render or mock boundary warnings shown with the test. |
 | `branch-coverage-signal` | structure | advisory | Add a focused test for an uncovered, user-observable branch or event handler. |
 | `clean-mock-reset` | structure | info | Keep mock resets and each scenario’s implementation in the owning test lifecycle. |
 | `code-only-query-scoring` | queries | info | Review query quality using the test’s semantic roles, labels, and exact text. |

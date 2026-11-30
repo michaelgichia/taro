@@ -126,8 +126,8 @@ describe('example flow', () => {
     expect(score.signals.boundaryWarningCount).toBe(1);
     expect(score.signals.presenceAssertionCount).toBe(1);
     expect(score.blockers).toEqual([
-      "The generated test still renders <App /> instead of a resolved repo target.",
-      "Boundary warnings remain in the generated file, so the render/mock boundary still needs cleanup.",
+      "The test renders the placeholder <App />. Render the component under test.",
+      "Resolve the render or mock boundary warnings in the test.",
     ]);
     expect(score.reasons).toEqual(
       expect.arrayContaining([
@@ -642,6 +642,8 @@ describe('profile card', () => {
       expect.arrayContaining([
         expect.objectContaining({
           code: "missing-framework-mock",
+          message:
+            'The test needs a mock for runtime boundary "next/link" used by the component.',
           severity: "blocker",
         }),
         expect.objectContaining({

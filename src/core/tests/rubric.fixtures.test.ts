@@ -66,7 +66,10 @@ describe("rubric v2 golden fixtures", () => {
     expect(score.requiresReview).toBe(true);
     expect(reasons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "no-assertions" }),
+        expect.objectContaining({
+          code: "no-assertions",
+          message: "The test has no load-bearing assertions.",
+        }),
       ])
     );
   });

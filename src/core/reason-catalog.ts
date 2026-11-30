@@ -65,7 +65,7 @@ export const REASON_CATALOG: Readonly<
     "Unresolved boundary warnings",
     "structure",
     "blocker",
-    "Resolve the render or mock boundary warnings shown with the generated test."
+    "Resolve the render or mock boundary warnings shown with the test."
   ),
   "branch-coverage-signal": entry(
     "Partial branch coverage",

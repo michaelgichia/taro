@@ -828,8 +828,8 @@ function analyzeMockCompleteness(params: {
           "negative",
           15,
           params.dynamicImportTargets.length > 0
-            ? `Dynamic import boundary "${reference.target}" is imported by the component but the generated test does not cover all dynamic modules (${params.dynamicImportTargets.join(", ")}).`
-            : `Dynamic import boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+            ? `The test needs coverage for all modules behind "${reference.target}" (${params.dynamicImportTargets.join(", ")}).`
+            : `The test needs a mock for dynamic import boundary "${reference.target}" used by the component.`,
           "blocker"
         )
       );
@@ -848,7 +848,7 @@ function analyzeMockCompleteness(params: {
           "boundaryIsolation",
           "negative",
           20,
-          `Runtime boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for runtime boundary "${reference.target}" used by the component.`,
           "blocker"
         )
       );
@@ -864,7 +864,7 @@ function analyzeMockCompleteness(params: {
           "boundaryIsolation",
           "negative",
           12,
-          `Asset import "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for asset "${reference.target}" imported by the component.`,
           "blocker"
         )
       );
@@ -880,7 +880,7 @@ function analyzeMockCompleteness(params: {
           "boundaryIsolation",
           "negative",
           10,
-          `Internal hook boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for internal hook "${reference.target}" used by the component.`,
           "advisory"
         )
       );
@@ -900,7 +900,7 @@ function analyzeMockCompleteness(params: {
           "boundaryIsolation",
           "negative",
           8,
-          `Internal helper boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for internal helper "${reference.target}" used by the component.`,
           "advisory"
         )
       );
@@ -1057,7 +1057,7 @@ function collectReasons(params: {
         "queryQuality",
         "negative",
         Math.min(15, signals.testIdQueryCount * 4),
-        `${signals.testIdQueryCount} test-id query(ies) remain in the generated output.`,
+        `${signals.testIdQueryCount} test-id query(ies) remain in the test.`,
         "advisory"
       )
     );
@@ -1142,7 +1142,7 @@ function collectReasons(params: {
         "assertionSpecificity",
         "negative",
         100,
-        "The generated test has no load-bearing assertions yet.",
+        "The test has no load-bearing assertions.",
         "blocker"
       )
     );
@@ -1192,7 +1192,7 @@ function collectReasons(params: {
         "testStructure",
         "negative",
         25,
-        "The generated test still renders <App /> instead of a resolved repo target.",
+        "The test renders the placeholder <App />. Render the component under test.",
         "blocker"
       )
     );
@@ -1218,7 +1218,7 @@ function collectReasons(params: {
         "testStructure",
         "negative",
         20,
-        "Boundary warnings remain in the generated file, so the render/mock boundary still needs cleanup.",
+        "Resolve the render or mock boundary warnings in the test.",
         "blocker"
       )
     );
