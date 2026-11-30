@@ -26,3 +26,7 @@
 | 6.3 | TODO | Evidence and decision await user interviews. | |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
+
+## Clean Node 18 install
+
+The locally packed candidate passed `npm install --engine-strict` with an empty npm cache on Node 18.20.8 and npm 10.8.2 (macOS ARM64). The standalone install resolved 28 packages. In a separate fresh sample app, the installed CLI migrated the synthetic legacy state, graded two RTL files, produced an offline report, and ran `init` and `refresh`. All seven internal commands loaded via `--help`. The package contained no compiled learner or orchestrator files, and the installed dependency trees contained neither SQLite nor `ts-morph`.

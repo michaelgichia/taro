@@ -56,8 +56,6 @@ export default defineConfig({
         "src/install/utils.ts",
         "src/install/runtimes/constant.ts",
         "src/install/runtimes/utils.ts",
-        "src/learner/constant.ts",
-        "src/learner/utils.ts",
         "src/parser/constant.ts",
         "src/parser/utils.ts",
         "src/parser/steps/constant.ts",
