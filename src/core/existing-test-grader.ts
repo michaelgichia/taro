@@ -397,7 +397,7 @@ function scoreMockFidelity(
   issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
 ): number {
-  let score = 19;
+  let score = 18;
 
   if (signals.sharedMockImportCount > 0) {
     score += Math.min(4, signals.sharedMockImportCount * 2);
@@ -554,11 +554,8 @@ export function gradeExistingTest(code: string): ExistingTestGradeResult {
     signals,
     reasons: dedupedReasons,
     blockers,
-    requiresReview:
-      total < 80 ||
-      dedupedReasons.some(
-        (reason) =>
-          reason.impact === "negative" && reason.severity === "blocker"
-      ),
+    requiresReview: dedupedReasons.some(
+      (reason) => reason.impact === "negative" && reason.severity === "blocker"
+    ),
   };
 }

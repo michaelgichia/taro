@@ -112,6 +112,7 @@ export interface GenerationScoreResult {
   reasons: ScoreReason[];
   blockers: string[];
   requiresReview: boolean;
+  repoContractIssueCount?: number;
   markerCoverage: MarkerCoverageTotals;
   markerDiagnostics: MarkerReviewDiagnostics;
   markerQualityGate: MarkerQualityGateState;

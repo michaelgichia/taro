@@ -366,6 +366,7 @@ const generationScoreResultSchema = z.object({
   reasons: z.array(scoreReasonSchema),
   blockers: z.array(z.string()).default([]),
   requiresReview: z.boolean(),
+  repoContractIssueCount: z.number().optional(),
   markerCoverage: markerCoverageTotalsSchema,
   markerDiagnostics: markerReviewDiagnosticsSchema,
   markerQualityGate: markerQualityGateSchema,

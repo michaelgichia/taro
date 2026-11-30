@@ -1683,8 +1683,8 @@ export function scoreGeneratedTest(
     signals,
     reasons,
     blockers,
+    repoContractIssueCount: repoContractIssues.length,
     requiresReview:
-      aggregate.total < 80 ||
       repoContractIssues.length > 0 ||
       markerQualityGate.failing ||
       markerDiagnostics.placementCorrections > 0 ||

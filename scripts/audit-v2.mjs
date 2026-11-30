@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
+import { requiresReview } from "../dist/core/review-policy.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 
 const completedPhase = 2;
@@ -487,6 +488,30 @@ check(
     };
   }
 );
+
+check("1.3", "Selective review flag", async () => {
+  const scores = await scoreRubricFixtures();
+  const flags = new Set(
+    Object.values(scores).map((score) => score.requiresReview)
+  );
+  const blocker = requiresReview({
+    overall: 95,
+    reasons: [{ impact: "negative", severity: "blocker" }],
+  });
+  const advisory = requiresReview({
+    overall: 72,
+    reasons: [{ impact: "negative", severity: "advisory" }],
+  });
+  return {
+    pass:
+      scores.gold.requiresReview === false &&
+      scores["no-assertions"].requiresReview === true &&
+      flags.size === 2 &&
+      blocker &&
+      !advisory,
+    detail: `Gold review ${scores.gold.requiresReview}, no-assertions review ${scores["no-assertions"].requiresReview}, blocker ${blocker}, advisory ${advisory}`,
+  };
+});
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));

@@ -1,4 +1,5 @@
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
+import { requiresReview } from "#core/review-policy.ts";
 import { combineRubricDimensions, scoreRubric } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
 import { scoreGeneratedTest } from "#core/scorer.ts";
@@ -10,14 +11,6 @@ import type {
 
 function dedupe(values: string[]): string[] {
   return [...new Set(values)];
-}
-
-function hasBlockerSeverity<
-  TReason extends { impact: string; severity?: string },
->(reasons: TReason[]): boolean {
-  return reasons.some(
-    (reason) => reason.impact === "negative" && reason.severity === "blocker"
-  );
 }
 
 export function mergeScoreFamilies(params: {
@@ -33,17 +26,17 @@ export function mergeScoreFamilies(params: {
     ...params.generation.blockers,
     ...params.grading.blockers,
   ]);
-  const requiresReview =
-    params.generation.requiresReview ||
-    params.grading.requiresReview ||
-    hasBlockerSeverity(params.generation.reasons) ||
-    hasBlockerSeverity(params.grading.reasons);
-
   return {
     overall,
     total: overall,
     grade: toGrade(overall),
-    requiresReview,
+    requiresReview: requiresReview({
+      overall,
+      reasons: [...generation.reasons, ...grading.reasons],
+      repoContractIssueCount: generation.repoContractIssueCount,
+      markerQualityGate: generation.markerQualityGate,
+      markerDiagnostics: generation.markerDiagnostics,
+    }),
     blockers,
     families,
     rubricDimensions,
