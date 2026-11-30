@@ -258,7 +258,7 @@ const scoreReasonSchema = z.object({
   message: z.string(),
   severity: z.enum(["advisory", "blocker"]).optional(),
 });
-const packageProfileSchema = z.object({
+export const packageProfileSchema = z.object({
   packagePath: z.string(),
   packageName: z.string().nullable(),
   scannedAt: z.string().optional().default(""),
