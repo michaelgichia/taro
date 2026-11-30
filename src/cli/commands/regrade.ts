@@ -23,8 +23,8 @@ import {
   writeDirectoryLoopTracker,
 } from "#cli/commands/target-directory-tracker.ts";
 import { resolveTaroPackageRoot } from "#core/package-root.ts";
-import { runLoadOrBootstrapStateWorkflow } from "#core/state.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import { latestSnapshotByFile, readTestFiles } from "#core/store/grades.ts";
 
 interface RegradeCommandContext {
   runRegradeTestFile?: (params: {
@@ -103,48 +103,31 @@ async function collectRegradeTestFiles(dirPath: string): Promise<string[]> {
 async function readLatestStoredScoreThresholds(
   projectRoot: string
 ): Promise<Map<string, LatestStoredScoreThreshold>> {
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(projectRoot);
+  const [testFiles, snapshots] = await Promise.all([
+    readTestFiles(projectRoot),
+    latestSnapshotByFile(projectRoot),
+  ]);
   const latestThresholds = new Map<string, LatestStoredScoreThreshold>();
 
-  for (const record of bootstrap.state.generatedTests) {
-    const normalizedPath = normalizeGeneratedTestHistoryPath(
-      projectRoot,
-      record.testFile
-    );
-    const createdAtMs = Number.isFinite(Date.parse(record.createdAt))
-      ? Date.parse(record.createdAt)
+  for (const file of testFiles) {
+    const snapshot = snapshots.get(file.fileId);
+    if (!snapshot) continue;
+    const createdAtMs = Number.isFinite(Date.parse(snapshot.createdAt))
+      ? Date.parse(snapshot.createdAt)
       : 0;
-    const previous = latestThresholds.get(normalizedPath);
+    const previous = latestThresholds.get(file.testFile);
 
     if (
       !previous ||
       createdAtMs > previous.createdAtMs ||
       (createdAtMs === previous.createdAtMs &&
-        record.quality.overall >= previous.overall)
+        snapshot.overall >= previous.overall)
     ) {
-      latestThresholds.set(normalizedPath, {
+      latestThresholds.set(file.testFile, {
         createdAtMs,
-        overall: record.quality.overall,
+        overall: snapshot.overall,
       });
     }
-  }
-
-  for (const record of bootstrap.state.gradedTests) {
-    const normalizedPath = normalizeGeneratedTestHistoryPath(
-      projectRoot,
-      record.testFile
-    );
-    if (latestThresholds.has(normalizedPath)) {
-      continue;
-    }
-    const createdAtMs = Number.isFinite(Date.parse(record.createdAt))
-      ? Date.parse(record.createdAt)
-      : 0;
-
-    latestThresholds.set(normalizedPath, {
-      createdAtMs,
-      overall: record.quality.overall,
-    });
   }
 
   return latestThresholds;

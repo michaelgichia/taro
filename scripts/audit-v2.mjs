@@ -77,6 +77,17 @@ async function findAbsoluteStatePath(directory, forbiddenPaths) {
   return null;
 }
 
+async function runCli(root, ...args) {
+  return run(process.execPath, [cli, ...args], {
+    cwd: root,
+    env: { ...process.env, NO_COLOR: "1" },
+  });
+}
+
+function parseSingleScore(result) {
+  return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
+}
+
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;
   const sourceFile = "src/components/Greeting.tsx";
@@ -110,22 +121,106 @@ check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const otherRoot = join(directory, "relocated");
   await cp(sampleApp, otherRoot, { recursive: true });
   await cp(stateDirectory, join(otherRoot, ".taro"), { recursive: true });
-  async function grade(root) {
-    const result = await run(process.execPath, [cli, "__grade", testFile], {
-      cwd: root,
-      env: { ...process.env, NO_COLOR: "1" },
-    });
-    return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
-  }
   const [original, relocated] = await Promise.all([
-    grade(projectRoot),
-    grade(otherRoot),
-  ]);
+    runCli(projectRoot, "__grade", testFile),
+    runCli(otherRoot, "__grade", testFile),
+  ]).then((results) => results.map(parseSingleScore));
   return {
     pass: original !== undefined && original === relocated,
     detail: `Original score: ${original}, relocated score: ${relocated}`,
   };
 });
+
+check(
+  "2.1",
+  "Grade history separate from scan cache",
+  async ({ projectRoot }) => {
+    const testFile = "src/components/tests/Greeting.test.tsx";
+    const git = (...args) => run("git", args, { cwd: projectRoot });
+    const read = (file) => readFile(join(projectRoot, ".taro", file), "utf8");
+    await git("init", "--quiet");
+    await runCli(projectRoot, "__init");
+    const initialScore = parseSingleScore(
+      await runCli(projectRoot, "__grade", testFile)
+    );
+    const [files, snapshots, manifest, profile, legacyState] =
+      await Promise.all([
+        read("grades/files.jsonl"),
+        read("grades/snapshots.jsonl"),
+        read("manifest.json"),
+        read("profile/packages.json"),
+        read("state.json").catch((error) =>
+          error.code === "ENOENT" ? null : Promise.reject(error)
+        ),
+      ]);
+    if (
+      !initialScore ||
+      !files ||
+      !snapshots ||
+      !manifest ||
+      !profile ||
+      legacyState !== null
+    ) {
+      return {
+        pass: false,
+        detail: "Unexpected split store layout after init and grade",
+      };
+    }
+    await git("check-ignore", ".taro/cache/scan/_root/conventions.json");
+    const gradesIgnored = await git(
+      "check-ignore",
+      ".taro/grades/snapshots.jsonl"
+    ).then(
+      () => true,
+      (error) => (error.code === 1 ? false : Promise.reject(error))
+    );
+    if (gradesIgnored)
+      return { pass: false, detail: "Grade history was ignored" };
+    await git("add", "--", ".");
+    await git(
+      "-c",
+      "user.name=Taro audit",
+      "-c",
+      "user.email=audit@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      "Snapshot audit fixture"
+    );
+    await runCli(projectRoot, "__grade", testFile);
+    const { stdout } = await git("status", "--porcelain", ".taro");
+    const expected = [
+      "M .taro/grades/snapshots.jsonl",
+      "M .taro/manifest.json",
+    ];
+    if (
+      stdout
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .join("\n") !== expected.join("\n")
+    ) {
+      return {
+        pass: false,
+        detail: `Unexpected files changed after a second grade: ${stdout.trim()}`,
+      };
+    }
+    await rm(join(projectRoot, ".taro", "cache"), { recursive: true });
+    const withoutCache = parseSingleScore(
+      await runCli(projectRoot, "__grade", testFile)
+    );
+    const scanRebuilt = await read("cache/scan/_root/conventions.json").then(
+      () => true,
+      (error) => (error.code === "ENOENT" ? false : Promise.reject(error))
+    );
+    return {
+      pass: initialScore === withoutCache && !scanRebuilt,
+      detail: `With cache ${initialScore}, without cache ${withoutCache}, scan rebuilt ${scanRebuilt}`,
+    };
+  }
+);
 
 check(
   "BUG-R16",

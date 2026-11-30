@@ -1,18 +1,18 @@
 import { access, readFile } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { toImportPath } from "#cli/commands/generate-paths.ts";
 import { logToStderr } from "#cli/commands/log.ts";
 import { loadComponentScoreContext } from "#core/component-score-context.ts";
-import { findLatestExistingTestHistoryRecord } from "#core/graded-test-history.ts";
-import {
-  appendGeneratedTestRecord,
-  runLoadOrBootstrapStateWorkflow,
-} from "#core/state.ts";
+import { appendGeneratedTestRecord } from "#core/state.ts";
 import {
   findBestPackageProfile,
   normalizeGeneratedTestHistoryPath,
 } from "#core/state-paths.ts";
+import { historyForFile, readTestFiles } from "#core/store/grades.ts";
+import { readPackageProfiles } from "#core/store/profile.ts";
+import { makeHistoryRecord } from "#core/store/snapshot.ts";
+import { readHistoryDetails } from "#core/store/state-compatibility.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import type { ComponentScoreContext, ScoreResult } from "#types/score.ts";
 import type { TaroState } from "#types/state.ts";
@@ -34,21 +34,36 @@ export interface GradeRunnerResult {
   testFile: string;
 }
 
-function formatTestTarget(projectRoot: string, testFile: string): string {
-  return relative(projectRoot, resolve(testFile)).replace(/\\/g, "/");
-}
-
-function buildFallbackPersistenceContext(params: {
+async function readGradeHistory(params: {
   projectRoot: string;
-  state: TaroState;
   testFile: string;
-}): GradePersistenceContext {
-  const profile = findBestPackageProfile(
-    params.state,
-    formatTestTarget(params.projectRoot, params.testFile)
+}) {
+  const { projectRoot, testFile } = params;
+  const file = (await readTestFiles(projectRoot)).find(
+    (row) => row.testFile === testFile
   );
+  if (file) {
+    const snapshot = (await historyForFile(projectRoot, file.fileId)).at(-1);
+    return {
+      packagePath: file.packagePath,
+      recordingFile: file.source.path,
+      matched: snapshot
+        ? makeHistoryRecord(
+            file,
+            snapshot,
+            await readHistoryDetails(projectRoot, snapshot)
+          )
+        : null,
+    };
+  }
 
-  return { packagePath: profile?.packagePath ?? ".", recordingFile: null };
+  const profiles = await readPackageProfiles(projectRoot);
+  const profile = profiles && findBestPackageProfile(profiles, testFile);
+  return {
+    packagePath: profile?.packagePath ?? ".",
+    recordingFile: null,
+    matched: null,
+  };
 }
 
 export function buildGradeFollowUpComments(gradeResult: ScoreResult): string[] {
@@ -146,23 +161,15 @@ export async function runGradeForTestFile(params: {
   testFile: string;
 }): Promise<GradeRunnerResult> {
   const resolvedTestFile = resolve(params.projectRoot, params.testFile);
-  const code = await readFile(resolvedTestFile, "utf-8");
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(params.projectRoot);
-  const matchedHistory = findLatestExistingTestHistoryRecord(
-    bootstrap.state,
+  const normalizedTestFile = normalizeGeneratedTestHistoryPath(
     params.projectRoot,
     resolvedTestFile
   );
-  const persistenceContext = matchedHistory
-    ? {
-        packagePath: matchedHistory.record.packagePath,
-        recordingFile: matchedHistory.record.recordingFile ?? null,
-      }
-    : buildFallbackPersistenceContext({
-        projectRoot: params.projectRoot,
-        state: bootstrap.state,
-        testFile: resolvedTestFile,
-      });
+  const code = await readFile(resolvedTestFile, "utf-8");
+  const { matched, ...persistenceContext } = await readGradeHistory({
+    projectRoot: params.projectRoot,
+    testFile: normalizedTestFile,
+  });
   const followUpComments: string[] = [];
   const componentScoreContext = await resolveRecordedComponentScoreContext({
     projectRoot: params.projectRoot,
@@ -175,10 +182,6 @@ export async function runGradeForTestFile(params: {
     queryResults: [],
     queryEvidencePolicy: "code-only",
   });
-  const normalizedTestFile = normalizeGeneratedTestHistoryPath(
-    params.projectRoot,
-    resolvedTestFile
-  );
 
   await appendGeneratedTestRecord(params.projectRoot, {
     packagePath: persistenceContext.packagePath,
@@ -192,8 +195,8 @@ export async function runGradeForTestFile(params: {
       ...followUpComments,
       ...buildGradeFollowUpComments(gradeResult),
     ],
-    matchedHistoryRecord: matchedHistory?.record ?? null,
-    matchedHistorySource: matchedHistory?.source ?? null,
+    matchedHistoryRecord: matched,
+    matchedHistorySource: matched ? "generated" : null,
     persistenceContext,
     gradeResult,
     testFile: normalizedTestFile,

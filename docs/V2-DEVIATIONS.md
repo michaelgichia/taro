@@ -7,3 +7,4 @@
 | 1.5 | Confirm a source is inaccessible before emitting the missing-source warning. | The component context loader also returns null for an existing Recorder script because that script exports no component. |
 | 2.1 | Each JSONL row includes `schemaVersion`. | This makes the version available when reading a nonempty JSONL file on its own, as required by section 2. |
 | 2.3 | The scan cache's conventions file includes exemplars, and its mock-targets file includes shared factories and the root mock store. | These fields exist in the current scanner and compatibility facade. Grouping them in the planned cache files preserves them without expanding the public layout. |
+| 2.5 | The Phase 2 audit uses `__grade` and `__init`. | The corresponding public commands are added in Phase 4. The installed commands already expose the behavior the audit must exercise. |

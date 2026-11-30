@@ -173,7 +173,12 @@ export function resolveExistingPackageProfile(
   return state.packages[packageKey] ?? null;
 }
 
-export function findRepoFallbackPackageProfile(state: TaroState) {
+export function findRepoFallbackPackageProfile<
+  Profile extends Pick<
+    TaroState["packages"][string],
+    "testFileCount" | "packagePath"
+  >,
+>(state: { packages: Record<string, Profile> }) {
   if (state.packages["."]) {
     return state.packages["."]!;
   }
@@ -191,7 +196,12 @@ export function findRepoFallbackPackageProfile(state: TaroState) {
   })[0]!;
 }
 
-export function findBestPackageProfile(state: TaroState, targetPath: string) {
+export function findBestPackageProfile<
+  Profile extends Pick<
+    TaroState["packages"][string],
+    "testFileCount" | "packagePath"
+  >,
+>(state: { packages: Record<string, Profile> }, targetPath: string) {
   const normalizedTarget = toPosixPath(targetPath);
   const profiles = Object.values(state.packages).sort(
     (left, right) => right.packagePath.length - left.packagePath.length
