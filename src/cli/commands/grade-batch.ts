@@ -2,6 +2,11 @@ import { realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
 
+import {
+  assertCompatibleBaseline,
+  evaluateGradeGate,
+  type GradeGateFailure,
+} from "#cli/commands/grade-gates.ts";
 import { scoreExistingTest } from "#cli/commands/grade-runner.ts";
 import type { GradeOptions } from "#cli/commands/public-grade.ts";
 import { findGitRoot, listGitChangedPaths } from "#core/git-paths.ts";
@@ -15,6 +20,7 @@ import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
 } from "#core/state-paths.ts";
+import { raiseBaseline, readBaseline } from "#core/store/baseline.ts";
 import { writeGradeDetails } from "#core/store/details.ts";
 import { ensureStoreGitFiles } from "#core/store/gitfiles.ts";
 import {
@@ -74,6 +80,7 @@ export type GradeBatchResult = {
     gate: "passed" | "failed";
   };
   files: GradedFile[];
+  failures: GradeGateFailure[];
 };
 
 type ParsedTest = { absolutePath: string; code: Buffer };
@@ -167,6 +174,7 @@ function outputFile(params: {
   testFile: string;
   packagePath: string;
   details?: NewGrade["quality"];
+  baseline?: number;
 }): GradedFile {
   const { row, previous, testFile, packagePath, details } = params;
   const messages = new Map(
@@ -191,7 +199,7 @@ function outputFile(params: {
       previous?.rubricVersion === RUBRIC_VERSION
         ? row.overall - previous.overall
         : null,
-    baseline: null,
+    baseline: params.baseline ?? null,
     reasons: row.reasons.map((reason) => ({
       ...reason,
       message:
@@ -235,12 +243,15 @@ export async function runGradeBatch(
   const packages = await Promise.all(
     [...groups].map(async ([root, candidates]) => {
       if (options.write) await migrateStateIfNeeded(root);
-      const [profiles, overrides, storedFiles, latest] = await Promise.all([
-        readPackageProfiles(root),
-        readStoreJson(storePaths(root).overrides, taroOverridesSchema),
-        readTestFiles(root),
-        latestSnapshotByFile(root),
-      ]);
+      const [profiles, overrides, storedFiles, latest, baseline] =
+        await Promise.all([
+          readPackageProfiles(root),
+          readStoreJson(storePaths(root).overrides, taroOverridesSchema),
+          readTestFiles(root),
+          latestSnapshotByFile(root),
+          readBaseline(root),
+        ]);
+      assertCompatibleBaseline(baseline, options);
       const ignore = createPathMatcher(overrides?.grade?.ignore ?? []);
       const byPath = new Map(storedFiles.map((file) => [file.testFile, file]));
       const parsed = await mapConcurrent(
@@ -264,6 +275,7 @@ export async function runGradeBatch(
         byPath,
         latest,
         profiles,
+        baseline: baseline?.rubricVersion === RUBRIC_VERSION ? baseline : null,
         tests: parsed.filter((test): test is ParsedTest => test !== null),
       };
     })
@@ -274,6 +286,7 @@ export async function runGradeBatch(
   for (const pkg of packages.sort((left, right) =>
     left.root.localeCompare(right.root)
   )) {
+    const packageFiles: GradedFile[] = [];
     for (let start = 0; start < pkg.tests.length; start += BATCH_SIZE) {
       const chunk = await mapConcurrent(
         pkg.tests.slice(start, start + BATCH_SIZE),
@@ -298,6 +311,7 @@ export async function runGradeBatch(
                 previous,
                 testFile,
                 packagePath,
+                baseline: pkg.baseline?.entries[previous.fileId]?.overall,
               }),
               grade: null,
             };
@@ -335,6 +349,7 @@ export async function runGradeBatch(
               testFile,
               packagePath,
               details: quality,
+              baseline: pkg.baseline?.entries[file.fileId]?.overall,
             }),
             grade: { file, snapshot, quality },
           };
@@ -345,11 +360,35 @@ export async function runGradeBatch(
           pkg.root,
           chunk.flatMap(({ grade }) => (grade ? [grade] : []))
         );
-      files.push(...chunk.map(({ result }) => result));
+      packageFiles.push(...chunk.map(({ result }) => result));
       processed += chunk.length;
       process.stderr.write(`graded ${processed}/${total}\n`);
     }
+    if (options.updateBaseline && packageFiles.length) {
+      const entries = Object.fromEntries(
+        packageFiles.map((file) => [
+          file.fileId,
+          {
+            testFile:
+              file.packagePath === "."
+                ? file.testFile
+                : file.testFile.slice(file.packagePath.length + 1),
+            overall: file.overall,
+          },
+        ])
+      );
+      await serializeStoreWrite(pkg.root, () =>
+        raiseBaseline(pkg.root, entries, RUBRIC_VERSION, {
+          force: options.force,
+        })
+      );
+    }
+    files.push(...packageFiles);
   }
+  const failures = files.flatMap((file) => {
+    const failure = evaluateGradeGate(file, options);
+    return failure ? [failure] : [];
+  });
   return {
     rubricVersion: RUBRIC_VERSION,
     taroVersion: TARO_VERSION,
@@ -358,13 +397,10 @@ export async function runGradeBatch(
       unchanged: files.filter((file) => file.status === "unchanged").length,
       improved: files.filter((file) => (file.delta ?? 0) > 0).length,
       regressed: files.filter((file) => (file.delta ?? 0) < 0).length,
-      gate:
-        options.minScore !== null &&
-        files.some((file) => file.overall < options.minScore!)
-          ? "failed"
-          : "passed",
+      gate: failures.length ? "failed" : "passed",
     },
     files,
+    failures,
   };
 }
 
@@ -377,6 +413,15 @@ export async function executePublicGrade(
     (file) =>
       `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}`
   );
+  for (const failure of result.failures) {
+    const baseline =
+      failure.baseline === null
+        ? "no baseline"
+        : `baseline ${failure.baseline}, delta ${failure.delta}`;
+    lines.push(
+      `FAIL ${failure.testFile} (current ${failure.current}, ${baseline})${failure.topIssues.length ? ` — ${failure.topIssues.join(" · ")}` : ""}`
+    );
+  }
   lines.push(
     `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()}`
   );

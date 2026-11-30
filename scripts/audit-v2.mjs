@@ -630,6 +630,106 @@ check("3.1", "Grade the whole suite", async ({ projectRoot }) => {
   };
 });
 
+const sampleFormTest = "src/components/tests/Form.test.tsx";
+
+function useFireEvent(code) {
+  return code
+    .replace("{ render, screen }", "{ fireEvent, render, screen }")
+    .replace('import userEvent from "@testing-library/user-event";\n', "")
+    .replace("  const user = userEvent.setup();\n", "")
+    .replace("return { user, ...renderResult };", "return renderResult;")
+    .replace("    const { user } = setup(onSubmit);", "    setup(onSubmit);")
+    .replace(
+      'await user.type(screen.getByRole("textbox", { name: "Name" }), "Ada");',
+      'fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Ada" } });'
+    )
+    .replace("await user.click(", "fireEvent.click(");
+}
+
+async function runCliWithStatus(root, ...args) {
+  try {
+    return { ...(await runCli(root, ...args)), code: 0 };
+  } catch (error) {
+    if (typeof error.code !== "number") throw error;
+    return { stdout: error.stdout, stderr: error.stderr, code: error.code };
+  }
+}
+
+check("3.2", "Score ratchet", async ({ projectRoot }) => {
+  const form = join(projectRoot, sampleFormTest);
+  const baselinePath = join(projectRoot, ".taro", "grades", "baseline.json");
+  const baseline = async () => JSON.parse(await readFile(baselinePath, "utf8"));
+  const formScore = (value) =>
+    Object.values(value.entries).find(
+      (entry) => entry.testFile === sampleFormTest
+    )?.overall;
+  const original = await readFile(form, "utf8");
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  const initial = await baseline();
+  const initialScore = formScore(initial);
+  if (Object.keys(initial.entries).length !== 2 || initialScore === undefined) {
+    return {
+      pass: false,
+      detail: "Baseline did not have one row per RTL test",
+    };
+  }
+
+  await writeFile(form, useFireEvent(original));
+  const regression = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet"
+  );
+  if (
+    regression.code !== 1 ||
+    !regression.stdout.includes(`FAIL ${sampleFormTest}`) ||
+    !regression.stdout.includes("fireEvent")
+  ) {
+    return {
+      pass: false,
+      detail: `Ratchet exit ${regression.code}. Output: ${regression.stdout}`,
+    };
+  }
+
+  await writeFile(
+    form,
+    original.replace(
+      "expect(onSubmit).toHaveBeenCalledTimes(1);",
+      'expect(onSubmit).toHaveBeenCalledTimes(1);\n    expect(onSubmit).toHaveBeenCalledWith({ name: "Ada" });'
+    )
+  );
+  await runCli(projectRoot, "grade", "--all", "--ratchet", "--update-baseline");
+  const improved = formScore(await baseline());
+  if (!(improved > initialScore))
+    return {
+      pass: false,
+      detail: `Baseline did not rise from ${initialScore} to ${improved}`,
+    };
+
+  await writeFile(form, useFireEvent(original));
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  const preserved = await baseline();
+  if (formScore(preserved) !== improved)
+    return { pass: false, detail: "Unforced update lowered the baseline" };
+  await writeFile(
+    baselinePath,
+    JSON.stringify({ ...preserved, rubricVersion: 1 })
+  );
+  const oldRubric = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet"
+  );
+  return {
+    pass:
+      oldRubric.code === 2 &&
+      oldRubric.stderr.includes("Baseline was written with rubric v1"),
+    detail: `Old baseline exit ${oldRubric.code}: ${oldRubric.stderr}`,
+  };
+});
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");
