@@ -3,6 +3,11 @@ import { dirname, join, parse, resolve } from "node:path";
 
 type PackageManifest = { workspaces?: unknown };
 
+export type TaroPackageScope = {
+  root: string;
+  workspacePatterns: string[] | null;
+};
+
 async function isFile(filePath: string): Promise<boolean> {
   return stat(filePath)
     .then((entry) => entry.isFile())
@@ -14,15 +19,10 @@ async function readPackageManifest(packageJsonPath: string) {
   return JSON.parse(source) as PackageManifest;
 }
 
-/**
- * Resolve the package that owns a target and keep Taro state package-local.
- * Workspace aggregators are not valid Taro roots because their state would
- * silently combine conventions from otherwise independent packages.
- */
-export async function resolveTaroPackageRoot(
+export async function resolveTaroPackageScope(
   startPath: string,
   fallbackRoot = startPath
-): Promise<string> {
+): Promise<TaroPackageScope> {
   const resolvedStart = await realpath(resolve(startPath)).catch(() =>
     resolve(startPath)
   );
@@ -37,23 +37,54 @@ export async function resolveTaroPackageRoot(
 
     if (await isFile(packageJsonPath)) {
       const manifest = await readPackageManifest(packageJsonPath);
-      if (manifest.workspaces !== undefined) {
-        throw new Error(
-          `Taro configuration is package-owned. ${currentDir} is a workspace root; run Taro from the package that owns the target so state is written to <package-root>/.taro.`
-        );
+      if (manifest.workspaces === undefined) {
+        return { root: currentDir, workspacePatterns: null };
       }
-
-      return currentDir;
+      const declaration = manifest.workspaces;
+      const patterns =
+        declaration &&
+        typeof declaration === "object" &&
+        "packages" in declaration
+          ? declaration.packages
+          : declaration;
+      return {
+        root: currentDir,
+        workspacePatterns: Array.isArray(patterns)
+          ? patterns.filter(
+              (pattern): pattern is string => typeof pattern === "string"
+            )
+          : [],
+      };
     }
 
     const parentDir = dirname(currentDir);
     if (parentDir === currentDir || currentDir === parse(currentDir).root) {
       const fallbackStat = await stat(resolvedFallbackRoot).catch(() => null);
-      return fallbackStat?.isFile()
-        ? dirname(resolvedFallbackRoot)
-        : resolvedFallbackRoot;
+      return {
+        root: fallbackStat?.isFile()
+          ? dirname(resolvedFallbackRoot)
+          : resolvedFallbackRoot,
+        workspacePatterns: null,
+      };
     }
 
     currentDir = parentDir;
   }
+}
+
+/**
+ * Workspace aggregators do not own Taro state. Package commands call this
+ * after grouping inputs into their owning workspace members.
+ */
+export async function resolveTaroPackageRoot(
+  startPath: string,
+  fallbackRoot = startPath
+): Promise<string> {
+  const scope = await resolveTaroPackageScope(startPath, fallbackRoot);
+  if (scope.workspacePatterns !== null) {
+    throw new Error(
+      `Taro configuration is package-owned. ${scope.root} is a workspace root; run Taro from the package that owns the target so state is written to <package-root>/.taro.`
+    );
+  }
+  return scope.root;
 }
