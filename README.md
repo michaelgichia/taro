@@ -232,7 +232,7 @@ Created: src/components/MyComponent.test.tsx
 [taro] ✓ post-write verified
 ```
 
-On subsequent runs in the same project, Taro reads `.taro/state.json` package profiles to match your test style automatically. If `.taro/state.json` is missing, `gen` performs a light bootstrap, but `init` remains the recommended first step for brownfield repos.
+On subsequent runs in the same project, Taro reads the package profile and local scan cache to match your test style. If either is missing, `gen` bootstraps the package, but `init` remains the recommended first step for brownfield repos.
 
 For the exact module execution order behind `__generate`, see [docs/PIPELINE.md](./docs/PIPELINE.md).
 
@@ -252,16 +252,16 @@ Use the runtime-native grading entrypoints when you want an AI-facing review of 
 - Codex: `$@tr-rtl/cli-grade`
 - Codex: `$@tr-rtl/cli-regrade`
 
-`grade` scores the current file with the same `ScoreResult` scorer used by `gen`, `geni`, and `target`, then appends a new `generatedTests` snapshot into `.taro/state.json`.
+`grade` scores the current file with the same `ScoreResult` scorer used by `gen`, `geni`, and `target`, then appends a snapshot to `.taro/grades/snapshots.jsonl`.
 
 `regrade` supports two modes:
 
-- Single-file mode re-scores the current test file, compares it to the latest stored `generatedTests` snapshot for the same `testFile` when one exists, and appends a new snapshot into `.taro/state.json`.
+- Single-file mode re-scores the current test file, compares it to the latest stored snapshot for that test and appends a new snapshot to `.taro/grades/snapshots.jsonl`.
 - Directory-loop mode runs `regrade <test-directory> --directory-loop`, discovers `*.test.*` and `*.spec.*` files in that directory tree, and writes a tracker under `.taro/directory-loop/` while reusing the same file-grade runner as single-file regrade.
 
-For both commands, Taro keeps only the latest 5 stored snapshots per `generatedTests[].testFile` so score movement stays visible over time without unbounded per-test history growth.
+For both commands, Taro keeps only the latest 5 stored snapshots per test file so score movement stays visible over time without unbounded per-test history growth.
 
-Stored `generatedTests` scores bias existing-test learning during `init`, `refresh`, and stale-state bootstrap. Legacy `gradedTests` history is only used as fallback when no canonical `generatedTests` snapshot exists yet for a test. Higher-scored stored tests count more strongly when Taro relearns conventions, helpers, exemplars, and boundary patterns; unscored tests remain neutral.
+Stored grade snapshots inform learning during `init`, `refresh`, and generation bootstrap. Higher-scored stored tests count more strongly when Taro relearns conventions, helpers, exemplars, and boundary patterns; unscored tests remain neutral.
 
 Across `target`, `grade`, `regrade`, `gen`, and `geni`, Taro reports the same score shape:
 
@@ -272,7 +272,7 @@ Across `target`, `grade`, `regrade`, `gen`, and `geni`, Taro reports the same sc
 
 Taro then computes the final `overall` score as a weighted aggregate of those four dimensions: query `30%`, assertions `25%`, structure `20%`, boundary `25%`.
 
-In directory-loop mode, each tracker row starts as `pending`, moves to `in-progress` when Taro picks that test, and ends as `completed` after the regrade succeeds. Completed rows keep the current score threshold from the latest `generatedTests` snapshot, the updated score threshold, and any follow-up comments returned by the regrade run.
+In directory-loop mode, each tracker row starts as `pending`, moves to `in-progress` when Taro picks that test, and ends as `completed` after the regrade succeeds. Completed rows keep the current score threshold from the latest stored snapshot, the updated score threshold, and any follow-up comments returned by the regrade run.
 
 ### Draft-quality output is explicit
 
@@ -369,8 +369,8 @@ After installation, each runtime gets a namespaced help entrypoint plus `init`, 
 
 - Recorder generation writes next to the inferred render target; explicit file `target` generation reuses exact existing component tests, while directory-loop target normalizes immediate tests into a sibling `tests/` folder and defaults new outputs there
 - If you re-record a flow, Taro now compares the existing generated test against the new Recorder flow and only overwrites when coverage or quality improves
-- If you record multiple flows, run Taro on each to build up package state in `.taro/state.json` — later runs benefit from earlier ones
-- Commit `.taro/state.json` when you want learned package profiles to persist across teammates and CI
+- Run Taro on each recorded flow to build up package grade history. Later convention scans use those grades.
+- Commit `.taro/profile/` and `.taro/grades/` to share package signals and grades. After cloning, run Taro's `refresh` command to rebuild the ignored scan cache for generation. Grading can run immediately.
 - Add `.taro/overrides.json` when you need to pin runner, render helper, or shared mock policy for a package
 
 ### Notes

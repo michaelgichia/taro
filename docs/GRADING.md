@@ -129,9 +129,9 @@ A single `gen` or `target` run goes through three scoring touchpoints:
 
 1. **Pre-write audit** (`src/scorer/pre-audit.ts`) — runs `evaluateQualityGates` on the generated code before the file is written. Any `error`-severity issue becomes a _blocking_ reason and aborts the write. Warnings become advisory.
 2. **Post-write verification** (`src/scorer/post-verify.ts`) — runs after the file is on disk. Confirms the file still parses and passes basic sanity checks. A failure here invalidates the run.
-3. **Final scoring** (`src/scorer/quality-gates.ts`) — produces the `ScoreResult` that gets returned to the caller and snapshotted into `.taro/state.json` under `generatedTests`.
+3. **Final scoring** (`src/scorer/quality-gates.ts`) — produces the `ScoreResult` that gets returned to the caller and snapshotted into `.taro/grades/snapshots.jsonl`.
 
-`grade` skips steps 1 and 2 — it scores an existing file in place. `regrade` reads the previous snapshot from `.taro/state.json`, rescores, and flags regressions.
+`grade` skips steps 1 and 2 — it scores an existing file in place. `regrade` reads the previous grade snapshot, rescores, and flags regressions.
 
 Single-file `gen`, `geni`, and `target` flows may run one bounded mock-review repair pass after Taro emits mock-review findings such as `mock-boundary`, `mock-instability`, `mock-lifecycle`, or `mock-support`. When the user passes `--min-score <0-100>`, the threshold applies to the _post-review_ score, not the first pass — so the second pass has a chance to lift the score over the gate.
 
@@ -147,11 +147,7 @@ The tradeoff is that scoring is heuristic — it will sometimes reward something
 
 ## State and regression detection
 
-Every scoring run appends to `.taro/state.json`:
-
-- `generatedTests` is the canonical ledger for `gen`, `geni`, `target`, `grade`, and `regrade`
-- `gradedTests` is a legacy fallback used only when no canonical snapshot exists yet for a test path
-- When Taro's scoring or generation logic changes, comparing the latest score for a test against its prior score surfaces meaningful regressions automatically
+Every scoring run appends to `.taro/grades/snapshots.jsonl`. Taro uses `.taro/grades/files.jsonl` to match snapshots to package-relative test files. It keeps the latest five snapshots per file. The full explanation of the latest score lives in the ignored `.taro/cache/grade-details/` directory.
 
 This is how `regrade` decides whether to roll a test forward or to flag it for manual review.
 

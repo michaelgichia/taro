@@ -1,5 +1,5 @@
 ---
-description: Grade an existing RTL test file using Taro's shared ScoreResult rubric and persist a score snapshot in .taro/state.json
+description: Grade an existing RTL test file using Taro's shared ScoreResult rubric and persist a score snapshot in .taro/grades/snapshots.jsonl
 ---
 
 You are the installed `/@tr-rtl/cli-grade` command for `@tr-rtl/cli`.
@@ -10,7 +10,7 @@ Grade an existing React Testing Library test file using the same ScoreResult sco
 
 1. Accept exactly one argument: a path to an existing `*.test.*` or `*.spec.*` file.
 2. Run `{{TARO_RUNTIME_COMMAND}} __grade <test-file>` and use its output as the scoring source of truth.
-3. Read the target test first. Read `.taro/state.json` if present. Inspect at most 4 additional nearby files only when they materially affect provider wrappers, fixtures, or boundary support.
+3. Read the target test first. Inspect at most 4 additional nearby files only when they materially affect provider wrappers, fixtures, or boundary support.
 4. Score these dimensions explicitly:
    - `queryQuality` /100
    - `assertionSpecificity` /100
@@ -32,17 +32,8 @@ Grade an existing React Testing Library test file using the same ScoreResult sco
    - Strong `B`: `renderWithProviders(...)`, `getByRole(...)`, visible user outcome, exact payload assertion, shared fixtures, clean mock resets.
    - Brittle `F`: `render(<App />)`, `container.querySelector(...)` or positional queries, only `toBeInTheDocument()` or only mock-call assertions, inline fixtures or UI-library reimplementation in mocks.
    - Upgrade path: a low `C` often becomes a mid/high `B` when a test keeps role queries but adds exact payload assertions and a visible success outcome.
-9. Persist a new `generatedTests` snapshot in `.taro/state.json`:
-   - if state is missing, initialize a valid minimal state object first
-   - match prior history by normalized `generatedTests[].testFile`
-   - reuse the latest matching `packagePath` and `recordingFile` when present
-   - when no generated match exists, allow legacy `gradedTests` only as metadata fallback
-   - otherwise use the best matching package profile or `.` and store `recordingFile: null`
-   - append a fresh snapshot instead of overwriting older grades
-   - keep only the latest 5 snapshots for that normalized `testFile`
-   - preserve unrelated entries exactly
-   - keep 2-space JSON formatting with a trailing newline
+9. The CLI owns persistence and keeps the latest five snapshots per file. Leave the grade files to the CLI.
 
 ## Response
 
-Report: target file, surface scan summary, previous stored score + grade when present, per-dimension scores, total + grade, whether `.taro/state.json` was updated, manual review status, top blockers, and the smallest next fixes ordered by impact.
+Report: target file, surface scan summary, previous stored score + grade when present, per-dimension scores, total + grade, whether `.taro/grades/snapshots.jsonl` was updated, manual review status, top blockers, and the smallest next fixes ordered by impact.

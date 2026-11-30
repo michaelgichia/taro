@@ -497,7 +497,7 @@ describe("createRegradeCommand", () => {
     expect(result.exitCode).toBe(0);
     expect(result.logs).toContain("Regrade single-file mode enabled");
     expect(result.logs).toContain(
-      "Previous snapshot (generatedTests): 72/100 (C)"
+      "Previous snapshot (grade history): 72/100 (C)"
     );
     expect(result.logs).toContain("Score: 85/100 (B)");
     expect(result.logs).toContain("Delta: +13");

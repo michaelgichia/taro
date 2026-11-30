@@ -1,7 +1,7 @@
 // src/cli/commands/generate.actors.ts
 import { spawn } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import pc from "picocolors";
 import { fromPromise } from "xstate";
@@ -91,6 +91,7 @@ import {
   resolveTaroPackageProfile,
   runLoadOrBootstrapStateWorkflow,
 } from "#core/state.ts";
+import { storePaths } from "#core/store/paths.ts";
 import { planJsSuite } from "#core/suite-planner.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import { writeTestFile } from "#core/writer.ts";
@@ -121,7 +122,7 @@ export const loadStateActor = fromPromise(
     input: LoadStateActorInput;
   }): Promise<LoadStateActorOutput> => {
     const { projectRoot, commandOptions } = input;
-    const hadState = await access(join(projectRoot, ".taro", "state.json"))
+    const hadState = await access(storePaths(projectRoot).manifest)
       .then(() => true)
       .catch(() => false);
     const bootstrappedState =

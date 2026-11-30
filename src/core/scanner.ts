@@ -1,6 +1,6 @@
 /**
  * Compatibility scanner surface.
- * Persistent convention learning now lives in .taro/state.json via src/core/state.ts.
+ * Persistent convention learning now lives in the split .taro store via src/core/state.ts.
  */
 
 import { readFile } from "node:fs/promises";

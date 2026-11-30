@@ -1078,7 +1078,7 @@ export async function writeTaroState(
   await ensureProjectStateDir(projectRoot);
   const result = safeParseTaroState(state, projectRoot);
   if (!result.success) {
-    throw new Error("Refusing to write invalid .taro/state.json payload.");
+    throw new Error("Refusing to write invalid Taro state.");
   }
 
   await writeCompatibleState(projectRoot, result.data);
@@ -1677,7 +1677,7 @@ export function formatStateSummary(
 
   if (summary.migratedLegacyState) {
     lines.push(
-      `${pc.dim("[taro]")} consolidated compatibility .taro convention history into state.json`
+      `${pc.dim("[taro]")} consolidated compatibility .taro convention history into the split store`
     );
   }
   if (summary.overridePackageCount > 0) {

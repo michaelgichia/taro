@@ -171,7 +171,6 @@ This scoring is heuristic, but deterministic.
 
 ## Evolution Rules
 
-- Every scoring run stores a snapshot in `.taro/state.json`.
-- `generatedTests` is the canonical score ledger for `gen`, `geni`, `target`, `grade`, and `regrade`.
-- `gradedTests` remains legacy fallback history only when no canonical generated snapshot exists yet for a test.
+- Every scoring run stores a snapshot in `.taro/grades/snapshots.jsonl`.
+- The same grade history is used by `gen`, `geni`, `target`, `grade`, and `regrade`.
 - When Taro changes generation or repair logic, compare the latest score to the previous score for the same test path and flag meaningful regressions.

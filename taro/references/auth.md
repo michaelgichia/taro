@@ -4,7 +4,7 @@ Purpose: Enable optional browser-based screenshot capture on authenticated route
 
 Important: Authentication must never block test generation. Secrets are never stored in state. Only non-secret identifiers such as relative file paths or environment variable NAMES are stored.
 
-Current v1 status: Taro can persist non-secret Playwright auth metadata in `.taro/state.json`. Today this supports:
+Taro can persist non-secret Playwright auth metadata in `.taro/profile/packages.json`. Today this supports:
 
 - detected Playwright `storageState` files from common repo patterns and Playwright config
 - explicit `--auth <storageState.json>` paths provided during `gen`
@@ -26,12 +26,12 @@ Stored metadata must stay non-secret:
 - If a reusable `storageState` file is known, Taro injects it automatically for optional screenshot capture.
 - In interactive runs, Taro launches a local Playwright browser for optional screenshot capture and auth checkpoints.
 - Completion is automatic: Taro resumes only after expected route/title checks pass and the target selector or expected landmarks appear.
-- On successful manual auth, Taro saves `storageState`, persists the chosen non-secret path in `.taro/state.json`, and reuses it later.
+- On successful manual auth, Taro saves `storageState`, persists the chosen non-secret path in `.taro/profile/packages.json`, and reuses it later.
 - If a wrapper environment does not expose TTY stdio cleanly, pass `-i` / `--interactive-auth` to force interactive auth recovery for that run.
 - If Playwright launch or navigation fails, screenshot capture is skipped with explicit guidance and core generation continues.
 - In non-interactive runs, Taro does not attempt interactive auth recovery and should report remediation guidance instead of silently degrading.
 - If manual auth times out, screenshot capture stops with a clear auth error, but optional browser work must not be mistaken for a generation failure.
-- Secrets must never be written to `.taro/state.json`, `.taro/overrides.json`, or generated tests.
+- Secrets must never be written to `.taro/profile/packages.json`, `.taro/overrides.json`, or generated tests.
 
 ## Future-Compatible Guidance
 

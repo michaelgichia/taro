@@ -21,7 +21,7 @@ export function isTestFilePath(filePath: string): boolean {
 
 function formatHistorySource(source: "graded" | "generated" | null): string {
   if (source === "generated") {
-    return "generatedTests";
+    return "grade history";
   }
 
   if (source === "graded") {
@@ -84,7 +84,7 @@ export function buildSingleFileExistingTestSummaryLines(params: {
     lines.push(`${pc.dim("[taro]")} Delta: ${formatDelta(delta)}`);
   }
 
-  lines.push(`${pc.dim("[taro]")} .taro/state.json updated`);
+  lines.push(`${pc.dim("[taro]")} .taro/grades/ updated`);
 
   for (const comment of result.followUpComments) {
     lines.push(`${pc.dim("[taro]")} Follow-up: ${comment}`);

@@ -2,7 +2,7 @@
 
 Stored in:
 
-- `.taro/state.json`
+- `.taro/profile/packages.json`
 - optional `.taro/overrides.json`
 
 Purpose: Describe how Taro learns package-scoped test conventions and boundary strategy in v1.
@@ -14,7 +14,7 @@ Taro does not persist a standalone `conventions.json` anymore.
 Convention learning now lives inside package profiles under:
 
 ```jsonc
-.taro/state.json -> packages.<packagePath>
+.taro/profile/packages.json -> packages.<packagePath>
 ```
 
 The target package is resolved from the recording/output path, with repo-level fallback when no package-specific profile matches.
@@ -72,7 +72,7 @@ Each package profile stores:
 Generation uses this precedence order:
 
 1. `.taro/overrides.json`
-2. matching package profile in `.taro/state.json`
+2. matching package profile in `.taro/profile/packages.json`
 3. repo fallback package profile
 4. generic safe defaults
 
@@ -113,10 +113,10 @@ Beyond runner and file placement, Taro now learns:
 
 ## How Conventions Change
 
-- `init` performs the first bounded repo scan and writes `.taro/state.json`.
+- `init` performs the first bounded repo scan and writes the package profile and local scan cache.
 - `refresh` rescans package profiles and rewrites state from fresh evidence.
 - `gen` bootstraps state when missing, derives from learned boundary exemplars, writes `.taro/summary.md`, and refreshes state again after a successful write.
-- When stored `generatedTests` history exists, `init`, `refresh`, and stale-state bootstrap weight higher-scored files more strongly while relearning package conventions and exemplars.
+- When stored grade snapshots exists, `init`, `refresh`, and stale-state bootstrap weight higher-scored files more strongly while relearning package conventions and exemplars.
 
 ## Practical Interpretation
 

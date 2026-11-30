@@ -91,6 +91,7 @@ import {
 } from "#core/state.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
 import { migrateStateIfNeeded } from "#core/store/migrate.ts";
+import { storePaths } from "#core/store/paths.ts";
 import { planJsSuite } from "#core/suite-planner.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import { verifySyntax } from "#core/verifier.ts";
@@ -301,7 +302,7 @@ async function loadPackageContext(params: {
   visualAuth: ResolvedTaroPackageProfile["playwrightAuth"];
 }> {
   const { commandOptions, targetPath, projectRoot } = params;
-  const hadState = await access(resolve(projectRoot, ".taro", "state.json"))
+  const hadState = await access(storePaths(projectRoot).manifest)
     .then(() => true)
     .catch(() => false);
 
@@ -630,13 +631,13 @@ async function appendSelectedTargetOutputRecord(params: {
     });
     log(
       pc.dim("[taro]") +
-        ` Updated .taro/state.json for package ${packageProfile?.packagePath ?? "."}.`
+        ` Updated .taro/grades/ for package ${packageProfile?.packagePath ?? "."}.`
     );
   } catch (error) {
     // State updates are best-effort; generation should still report findings.
     log(
       pc.dim("[taro]") +
-        ` Skipped .taro/state.json update for package ${packageProfile?.packagePath ?? "."}: ${error instanceof Error ? error.message : String(error)}.`
+        ` Skipped .taro/grades/ update for package ${packageProfile?.packagePath ?? "."}: ${error instanceof Error ? error.message : String(error)}.`
     );
   }
 }

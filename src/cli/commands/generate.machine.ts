@@ -330,8 +330,7 @@ export function createGenerateMachine(actors: GenerateMachineActors) {
           }
           if (context.hadState === false)
             log(
-              pc.dim("[taro]") +
-                " Bootstrapped .taro/state.json from current repo tests."
+              pc.dim("[taro]") + " Bootstrapped .taro/ from current repo tests."
             );
           if (context.contextMatches?.length) {
             log(

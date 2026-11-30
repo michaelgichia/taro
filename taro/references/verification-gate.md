@@ -42,7 +42,7 @@ If forbidden replacement is detected:
 - set `blockedWrites = true`
 - record offending targets in `verification.mockAudit.forbiddenReimplementations`
 - do not write generated test file
-- do not mutate `.taro/state.json` generated-test history
+- do not edit `.taro/grades/` by hand
 - output:
   - violation reason
   - exact offending target(s)

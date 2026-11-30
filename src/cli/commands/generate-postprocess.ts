@@ -60,7 +60,7 @@ export async function finalizeGeneratedOutput(params: {
     });
     log(
       pc.dim("[taro]") +
-        ` Updated .taro/state.json for package ${packageProfile?.packagePath ?? "."}.`
+        ` Updated .taro/grades/ for package ${packageProfile?.packagePath ?? "."}.`
     );
   } catch {
     // State updates are best-effort; generation should still succeed.

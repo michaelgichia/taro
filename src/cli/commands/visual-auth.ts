@@ -399,7 +399,7 @@ export async function persistRecoveredVisualAuth(params: {
   } catch {
     console.warn(
       pc.yellow(
-        "[taro] Visual auth: storageState was saved, but persisting it in .taro/state.json failed."
+        "[taro] Visual auth: storageState was saved, but persisting it in .taro/profile/packages.json failed."
       )
     );
   }

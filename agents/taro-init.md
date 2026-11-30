@@ -13,7 +13,7 @@ Run Taro's initialization entrypoint. This is the recommended first runtime-nati
 
 ## Workflow
 
-1. Resolve the package being initialized from its nearest owning `package.json`, change to that package root, and confirm the intended state path is `<package-root>/.taro/state.json`. Never initialize from a monorepo ancestor or sibling package.
+1. Resolve the package being initialized from its nearest owning `package.json`, change to that package root, and confirm the intended state path is `<package-root>/.taro/manifest.json`. Never initialize from a monorepo ancestor or sibling package.
 2. Run `{{TARO_RUNTIME_COMMAND}} __init` from that package root.
 3. If the installed runtime launcher path is stale or missing before Taro starts:
    - Do not claim the Codex skill install is missing just because the launcher path is stale.
@@ -29,7 +29,7 @@ Run Taro's initialization entrypoint. This is the recommended first runtime-nati
 Return:
 
 - the command you ran
-- the resolved package root and package-owned `.taro/state.json` path
+- the resolved package root and package-owned `.taro/manifest.json` path
 - whether initialization completed or what blocked it
 - whether the blocker was a stale runtime launcher versus a missing Codex skill install
 - the next runtime entrypoint to use
