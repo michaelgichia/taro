@@ -14,6 +14,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
@@ -873,6 +874,64 @@ check(
     };
   }
 );
+
+check("4.2", "Sticky PR comment", async ({ projectRoot }) => {
+  await prepareChangedTestRepo(projectRoot);
+  const result = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--changed",
+    "main",
+    "--ratchet",
+    "--format",
+    "markdown",
+    "--output",
+    "taro.md",
+    "--no-write"
+  );
+  const markdown = await readFile(join(projectRoot, "taro.md"), "utf8");
+  const marker = "<!-- taro-grade -->";
+  const row = markdown
+    .split("\n")
+    .find((line) => line.startsWith(`| ${sampleFormTest} |`));
+  const validMarkdown =
+    result.code === 1 &&
+    markdown.startsWith(marker) &&
+    markdown.includes("FAILED") &&
+    /^-\d+$/u.test(row?.split("|")[4]?.trim() ?? "");
+  const target = {
+    repository: "example/project",
+    pullRequest: 42,
+    token: "test-token",
+  };
+  async function exercise(existing) {
+    const requests = [];
+    const outcome = await postGradeComment(
+      target,
+      markdown,
+      async (url, options) => {
+        requests.push({ url, method: options.method, body: options.body });
+        if (options.method === "GET")
+          return new Response(JSON.stringify(existing));
+        return new Response("{}");
+      }
+    );
+    return { requests, outcome };
+  }
+  const created = await exercise([]);
+  const updated = await exercise([{ id: 15, body: marker }]);
+  const createsOnce =
+    created.outcome === "created" &&
+    created.requests.map(({ method }) => method).join() === "GET,POST";
+  const updatesOnce =
+    updated.outcome === "updated" &&
+    updated.requests.map(({ method }) => method).join() === "GET,PATCH" &&
+    updated.requests[1].url.endsWith("/comments/15");
+  return {
+    pass: validMarkdown && createsOnce && updatesOnce,
+    detail: `Markdown ${validMarkdown}, created once ${createsOnce}, updated once ${updatesOnce}`,
+  };
+});
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
