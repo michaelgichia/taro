@@ -5,3 +5,4 @@
 | 0.4 | Future stories can print `TODO` with exit code 0. Missing checks for completed phases print `FAIL` and exit 1. Story 6.3 stays `TODO` pending interviews. | The user clarified that future TODOs must allow the phase gate to pass. |
 | 1.4 | Path repair also runs when reading the pre-state `history.json` format. | This reader feeds migrated records directly into history trimming, which now rejects test paths outside the package. |
 | 1.5 | Confirm a source is inaccessible before emitting the missing-source warning. | The component context loader also returns null for an existing Recorder script because that script exports no component. |
+| 2.1 | Each JSONL row includes `schemaVersion`. | This makes the version available when reading a nonempty JSONL file on its own, as required by section 2. |
