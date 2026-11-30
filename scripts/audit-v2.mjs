@@ -122,6 +122,24 @@ check("BUG-R1", "Relative paths and portable scores", async (context) => {
   };
 });
 
+check(
+  "BUG-R16",
+  "CLI version matches package version",
+  async ({ projectRoot }) => {
+    const { version } = JSON.parse(
+      await readFile(new URL("../package.json", import.meta.url), "utf8")
+    );
+    const result = await run(process.execPath, [cli, "--version"], {
+      cwd: projectRoot,
+    });
+    const actual = result.stdout.trim();
+    return {
+      pass: actual === version,
+      detail: `Expected ${version}, got ${actual}`,
+    };
+  }
+);
+
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
   const projectRoot = join(directory, "sample-app");

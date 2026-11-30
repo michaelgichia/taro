@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,6 +15,17 @@ function createLogger() {
 }
 
 describe("runVersionCommand", () => {
+  it("uses the version of the package being distributed", async () => {
+    const { version } = JSON.parse(
+      await readFile(
+        new URL("../../../../package.json", import.meta.url),
+        "utf8"
+      )
+    );
+
+    expect(TARO_VERSION).toBe(version);
+  });
+
   it("prints the current Taro version", () => {
     const { logs, logger } = createLogger();
 
