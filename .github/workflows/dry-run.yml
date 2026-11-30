@@ -64,6 +64,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint
+        run: pnpm lint:check
+
+      - name: Type check
+        run: pnpm type:check
+
       - name: Run tests
         run: pnpm test
 
@@ -75,7 +81,6 @@ jobs:
 
       - name: Audit Taro V2
         run: pnpm audit:v2
-        continue-on-error: true
 
       - name: Verify changelog generation
         run: pnpm run changelog

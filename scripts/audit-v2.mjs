@@ -55,6 +55,7 @@ const stories = [
   ["4.1", "Grade changed tests in CI", 5],
   ["4.2", "Sticky PR comment", 5],
   ["4.3", "Example CI workflow", 5],
+  ["CI-GATE", "Required workflow checks", 5],
   ["5.1", "Report overview", 6],
   ["5.2", "Report worklist", 6],
   ["5.3", "Report file detail", 6],
@@ -1136,6 +1137,56 @@ check("4.3", "Example CI workflow", async ({ projectRoot }) => {
       markdown.includes("gate: PASSED"),
     detail: `Dogfood gate exit ${result.code}. ${result.stderr}`,
   };
+});
+
+check("CI-GATE", "Required workflow checks", async () => {
+  for (const [file, job] of [
+    ["dry-run.yml", "test-publish"],
+    ["publish.yml", "publish"],
+  ]) {
+    const workflow = parseYaml(
+      await readFile(join(repoRoot, ".github/workflows", file), "utf8")
+    );
+    const steps = workflow.jobs?.[job]?.steps ?? [];
+    const lint = steps.findIndex(
+      (step) => step.run === "pnpm lint:check" && !step["continue-on-error"]
+    );
+    const types = steps.findIndex(
+      (step) => step.run === "pnpm type:check" && !step["continue-on-error"]
+    );
+    const tests = steps.findIndex((step) => step.name === "Run tests");
+    const chromium = steps.findIndex(
+      (step) =>
+        step.run?.startsWith("pnpm exec playwright install") &&
+        !step["continue-on-error"]
+    );
+    const audit = steps.findIndex(
+      (step) => step.run === "pnpm audit:v2" && !step["continue-on-error"]
+    );
+    const publish = steps.findIndex(
+      (step) =>
+        step.name ===
+        (job === "publish"
+          ? "Publish package"
+          : "Verify package publish payload")
+    );
+    if (
+      workflow.jobs?.[job]?.["continue-on-error"] ||
+      lint < 0 ||
+      types < 0 ||
+      tests < 0 ||
+      lint >= tests ||
+      types >= tests ||
+      chromium < 0 ||
+      audit <= chromium ||
+      publish <= audit
+    )
+      return {
+        pass: false,
+        detail: `${file} is missing a required lint, type, browser, or audit step before publishing`,
+      };
+  }
+  return { pass: true, detail: "" };
 });
 
 const extraRtlTest = "src/components/tests/Unscored.test.tsx";
