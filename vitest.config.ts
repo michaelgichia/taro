@@ -12,7 +12,7 @@ export default defineConfig({
       "src/**/*.{test,spec}.tsx",
       "tests/**/*.{test,spec}.ts",
     ],
-    exclude: ["sample/**/*.test.ts", "sample/**/*.test.tsx"],
+    exclude: ["sample/**/*.test.ts", "sample/**/*.test.tsx", "tests/fixtures/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
