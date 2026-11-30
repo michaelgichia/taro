@@ -33,7 +33,7 @@ import { computeContentHash } from "#core/store/ids.ts";
 import { readStoreJson } from "#core/store/io.ts";
 import { touchManifest } from "#core/store/manifest.ts";
 import { migrateStateIfNeeded } from "#core/store/migrate.ts";
-import { storePaths } from "#core/store/paths.ts";
+import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
 import {
   makeSnapshotRow,
@@ -157,6 +157,8 @@ async function selectCandidates(
         throw error;
       });
       if (!actual) continue;
+      if (selection.kind === "changed" && !toRepoPath(gitRoot, actual))
+        continue;
       if ((await stat(actual)).isDirectory()) {
         await addDirectory(actual);
       } else if (isTestFilePath(actual, false)) {
@@ -242,6 +244,7 @@ export async function runGradeBatch(
   const { outputRoot, groups } = await selectCandidates(directory, options);
   const packages = await Promise.all(
     [...groups].map(async ([root, candidates]) => {
+      await checkGradeStorePaths(root);
       if (options.write) await migrateStateIfNeeded(root);
       const [profiles, overrides, storedFiles, latest, baseline] =
         await Promise.all([

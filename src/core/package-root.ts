@@ -1,6 +1,8 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join, parse, resolve } from "node:path";
 
+import { toRepoPath } from "#core/state-paths.ts";
+
 type PackageManifest = { workspaces?: unknown };
 
 export type TaroPackageScope = {
@@ -87,4 +89,18 @@ export async function resolveTaroPackageRoot(
     );
   }
   return scope.root;
+}
+
+export async function resolveOwnedPath(
+  projectRoot: string,
+  candidate: string
+): Promise<string | null> {
+  const actual = await realpath(candidate).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  });
+  if (actual !== null && !toRepoPath(projectRoot, actual)) {
+    throw new Error(`Path is outside the package root: ${candidate}`);
+  }
+  return actual;
 }

@@ -1,5 +1,6 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { resolveOwnedPath } from "#core/package-root.ts";
 import { getProjectStatePath } from "#project-state.ts";
 
 export const STORE_FILES = {
@@ -52,4 +53,24 @@ export function storePaths(projectRoot: string) {
     backupFile: (timestamp: string) =>
       join(backup, `state.v2.${timestamp.replaceAll(":", "-")}.json`),
   };
+}
+
+export async function checkGradeStorePaths(projectRoot: string): Promise<void> {
+  const paths = storePaths(projectRoot);
+  await Promise.all(
+    [
+      paths.root,
+      dirname(paths.testFiles),
+      dirname(paths.profile),
+      paths.testFiles,
+      paths.snapshots,
+      paths.profile,
+      paths.baseline,
+      paths.overrides,
+      paths.legacyState,
+      paths.cache,
+      paths.gradeDetailsDirectory,
+      paths.manifest,
+    ].map((path) => resolveOwnedPath(projectRoot, path))
+  );
 }

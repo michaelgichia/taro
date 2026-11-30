@@ -32,9 +32,6 @@ importers:
       picomatch:
         specifier: 4.0.3
         version: 4.0.3
-      playwright:
-        specifier: ^1.58.2
-        version: 1.58.2
       ts-morph:
         specifier: ^27.0.2
         version: 27.0.2
@@ -99,6 +96,10 @@ importers:
       vitest:
         specifier: ^3.0.0
         version: 3.2.4(@types/node@22.19.15)(jiti@2.6.1)(yaml@2.8.2)
+    optionalDependencies:
+      playwright:
+        specifier: ^1.58.2
+        version: 1.58.2
 
 packages:
 
@@ -2887,13 +2888,15 @@ snapshots:
 
   picomatch@4.0.3: {}
 
-  playwright-core@1.58.2: {}
+  playwright-core@1.58.2:
+    optional: true
 
   playwright@1.58.2:
     dependencies:
       playwright-core: 1.58.2
     optionalDependencies:
       fsevents: 2.3.2
+    optional: true
 
   postcss@8.5.8:
     dependencies:

@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -769,6 +770,108 @@ check("3.2", "Score ratchet", async ({ projectRoot }) => {
     detail: `Old baseline exit ${oldRubric.code}: ${oldRubric.stderr}`,
   };
 });
+
+async function prepareChangedTestRepo(projectRoot) {
+  const git = (...args) => run("git", args, { cwd: projectRoot });
+  const commit = async (message) => {
+    await git("add", "--", ".");
+    await git(
+      "-c",
+      "user.name=Taro audit",
+      "-c",
+      "user.email=audit@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      message
+    );
+  };
+  await git("init", "--quiet", "-b", "main");
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  await commit("Set fixture baselines");
+  await git("switch", "-c", "degraded");
+  const form = join(projectRoot, sampleFormTest);
+  await writeFile(form, useFireEvent(await readFile(form, "utf8")));
+  await commit("Degrade form assertions");
+  return git;
+}
+
+check(
+  "4.1",
+  "Grade changed tests in CI",
+  async ({ projectRoot, directory }) => {
+    const git = await prepareChangedTestRepo(projectRoot);
+    const options = [
+      "grade",
+      "--changed",
+      "main",
+      "--ratchet",
+      "--no-write",
+      "--format",
+      "json",
+    ];
+    const result = await runCliWithStatus(projectRoot, ...options);
+    const files = JSON.parse(result.stdout).files;
+    if (
+      result.code !== 1 ||
+      files.length !== 1 ||
+      files[0].testFile !== sampleFormTest ||
+      (await git("status", "--porcelain")).stdout !== ""
+    ) {
+      return {
+        pass: false,
+        detail: "Changed-only grading or read-only working tree check failed",
+      };
+    }
+    const loader = join(directory, "offline-grade-loader.mjs");
+    await writeFile(
+      loader,
+      `export async function resolve(specifier, context, next) {
+    if (specifier === "playwright" || /\\/commands\\/(?:generate|target)\\.[jt]s$/.test(specifier)) {
+      throw new Error("Grade tried to import " + specifier);
+    }
+    return next(specifier, context);
+  }\n`
+    );
+    let offline;
+    try {
+      await run(
+        process.execPath,
+        ["--experimental-loader", loader, cli, ...options],
+        {
+          cwd: projectRoot,
+          env: {
+            ...process.env,
+            HTTP_PROXY: "http://127.0.0.1:9",
+            HTTPS_PROXY: "http://127.0.0.1:9",
+          },
+        }
+      );
+    } catch (error) {
+      offline = error;
+    }
+    const badRef = await runCliWithStatus(
+      projectRoot,
+      "grade",
+      "--changed",
+      "does-not-exist"
+    );
+    const start = performance.now();
+    await runCli(projectRoot, "--version");
+    const elapsed = performance.now() - start;
+    return {
+      pass:
+        offline?.code === 1 &&
+        offline.stdout === result.stdout &&
+        badRef.code === 2 &&
+        elapsed < 300 &&
+        (await git("status", "--porcelain")).stdout === "",
+      detail: `Offline exit ${offline?.code}, identical output ${offline?.stdout === result.stdout}, invalid ref ${badRef.code}, version startup ${elapsed.toFixed(0)}ms`,
+    };
+  }
+);
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));

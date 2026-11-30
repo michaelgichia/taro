@@ -29,7 +29,7 @@ const {
     name: () => ({ description: () => ({}) }),
   })),
   createInstallCommandMock: vi.fn(() => ({ name: () => "install" })),
-  createVersionCommandMock: vi.fn(() => ({ name: () => "version" })),
+  createVersionCommandMock: vi.fn(() => ({ parseAsync: vi.fn() })),
   applyInstallOptionsMock: vi.fn((command) => command),
   runInstallCommandMock: vi.fn().mockResolvedValue(undefined),
 }));
@@ -176,10 +176,16 @@ describe("src/index.ts", () => {
 
     expect(applyInstallOptionsMock).toHaveBeenCalled();
     expect(createInstallCommandMock).toHaveBeenCalled();
-    expect(createVersionCommandMock).toHaveBeenCalled();
+    expect(createVersionCommandMock).not.toHaveBeenCalled();
     expect(runInstallCommandMock).toHaveBeenCalledWith({
       codex: true,
       local: true,
     });
+  });
+
+  it("loads the version command only when requested", async () => {
+    await importIndexWithArg("version");
+    expect(createVersionCommandMock).toHaveBeenCalledOnce();
+    expect(runInstallCommandMock).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,10 @@
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { toImportPath } from "#cli/commands/generate-paths.ts";
 import { logToStderr } from "#cli/commands/log.ts";
 import { loadComponentScoreContext } from "#core/component-score-context.ts";
+import { resolveOwnedPath } from "#core/package-root.ts";
 import { appendGeneratedTestRecord } from "#core/state.ts";
 import {
   findBestPackageProfile,
@@ -11,6 +12,7 @@ import {
 } from "#core/state-paths.ts";
 import { historyForFile, readTestFiles } from "#core/store/grades.ts";
 import { migrateStateIfNeeded } from "#core/store/migrate.ts";
+import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
 import { makeHistoryRecord } from "#core/store/snapshot.ts";
 import { readHistoryDetails } from "#core/store/state-compatibility.ts";
@@ -53,6 +55,12 @@ async function readGradeHistory(params: {
   );
   if (file) {
     const snapshot = (await historyForFile(projectRoot, file.fileId)).at(-1);
+    const hasDetails =
+      snapshot &&
+      (await resolveOwnedPath(
+        projectRoot,
+        storePaths(projectRoot).gradeDetails(file.fileId)
+      ));
     return {
       packagePath: file.packagePath,
       recordingFile: file.source.path,
@@ -62,7 +70,9 @@ async function readGradeHistory(params: {
         ? makeHistoryRecord(
             file,
             snapshot,
-            await readHistoryDetails(projectRoot, snapshot)
+            hasDetails
+              ? await readHistoryDetails(projectRoot, snapshot)
+              : undefined
           )
         : null,
     };
@@ -144,23 +154,19 @@ async function resolveRecordedComponentScoreContext(params: {
     return null;
   }
 
-  const resolvedRecordingFile = resolve(
+  const resolvedRecordingFile = await resolveOwnedPath(
     params.projectRoot,
-    params.recordingFile
+    resolve(params.projectRoot, params.recordingFile)
   );
+  if (!resolvedRecordingFile) {
+    const warning = `Source file not found: ${params.recordingFile}. Scored without component context.`;
+    params.followUpComments.push(warning);
+    logToStderr(warning);
+    return null;
+  }
   const componentScoreContext = await loadComponentScoreContext(
     resolvedRecordingFile
   );
-  if (!componentScoreContext) {
-    try {
-      await access(resolvedRecordingFile);
-    } catch {
-      const warning = `Source file not found: ${params.recordingFile}. Scored without component context.`;
-      params.followUpComments.push(warning);
-      logToStderr(warning);
-    }
-    return null;
-  }
 
   return normalizeComponentScoreContextForOutput({
     componentPath: resolvedRecordingFile,
@@ -203,8 +209,13 @@ export async function runGradeForTestFile(params: {
     params.projectRoot,
     resolvedTestFile
   );
+  await checkGradeStorePaths(params.projectRoot);
   await migrateStateIfNeeded(params.projectRoot);
-  const code = await readFile(resolvedTestFile, "utf-8");
+  const ownedPath = await resolveOwnedPath(
+    params.projectRoot,
+    resolvedTestFile
+  );
+  const code = await readFile(ownedPath ?? resolvedTestFile, "utf-8");
   const { matched, source, previousRubricVersion, ...persistenceContext } =
     await readGradeHistory({
       projectRoot: params.projectRoot,
