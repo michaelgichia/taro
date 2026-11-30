@@ -16,3 +16,4 @@
 | 3.3 | PASS | Ignoring the package's exclusion patterns made the audit report `FAIL 3.3` and exit 1. | `8a51895` |
 | 4.1 | PASS | Eagerly importing generation made the audit report `FAIL 4.1` and exit 1. | `0760586` |
 | 4.2 | PASS | Changing the comment marker made the audit report `FAIL 4.2` and exit 1. | `72dfe2a` |
+| 4.3 | PASS | Removing the ratchet flag from the dogfood workflow made the audit report `FAIL 4.3` and exit 1. | `dad3350` |
