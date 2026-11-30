@@ -26,7 +26,8 @@
 | 6.3 | TODO | Evidence and decision await user interviews. | |
 | Review fix 1 (3.2) | PASS | Disabling the missing-baseline guard made `FAIL 3.2` report exit 0 for a ratchet without a baseline. Restoring the guard passed the full gate. | `9988484` |
 | Review fix 2 (CI-GATE) | PASS | Adding `continue-on-error` to the dry-run audit emitted `FAIL CI-GATE`. Removing it passed the full gate. | `99ea86b` |
-| Review fix 3 (1.5) | PASS | Publishing raw reason weights without dimension scaling made the class-assertions fixture fail `1.5` with an unexplained assertions deduction. Restoring the scaled weights passed the full gate. | Fix 3 |
+| Review fix 3 (1.5) | PASS | Publishing raw reason weights without dimension scaling made the class-assertions fixture fail `1.5` with an unexplained assertions deduction. Restoring the scaled weights passed the full gate. | `5110e27` |
+| Review fix 4 (1.1) | PASS | Restoring the old FireEvent weight reduced the CLI score gap to 1 point and emitted `FAIL 1.1`. The tuned weights passed the full gate with the refreshed synthetic baseline. | Fix 4 |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
 

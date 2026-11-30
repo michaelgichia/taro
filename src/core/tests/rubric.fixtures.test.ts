@@ -23,19 +23,19 @@ const gold = evaluate("gold").score;
 
 describe("rubric v2 golden fixtures", () => {
   it("scores the gold test in A without review", () => {
-    expect(gold.overall).toBeGreaterThanOrEqual(90);
+    expect(gold.overall).toBeGreaterThanOrEqual(93);
     expect(gold.grade).toBe("A");
     expect(gold.requiresReview).toBe(false);
   });
 
   it.each([
-    ["fire-event", "fire-event-usage"],
-    ["dom-traversal", "layout-coupled-selectors"],
-  ])("penalizes %s and identifies the reason", (name, code) => {
+    ["fire-event", "fire-event-usage", 6, "advisory"],
+    ["dom-traversal", "layout-coupled-selectors", 10, "blocker"],
+  ])("penalizes %s and identifies the reason", (name, code, gap, severity) => {
     const { score, reasons } = evaluate(name);
-    expect(score.overall).toBeLessThan(gold.overall);
+    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(gap);
     expect(reasons).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code })])
+      expect.arrayContaining([expect.objectContaining({ code, severity })])
     );
   });
 
@@ -44,7 +44,7 @@ describe("rubric v2 golden fixtures", () => {
     ["loose-payload", "loose-payload"],
   ])("penalizes %s and identifies the repo contract issue", (name, code) => {
     const { score, issues } = evaluate(name);
-    expect(score.overall).toBeLessThan(gold.overall);
+    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(6);
     expect(issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ code })])
     );
@@ -72,8 +72,8 @@ describe("rubric v2 golden fixtures", () => {
   });
 
   it("scores class-name assertions below outcome assertions", () => {
-    expect(evaluate("class-assertions").score.overall).toBeLessThan(
-      gold.overall
-    );
+    expect(
+      gold.overall - evaluate("class-assertions").score.overall
+    ).toBeGreaterThanOrEqual(6);
   });
 });

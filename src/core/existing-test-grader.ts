@@ -59,7 +59,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "loose-payload": {
     dimension: "assertionStrength",
-    weight: 5,
+    weight: 6,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
@@ -79,7 +79,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "regex-text-matcher": {
     dimension: "robustness",
-    weight: 2,
+    weight: 4,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -217,7 +217,7 @@ function collectRobustnessReasons(
       code: "layout-coupled-selectors",
       dimension: "robustness",
       impact: "negative",
-      weight: 10,
+      weight: 20,
       message:
         "The suite uses DOM traversal selectors such as querySelector() or closest(), which couple the test to layout details.",
       severity: "blocker",

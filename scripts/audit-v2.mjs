@@ -162,27 +162,33 @@ async function* runtimeSourceFiles(directory) {
 }
 
 check("1.1", "Single overall score", async ({ projectRoot }) => {
-  const scores = await scoreRubricFixtures();
-  const { gold, ...degraded } = scores;
+  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "rubric",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const scores = new Map(
+    files.map((file) => [basename(file.testFile, ".test.tsx"), file])
+  );
+  const gold = scores.get("gold");
   if (!gold)
     return { pass: false, detail: "The golden fixture was unavailable" };
-  const { queries, assertions, structure, boundaries } = gold.rubricDimensions;
-  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
-  const cliGold = JSON.parse(
-    (
-      await runCli(
-        projectRoot,
-        "grade",
-        "rubric/gold.test.tsx",
-        "--format",
-        "json",
-        "--no-write"
-      )
-    ).stdout
-  ).files[0];
+  const { queries, assertions, structure, boundaries } = gold.dimensions;
   const computed = Math.round(
     queries * 0.25 + assertions * 0.3 + structure * 0.2 + boundaries * 0.25
   );
+  const goldCode = await readFile(
+    new URL("gold.test.tsx", rubricFixtures),
+    "utf8"
+  );
+  const internalGold = scoreTestQuality(goldCode, {
+    queryEvidencePolicy: "code-only",
+  });
   const gradeLadders = [];
   let gradeDefinitions = 0;
   const src = fileURLToPath(new URL("../src", import.meta.url));
@@ -191,23 +197,46 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
     gradeDefinitions += (source.match(/\bfunction toGrade\(/gu) ?? []).length;
     if (/\btotal >= (?:90|80|70|60)\b/u.test(source)) gradeLadders.push(file);
   }
-  const tooHigh = Object.entries(degraded).filter(
-    ([, score]) => score.overall >= gold.overall
+  const minimumGaps = {
+    "fire-event": 6,
+    "regex-matchers": 6,
+    "loose-payload": 6,
+    "class-assertions": 6,
+    "dom-traversal": 10,
+  };
+  const gapFailures = Object.entries(minimumGaps).flatMap(
+    ([name, required]) => {
+      const fixture = scores.get(name);
+      if (!fixture) return [`${name} missing`];
+      const gap = gold.overall - fixture.overall;
+      const hasBlocker = fixture.reasons.some(
+        ({ impact, severity }) =>
+          impact === "negative" && severity === "blocker"
+      );
+      return gap < required || hasBlocker !== (name === "dom-traversal")
+        ? [`${name} gap ${gap}/${required}, blocker ${hasBlocker}`]
+        : [];
+    }
   );
+  const presenceGrade = scores.get("presence-only")?.grade;
+  const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      gold.overall >= 90 &&
+      files.length === 8 &&
+      gold.overall >= 93 &&
       gold.grade === "A" &&
       gold.overall === computed &&
-      cliGold?.overall === computed &&
-      cliGold?.grade === "A" &&
-      Object.keys(cliGold.dimensions).length === 4 &&
-      Object.keys(gold.rubricDimensions).length === 4 &&
+      internalGold.overall === computed &&
+      internalGold.grade === "A" &&
+      Object.keys(gold.dimensions).length === 4 &&
+      Object.keys(internalGold.rubricDimensions).length === 4 &&
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
-      !tooHigh.length,
-    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, competing scores ${tooHigh.map(([name]) => name).join(", ")}`,
+      ["C", "D", "F"].includes(presenceGrade) &&
+      noAssertionsGrade === "F" &&
+      gapFailures.length === 0,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presenceGrade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
   };
 });
 

@@ -579,7 +579,12 @@ describe('profile card', () => {
     );
     expect(withHandlers.reasons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "fire-event-usage", weight: 14 }),
+        expect.objectContaining({ code: "fire-event-usage", weight: 70 }),
+      ])
+    );
+    expect(withoutHandlers.reasons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "fire-event-usage", weight: 60 }),
       ])
     );
   });

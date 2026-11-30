@@ -162,7 +162,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   "regex-text-matcher": {
     dimension: "queryQuality",
     code: "regex-text-matchers",
-    weight: 8,
+    weight: 32,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -1248,7 +1248,7 @@ function collectReasons(params: {
         "fire-event-usage",
         "testStructure",
         "negative",
-        componentContext.componentEventHandlerCount > 0 ? 14 : 8,
+        componentContext.componentEventHandlerCount > 0 ? 70 : 60,
         "The suite uses fireEvent where userEvent-level interactions are expected.",
         "advisory"
       )
