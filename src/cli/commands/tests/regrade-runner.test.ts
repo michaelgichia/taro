@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runRegradeForTestFile } from "#cli/commands/regrade-runner.ts";
 import {
@@ -78,6 +78,31 @@ async function writeTestFile(root: string, relativePath: string) {
 }
 
 describe("runRegradeForTestFile", () => {
+  it("reports a missing stored source in the result and on stderr", async () => {
+    const root = await createSandbox("missing-source");
+    const testFile = await writeTestFile(root, join("src", "Orders.spec.tsx"));
+    await appendGeneratedTestRecord(root, {
+      packagePath: ".",
+      recordingFile: "src/Orders.tsx",
+      testFile,
+      scoreResult: makeStoredScoreResult(72),
+    });
+    const warning =
+      "Source file not found: src/Orders.tsx. Scored without component context.";
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const result = await runRegradeForTestFile({
+        projectRoot: root,
+        testFile,
+      });
+
+      expect(result.followUpComments).toContain(warning);
+      expect(stderr).toHaveBeenCalledWith(warning + "\n");
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it("reuses the latest matching stored test metadata when present", async () => {
     const root = await createSandbox("matched-history");
     const testFile = await writeTestFile(

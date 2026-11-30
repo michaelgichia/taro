@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 
-const completedPhase = 0;
+const completedPhase = 1;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const run = promisify(execFile);

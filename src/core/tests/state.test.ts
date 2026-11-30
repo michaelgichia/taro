@@ -701,7 +701,7 @@ describe("runLoadOrBootstrapStateWorkflow", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 88,
             grade: "B",
             dimensions: {
@@ -1143,8 +1143,8 @@ describe("appendGeneratedTestRecord", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 85,
         generation: {
@@ -1168,13 +1168,17 @@ describe("appendGeneratedTestRecord", () => {
     });
 
     const state = await readTaroState(projectRoot);
+    const persisted = JSON.parse(
+      await readFile(join(projectRoot, ".taro", "state.json"), "utf8")
+    );
 
+    expect(persisted.generatedTests[0]?.recordingFile).toBe("recording.js");
     expect(state?.generatedTests).toHaveLength(1);
     expect(state?.generatedTests[0]).toEqual(
       expect.objectContaining({
         packagePath: ".",
-        recordingFile: "/tmp/recording.js",
-        testFile: "/tmp/recording.test.tsx",
+        recordingFile: "recording.js",
+        testFile: "recording.test.tsx",
         quality: expect.objectContaining({ overall: 85, grade: "B" }),
         requiresReview: false,
       })
@@ -1186,7 +1190,7 @@ describe("appendGeneratedTestRecord", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      testFile: "/tmp/existing.test.tsx",
+      testFile: join(projectRoot, "existing.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 91,
         generation: {
@@ -1206,7 +1210,7 @@ describe("appendGeneratedTestRecord", () => {
       expect.objectContaining({
         packagePath: ".",
         recordingFile: null,
-        testFile: "/tmp/existing.test.tsx",
+        testFile: "existing.test.tsx",
         quality: expect.objectContaining({ overall: 91, grade: "A" }),
         requiresReview: false,
       })
@@ -1220,7 +1224,7 @@ describe("appendGeneratedTestRecord", () => {
       await appendGeneratedTestRecord(projectRoot, {
         packagePath: ".",
         recordingFile: `/tmp/recording-${i}.js`,
-        testFile: `/tmp/recording-${i}.test.tsx`,
+        testFile: join(projectRoot, `recording-${i}.test.tsx`),
         scoreResult: makeHybridScoreResult({
           overall: 70 + i,
           generation: {
@@ -1362,7 +1366,7 @@ describe("appendGeneratedTestRecord", () => {
           createdAt: new Date().toISOString(),
           packagePath: ".",
           recordingFile: "/tmp/legacy-recording.js",
-          testFile: "/tmp/legacy-recording.test.tsx",
+          testFile: join(projectRoot, "legacy-recording.test.tsx"),
           quality: {
             overall: 72,
             grade: "C",
@@ -2761,8 +2765,8 @@ describe("state scanning - additional coverage", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 80,
         generation: {
@@ -2796,8 +2800,8 @@ describe("state scanning - additional coverage", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 80,
         generation: {
@@ -3580,7 +3584,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording-legacy.js",
+            recordingFile: join(projectRoot, "recording-legacy.js"),
             score: 75,
             grade: "C",
           },
@@ -3606,7 +3610,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 55,
             grade: "X", // unknown grade → should become 'F'
           },
@@ -3630,7 +3634,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 95,
             grade: "A",
           },
@@ -3654,7 +3658,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 61,
             grade: "D",
           },
@@ -3684,7 +3688,7 @@ describe("state scanning - additional coverage", () => {
           },
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/valid.js",
+            recordingFile: join(projectRoot, "valid.js"),
             score: 80,
             grade: "B",
           },
@@ -3698,7 +3702,7 @@ describe("state scanning - additional coverage", () => {
     const result = await runLoadOrBootstrapStateWorkflow(projectRoot);
 
     expect(result.state.generatedTests).toHaveLength(1);
-    expect(result.state.generatedTests[0]?.recordingFile).toBe("/tmp/valid.js");
+    expect(result.state.generatedTests[0]?.recordingFile).toBe("valid.js");
   });
 
   it("builds shared mock factory profiles from test files that import from mock/fixture paths", async () => {
