@@ -1,9 +1,17 @@
-import { cp, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { execFile } from "node:child_process";
+import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+import { appendGeneratedTestRecord } from "../dist/core/state.js";
+import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 
 const completedPhase = 0;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
+const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const run = promisify(execFile);
 const stories = [
   ["BUG-R1", "Relative paths and portable scores", 1],
   ["BUG-R16", "CLI version matches package version", 1],
@@ -36,6 +44,83 @@ function check(id, name, verify) {
   }
   checks.set(id, { name, verify });
 }
+
+async function findAbsoluteStatePath(directory, forbiddenPaths) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      const nested = await findAbsoluteStatePath(path, forbiddenPaths);
+      if (nested) return nested;
+    } else if (entry.isFile() && entry.name.endsWith(".json")) {
+      const pending = [JSON.parse(await readFile(path, "utf8"))];
+      while (pending.length > 0) {
+        const value = pending.pop();
+        if (typeof value === "string") {
+          if (
+            /^(?:\/|[a-z]:[\\/])/i.test(value) ||
+            forbiddenPaths.some((forbidden) => value.includes(forbidden))
+          ) {
+            return path;
+          }
+        } else if (value && typeof value === "object") {
+          pending.push(...Object.values(value));
+        }
+      }
+    }
+  }
+  return null;
+}
+
+check("BUG-R1", "Relative paths and portable scores", async (context) => {
+  const { directory, projectRoot } = context;
+  const sourceFile = "src/components/Greeting.tsx";
+  const testFile = "src/components/tests/Greeting.test.tsx";
+  const code = await readFile(join(projectRoot, testFile), "utf8");
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: join(projectRoot, testFile),
+    recordingFile: join(projectRoot, sourceFile),
+    scoreResult: scoreTestQuality(code),
+  });
+
+  const stateDirectory = join(projectRoot, ".taro");
+  const absolutePathFile = await findAbsoluteStatePath(stateDirectory, [
+    directory,
+    homedir(),
+  ]);
+  if (absolutePathFile) {
+    return {
+      pass: false,
+      detail: `Absolute path found in ${absolutePathFile}`,
+    };
+  }
+  const state = JSON.parse(
+    await readFile(join(stateDirectory, "state.json"), "utf8")
+  );
+  if (state.generatedTests.at(-1)?.recordingFile !== sourceFile) {
+    return { pass: false, detail: "Package-relative source was not retained" };
+  }
+
+  const otherRoot = join(directory, "relocated");
+  await cp(sampleApp, otherRoot, { recursive: true });
+  await cp(stateDirectory, join(otherRoot, ".taro"), { recursive: true });
+  async function grade(root) {
+    const result = await run(process.execPath, [cli, "__grade", testFile], {
+      cwd: root,
+      env: { ...process.env, NO_COLOR: "1" },
+    });
+    return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
+  }
+  const [original, relocated] = await Promise.all([
+    grade(projectRoot),
+    grade(otherRoot),
+  ]);
+  return {
+    pass: original !== undefined && original === relocated,
+    detail: `Original score: ${original}, relocated score: ${relocated}`,
+  };
+});
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));

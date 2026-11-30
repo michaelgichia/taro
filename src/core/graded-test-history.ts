@@ -3,7 +3,10 @@ import {
   runLoadOrBootstrapStateWorkflow,
   writeTaroState,
 } from "#core/state.ts";
-import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import {
+  normalizeGeneratedTestHistoryPath,
+  toRepoPath,
+} from "#core/state-paths.ts";
 import { trimGeneratedTestHistory } from "#core/state-weighting.ts";
 import type { ExistingTestGradeResult } from "#types/existing-test-grade.ts";
 import type {
@@ -124,7 +127,7 @@ export async function appendGradedTestRecord(
       {
         createdAt,
         packagePath: record.packagePath,
-        recordingFile: record.recordingFile ?? null,
+        recordingFile: toRepoPath(projectRoot, record.recordingFile),
         testFile: normalizedTestFile,
         quality: {
           overall: record.gradeResult.total,

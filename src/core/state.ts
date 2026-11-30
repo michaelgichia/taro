@@ -88,7 +88,10 @@ import {
   safeParseTaroOverrides,
   safeParseTaroState,
 } from "#core/state.validation.ts";
-import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import {
+  normalizeGeneratedTestHistoryPath,
+  toRepoPath,
+} from "#core/state-paths.ts";
 import type {
   LoadedLegacyStateResult,
   PackageDescriptor,
@@ -1653,7 +1656,7 @@ export async function appendGeneratedTestRecord(
       {
         createdAt,
         packagePath: record.packagePath,
-        recordingFile: record.recordingFile ?? null,
+        recordingFile: toRepoPath(projectRoot, record.recordingFile),
         testFile: normalizedTestFile,
         quality: {
           overall: record.scoreResult.overall,
