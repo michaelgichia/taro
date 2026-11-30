@@ -4,6 +4,7 @@ import {
   SETUP_FILE_CONFIG_REGEX,
   STATE_VERSION,
 } from "#core/state.constants.ts";
+import { repairStoredPath } from "#core/state.validation.ts";
 import {
   normalizeGeneratedTestHistoryPath,
   resolveConfiguredPath,
@@ -152,25 +153,28 @@ export function migrateLegacyHistory(
 ): TaroState["generatedTests"] {
   return trimGeneratedTestHistory(
     projectRoot,
-    history
-      .filter((entry) => typeof entry.recordingFile === "string")
-      .map((entry): TaroGeneratedTestRecord => {
-        const grade: TaroGeneratedTestRecord["quality"]["grade"] =
-          entry.grade === "A" ||
-          entry.grade === "B" ||
-          entry.grade === "C" ||
-          entry.grade === "D"
-            ? entry.grade
-            : "F";
+    history.flatMap((entry): TaroGeneratedTestRecord[] => {
+      if (typeof entry.recordingFile !== "string") return [];
+      const testFile = repairStoredPath(
+        projectRoot,
+        entry.recordingFile.replace(/\.[cm]?[jt]sx?$/, ".test.tsx")
+      );
+      if (testFile === null) return [];
 
-        return {
+      const grade: TaroGeneratedTestRecord["quality"]["grade"] =
+        entry.grade === "A" ||
+        entry.grade === "B" ||
+        entry.grade === "C" ||
+        entry.grade === "D"
+          ? entry.grade
+          : "F";
+
+      return [
+        {
           createdAt: entry.timestamp ?? new Date().toISOString(),
           packagePath: ".",
-          recordingFile: entry.recordingFile!,
-          testFile: entry.recordingFile!.replace(
-            /\.[cm]?[jt]sx?$/,
-            ".test.tsx"
-          ),
+          recordingFile: repairStoredPath(projectRoot, entry.recordingFile),
+          testFile,
           quality: {
             overall: entry.score ?? 0,
             grade,
@@ -228,8 +232,9 @@ export function migrateLegacyHistory(
             },
           },
           requiresReview: true,
-        };
-      })
+        },
+      ];
+    })
   );
 }
 

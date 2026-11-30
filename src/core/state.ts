@@ -937,7 +937,7 @@ async function readTaroStateWithDiagnostics(
     };
   }
 
-  const result = safeParseTaroState(parsed);
+  const result = safeParseTaroState(parsed, projectRoot);
   if (!result.success) {
     return {
       state: null,
@@ -947,7 +947,7 @@ async function readTaroStateWithDiagnostics(
     };
   }
 
-  return { state: result.data, warnings: [] };
+  return { state: result.data, warnings: result.warnings };
 }
 
 async function readTaroOverridesWithDiagnostics(
