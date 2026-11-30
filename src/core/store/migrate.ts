@@ -16,6 +16,7 @@ import {
   repairStoredPath,
   safeParseTaroState,
 } from "#core/state.validation.ts";
+import { resolveStoreGitFiles } from "#core/store/gitfiles.ts";
 import {
   appendSnapshots,
   readSnapshots,
@@ -138,6 +139,7 @@ export async function migrateLegacyState(
       if (options.dryRun) return summary;
 
       await resolveOwnedPath(projectRoot, paths.backup);
+      const gitFiles = await resolveStoreGitFiles(projectRoot);
       const backupState = repairBackupPaths(projectRoot, repaired.data);
       await writeStoreJson(backup, backupState);
       backedUp = true;
@@ -145,8 +147,8 @@ export async function migrateLegacyState(
       const staging = storePaths(stageRoot);
       await mkdir(staging.root, { recursive: true });
       for (const key of ["gitignore", "gitattributes"] as const) {
-        if (await entryExists(paths[key]))
-          await copyFile(paths[key], staging[key]);
+        if (await entryExists(gitFiles[key]))
+          await copyFile(gitFiles[key], staging[key]);
       }
       const existingFiles = await readTestFiles(projectRoot);
       const existingSnapshots = await readSnapshots(projectRoot);

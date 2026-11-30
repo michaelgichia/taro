@@ -1,5 +1,15 @@
 import { execFile } from "node:child_process";
-import { access, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -121,6 +131,29 @@ describe("bulk grading", () => {
     expect(ignored.files.map((file) => file.testFile)).toEqual([
       "src/components/tests/Greeting.test.tsx",
     ]);
+  });
+
+  it("rejects Git metadata linked outside the package when saving grades", async () => {
+    const project = join(root, "sample-app");
+    await cp(sample, project, {
+      recursive: true,
+      filter: (path) => basename(path) !== ".taro",
+    });
+    const paths = storePaths(project);
+    const external = join(root, "neighbor.gitignore");
+    await mkdir(paths.root);
+    await writeFile(external, "private-fixture/\n");
+    await symlink(external, paths.gitignore, "file");
+
+    await expect(
+      runGradeBatch({ ...all, write: false }, project)
+    ).resolves.toMatchObject({ summary: { graded: 2 } });
+    await expect(runGradeBatch(all, project)).rejects.toThrow(
+      /outside the package root/u
+    );
+    expect((await lstat(paths.gitignore)).isSymbolicLink()).toBe(true);
+    expect(await readFile(external, "utf8")).toBe("private-fixture/\n");
+    expect(await readSnapshots(project)).toEqual([]);
   });
 
   it("uses package-local state when invoked from a workspace root", async () => {

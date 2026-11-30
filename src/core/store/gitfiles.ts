@@ -1,3 +1,4 @@
+import { resolveOwnedPath } from "#core/package-root.ts";
 import { readStoreText, writeStoreText } from "#core/store/io.ts";
 import { storePaths } from "#core/store/paths.ts";
 
@@ -12,8 +13,18 @@ async function ensureLines(path: string, required: string[]): Promise<void> {
   }
 }
 
+export async function resolveStoreGitFiles(projectRoot: string) {
+  const { root, gitignore, gitattributes } = storePaths(projectRoot);
+  await Promise.all(
+    [root, gitignore, gitattributes].map((path) =>
+      resolveOwnedPath(projectRoot, path)
+    )
+  );
+  return { gitignore, gitattributes };
+}
+
 export async function ensureStoreGitFiles(projectRoot: string): Promise<void> {
-  const paths = storePaths(projectRoot);
+  const paths = await resolveStoreGitFiles(projectRoot);
   await Promise.all([
     ensureLines(paths.gitignore, [
       "cache/",
