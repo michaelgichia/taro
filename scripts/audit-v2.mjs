@@ -11,9 +11,10 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import { chromium } from "playwright";
 import { parse as parseYaml } from "yaml";
 
 import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
@@ -21,6 +22,11 @@ import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
+import {
+  buildReportData,
+  reportDataSchema,
+} from "../dist/report/build-data.js";
+import { renderReport } from "../dist/report/template.js";
 import {
   BENCHMARK_BUDGET_SECONDS,
   BENCHMARK_FILES,
@@ -1007,6 +1013,163 @@ check("4.3", "Example CI workflow", async ({ projectRoot }) => {
   return {
     pass: result.code === 0 && result.stdout.includes("2 graded"),
     detail: `Dogfood gate exit ${result.code}. ${result.stdout}`,
+  };
+});
+
+const extraRtlTest = "src/components/tests/Unscored.test.tsx";
+
+async function prepareReport(
+  { projectRoot, directory },
+  includeUngraded = false
+) {
+  await runCli(projectRoot, "grade", "--all");
+  const form = join(projectRoot, sampleFormTest);
+  await writeFile(form, useFireEvent(await readFile(form, "utf8")));
+  await runCli(projectRoot, "grade", "--all");
+  if (includeUngraded) {
+    await cp(form, join(projectRoot, extraRtlTest));
+  }
+  const output = join(directory, "output");
+  await mkdir(output);
+  const path = join(output, "r.html");
+  await writeFile(path, renderReport(await buildReportData(projectRoot)));
+  const html = await readFile(path, "utf8");
+  const embedded = html.match(
+    /<script type="application\/json" id="taro-data">([\s\S]*?)<\/script>/u
+  );
+  const data = reportDataSchema.parse(JSON.parse(embedded?.[1] ?? "null"));
+  return { path, output, data, markup: html.replace(embedded[0], "") };
+}
+
+async function visitReport(path, inspect) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ offline: true });
+    page.setDefaultTimeout(3_000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(pathToFileURL(path).href);
+    await inspect(page);
+    if (errors.length) throw new Error(errors.join("\n"));
+  } finally {
+    await browser.close();
+  }
+}
+
+check("5.1", "Report overview", async (context) => {
+  const { path, output, data, markup } = await prepareReport(context);
+  const paths = await readdir(output);
+  const snapshots = (
+    await readFile(
+      join(context.projectRoot, ".taro", "grades", "snapshots.jsonl"),
+      "utf8"
+    )
+  )
+    .trim()
+    .split("\n")
+    .map((row) => JSON.parse(row));
+  const latest = new Map();
+  for (const snapshot of snapshots) {
+    const previous = latest.get(snapshot.fileId);
+    if (!previous || snapshot.createdAt > previous.createdAt)
+      latest.set(snapshot.fileId, snapshot);
+  }
+  const independentlyComputed =
+    [...latest.values()].reduce((sum, row) => sum + row.overall, 0) /
+    latest.size;
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Overview" }).click();
+    await page.getByText("2 of 2", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Grade distribution" }).waitFor();
+    await page.getByRole("heading", { name: "Weekly mean scores" }).waitFor();
+  });
+  return {
+    pass:
+      paths.length === 1 &&
+      paths[0] === "r.html" &&
+      !/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\//iu.test(markup) &&
+      data.summary.gradedCount === 2 &&
+      data.summary.rtlTestCount === 2 &&
+      data.summary.mean === independentlyComputed,
+    detail: "Expected one offline document, both RTL files and the latest mean",
+  };
+});
+
+check("5.2", "Report worklist", async (context) => {
+  const { path, data } = await prepareReport(context);
+  const form = data.files.find((file) => file.testFile === sampleFormTest);
+  const fireEvent = data.blockers.find(
+    (blocker) => blocker.code === "fire-event-usage"
+  );
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Worklist" }).click();
+    const blocker = page
+      .locator("details")
+      .filter({ hasText: "Uses fireEvent" });
+    await blocker.locator("summary").click();
+    await blocker.getByText(sampleFormTest, { exact: true }).waitFor();
+    await blocker.getByText("Replace fireEvent", { exact: false }).waitFor();
+  });
+  return {
+    pass:
+      Boolean(form && fireEvent?.fileIds.includes(form.fileId)) &&
+      data.blockers.every(
+        (blocker, index) =>
+          index === 0 ||
+          data.blockers[index - 1].fileIds.length >= blocker.fileIds.length
+      ),
+    detail: "Expected ranked issues and fire-event-usage on the degraded file",
+  };
+});
+
+check("5.3", "Report file detail", async (context) => {
+  const { path, data } = await prepareReport(context);
+  const form = data.files.find((file) => file.testFile === sampleFormTest);
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Files" }).click();
+    await page.getByText("2 of 2 graded files", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Score", exact: true }).click();
+    await page.getByLabel("Reason").selectOption("fire-event-usage");
+    await page.getByText("1 of 2 graded files", { exact: true }).waitFor();
+    await page.getByRole("button", { name: sampleFormTest }).click();
+    const history = page.getByRole("list", { name: "Score history" });
+    await history.getByRole("listitem").nth(1).waitFor();
+    if ((await history.getByRole("listitem").count()) !== 2) {
+      throw new Error("Expected exactly two visible score history points");
+    }
+    await page.getByRole("heading", { name: "Scoring reasons" }).waitFor();
+  });
+  return {
+    pass: Boolean(
+      form &&
+      form.history.length === 2 &&
+      Object.keys(form.dimensions).length === 4 &&
+      form.reasons.length &&
+      form.reasons.every(({ weight }) => Number.isFinite(weight))
+    ),
+    detail: "Expected two points, four dimensions, and reasons with weights",
+  };
+});
+
+check("5.4", "Report ungraded files", async (context) => {
+  const { path, data } = await prepareReport(context, true);
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Ungraded" }).click();
+    await page.getByText("1 of 1 ungraded files", { exact: true }).waitFor();
+    await page.getByText(extraRtlTest, { exact: true }).waitFor();
+    await page
+      .getByText("taro grade ./src/components/tests", { exact: true })
+      .waitFor();
+    await page.getByLabel("Folder prefix").fill("elsewhere");
+    await page.getByText("0 of 1 ungraded files", { exact: true }).waitFor();
+  });
+  return {
+    pass:
+      data.summary.rtlTestCount === 3 &&
+      data.ungraded.length === 1 &&
+      data.ungraded[0]?.testFile === extraRtlTest,
+    detail:
+      "Expected the new RTL test and no Playwright test in the ungraded list",
   };
 });
 

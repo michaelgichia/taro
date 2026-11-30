@@ -1,6 +1,7 @@
 import type { ReportData } from "#report/build-data.ts";
+import { mountReport } from "#report/views.ts";
 
-export function renderReport(data: ReportData, script = ""): string {
+export function renderReport(data: ReportData): string {
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
   return `<!doctype html>
 <html lang="en">
@@ -90,7 +91,7 @@ export function renderReport(data: ReportData, script = ""): string {
   <main id="report" class="frame"></main>
   <noscript>This report needs JavaScript to show grading results.</noscript>
   <script type="application/json" id="taro-data">${json}</script>
-  <script>${script}</script>
+  <script>(${mountReport.toString()})();</script>
 </body>
 </html>
 `;
