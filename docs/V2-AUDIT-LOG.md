@@ -11,3 +11,6 @@
 | 1.2 | PASS | Restoring the Recorder penalty made the audit report `FAIL 1.2` and exit 1. | `2db8bf0` |
 | 1.3 | PASS | Restoring the review threshold of 80 made the audit report `FAIL 1.3` and exit 1. | `e48f51e` |
 | 1.4 | PASS | Allowing a numeric delta across rubric versions made the audit report `FAIL 1.4` and exit 1. | `aa486a0` |
+| 3.1 | PASS | Disabling unchanged-file reuse made the audit report `FAIL 3.1` and exit 1. | `bece9c3` |
+| 3.2 | PASS | Allowing regressions below baseline made the audit report `FAIL 3.2` and exit 1. | `ed0db09` |
+| 3.3 | PASS | Ignoring the package's exclusion patterns made the audit report `FAIL 3.3` and exit 1. | `8a51895` |

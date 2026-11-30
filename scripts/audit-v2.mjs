@@ -24,7 +24,7 @@ import {
   prepareGradeBenchmark,
 } from "./bench-grade.mjs";
 
-const completedPhase = 3;
+const completedPhase = 4;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -142,12 +142,25 @@ async function* runtimeSourceFiles(directory) {
   }
 }
 
-check("1.1", "Single overall score", async () => {
+check("1.1", "Single overall score", async ({ projectRoot }) => {
   const scores = await scoreRubricFixtures();
   const { gold, ...degraded } = scores;
   if (!gold)
     return { pass: false, detail: "The golden fixture was unavailable" };
   const { queries, assertions, structure, boundaries } = gold.rubricDimensions;
+  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+  const cliGold = JSON.parse(
+    (
+      await runCli(
+        projectRoot,
+        "grade",
+        "rubric/gold.test.tsx",
+        "--format",
+        "json",
+        "--no-write"
+      )
+    ).stdout
+  ).files[0];
   const computed = Math.round(
     queries * 0.25 + assertions * 0.3 + structure * 0.2 + boundaries * 0.25
   );
@@ -167,6 +180,9 @@ check("1.1", "Single overall score", async () => {
       gold.overall >= 90 &&
       gold.grade === "A" &&
       gold.overall === computed &&
+      cliGold?.overall === computed &&
+      cliGold?.grade === "A" &&
+      Object.keys(cliGold.dimensions).length === 4 &&
       Object.keys(gold.rubricDimensions).length === 4 &&
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
