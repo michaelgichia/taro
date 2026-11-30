@@ -1,7 +1,7 @@
 {
   "name": "@tr-rtl/cli",
   "version": "1.7.1",
-  "description": "Generate high-quality React Testing Library tests from Recorder exports",
+  "description": "Grade and improve your React Testing Library tests",
   "type": "module",
   "bin": {
     "taro": "bin/install.js"
@@ -81,6 +81,9 @@
   "keywords": [
     "testing",
     "react-testing-library",
+    "test-quality",
+    "grade",
+    "github-actions",
     "testing-library-recorder",
     "chrome-recorder",
     "code-generation"

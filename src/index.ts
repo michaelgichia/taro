@@ -66,7 +66,7 @@ async function runInstaller(): Promise<void> {
   program
     .name("taro")
     .description(
-      `${pc.bold("@tr-rtl/cli")} — Install Taro into Claude Code, OpenCode, Gemini CLI, or Codex`
+      `${pc.bold("@tr-rtl/cli")} — Grade and improve your React Testing Library tests`
     )
     .version(TARO_VERSION, "-v, --version", "Output the current version")
     .helpOption("-h, --help", "Display help for command")

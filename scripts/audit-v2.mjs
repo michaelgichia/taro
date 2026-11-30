@@ -1,15 +1,17 @@
 import { execFile } from "node:child_process";
 import {
+  chmod,
   cp,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -32,6 +34,7 @@ import {
 } from "./bench-grade.mjs";
 
 const completedPhase = 6;
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -1168,6 +1171,74 @@ check("5.4", "Report ungraded files", async (context) => {
       "Expected the new RTL test and no Playwright test in the ungraded list",
   };
 });
+
+check(
+  "6.1",
+  "README leads with grading",
+  async ({ projectRoot, directory }) => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    const introduction = readme.match(/^# [^\n]+\n+([^\n]+)/u)?.[0] ?? "";
+    const grading = readme.search(/\bgrade\b/iu);
+    const recorder = readme.search(/\bRecorder\b/iu);
+    const quickStart = readme.match(
+      /^## .*quick start[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/imu
+    )?.[1];
+    const commands = quickStart?.match(/```bash\n([\s\S]*?)\n```/u)?.[1];
+    if (!/\bgrade\b/iu.test(introduction) || recorder <= grading || !commands) {
+      return {
+        pass: false,
+        detail:
+          "Expected grading in the introduction before Recorder and a bash quick start",
+      };
+    }
+
+    const { stdout: packed } = await run(
+      "pnpm",
+      ["pack", "--json", "--pack-destination", directory],
+      { cwd: repoRoot }
+    );
+    const archive = resolve(directory, JSON.parse(packed).filename);
+    const installed = join(projectRoot, "node_modules", "@tr-rtl", "cli");
+    const bin = join(projectRoot, "node_modules", ".bin");
+    await Promise.all([
+      mkdir(installed, { recursive: true }),
+      mkdir(bin, { recursive: true }),
+    ]);
+    await run("tar", ["-xf", archive, "-C", installed, "--strip-components=1"]);
+    // Model the package manager's executable link and reuse the checkout's
+    // installed dependencies so npx can exercise the candidate offline.
+    await symlink(
+      join(repoRoot, "node_modules"),
+      join(installed, "node_modules"),
+      "junction"
+    );
+    const launcher = join(installed, "bin", "install.js");
+    await chmod(launcher, 0o755);
+    await symlink(launcher, join(bin, "taro"), "file");
+
+    const { stdout } = await run("bash", ["-e", "-c", commands], {
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        NO_COLOR: "1",
+        npm_config_cache: join(directory, "npm-cache"),
+        npm_config_offline: "true",
+      },
+      timeout: 300_000,
+    });
+    const report = await readFile(
+      join(projectRoot, "taro-report.html"),
+      "utf8"
+    );
+    return {
+      pass:
+        /\b\d{1,3}\/100 \([A-DF]\)/u.test(stdout) &&
+        report.includes('id="taro-data"'),
+      detail:
+        "Expected an RTL score and the default report from the documented commands",
+    };
+  }
+);
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
