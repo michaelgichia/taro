@@ -100,6 +100,13 @@ import type {
   ScanStateOptions,
   ScanStateResult,
 } from "#core/state-runtime-types.ts";
+import { qualityFromScore } from "#core/store/snapshot.ts";
+import {
+  persistGradeRecord,
+  readCompatibleState,
+  readLatestHistoryForLearning,
+  writeCompatibleState,
+} from "#core/store/state-compatibility.ts";
 import {
   ensureProjectStateDir,
   findReadableProjectStatePath,
@@ -919,6 +926,9 @@ async function readJsonFile<T>(filePath: string): Promise<T | null> {
 async function readTaroStateWithDiagnostics(
   projectRoot: string
 ): Promise<ReadStateDiagnostics> {
+  const compatible = await readCompatibleState(projectRoot);
+  if (compatible) return { ...compatible, warnings: [] };
+
   const statePath = await findReadableProjectStatePath(
     projectRoot,
     "state.json"
@@ -1064,16 +1074,12 @@ export async function writeTaroState(
   state: TaroState
 ): Promise<void> {
   await ensureProjectStateDir(projectRoot);
-  const statePath = getProjectStatePath(projectRoot, "state.json");
-  const result = safeParseTaroState(state);
+  const result = safeParseTaroState(state, projectRoot);
   if (!result.success) {
     throw new Error("Refusing to write invalid .taro/state.json payload.");
   }
 
-  const serialized = JSON.stringify(result.data, null, 2);
-  const tempPath = `${statePath}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tempPath, serialized, "utf-8");
-  await rename(tempPath, statePath);
+  await writeCompatibleState(projectRoot, result.data);
   await writeTaroSummary(projectRoot, result.data);
 }
 
@@ -1161,6 +1167,7 @@ const stateActors = createStateActors({
   finalizeScanResult,
   findNearestPackageDescriptor,
   loadLegacyState,
+  readLatestHistoryForLearning,
   readRepoInventory,
   readTaroOverridesWithDiagnostics,
   readTaroStateWithDiagnostics,
@@ -1638,43 +1645,14 @@ export async function appendGeneratedTestRecord(
     scoreResult: ScoreResult;
   }
 ): Promise<void> {
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(projectRoot);
-  const createdAt = new Date().toISOString();
-  const normalizedTestFile = normalizeGeneratedTestHistoryPath(
-    projectRoot,
-    record.testFile
-  );
-  const nextState: TaroState = {
-    ...bootstrap.state,
-    meta: {
-      ...bootstrap.state.meta,
-      updatedAt: createdAt,
-      taroVersion: TARO_VERSION,
-    },
-    generatedTests: trimGeneratedTestHistory(projectRoot, [
-      ...bootstrap.state.generatedTests,
-      {
-        createdAt,
-        packagePath: record.packagePath,
-        recordingFile: toRepoPath(projectRoot, record.recordingFile),
-        testFile: normalizedTestFile,
-        quality: {
-          overall: record.scoreResult.overall,
-          grade: record.scoreResult.grade,
-          overallSource: "hybrid",
-          blockers: record.scoreResult.blockers,
-          families: {
-            generation: record.scoreResult.families.generation,
-            grading: record.scoreResult.families.grading,
-          },
-        },
-        requiresReview: record.scoreResult.requiresReview,
-      },
-    ]),
-  };
-
-  await writeTaroState(projectRoot, nextState);
-  await refreshTaroState(projectRoot);
+  await persistGradeRecord(projectRoot, {
+    createdAt: new Date().toISOString(),
+    packagePath: record.packagePath,
+    recordingFile: toRepoPath(projectRoot, record.recordingFile),
+    testFile: record.testFile,
+    quality: qualityFromScore(record.scoreResult),
+    requiresReview: record.scoreResult.requiresReview,
+  });
 }
 
 export function formatStateSummary(

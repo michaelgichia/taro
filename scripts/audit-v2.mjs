@@ -52,8 +52,13 @@ async function findAbsoluteStatePath(directory, forbiddenPaths) {
     if (entry.isDirectory()) {
       const nested = await findAbsoluteStatePath(path, forbiddenPaths);
       if (nested) return nested;
-    } else if (entry.isFile() && entry.name.endsWith(".json")) {
-      const pending = [JSON.parse(await readFile(path, "utf8"))];
+    } else if (entry.isFile() && /\.jsonl?$/u.test(entry.name)) {
+      const content = await readFile(path, "utf8");
+      const pending = (
+        entry.name.endsWith(".jsonl")
+          ? content.trim().split("\n").filter(Boolean)
+          : [content]
+      ).map((line) => JSON.parse(line));
       while (pending.length > 0) {
         const value = pending.pop();
         if (typeof value === "string") {
@@ -95,10 +100,10 @@ check("BUG-R1", "Relative paths and portable scores", async (context) => {
       detail: `Absolute path found in ${absolutePathFile}`,
     };
   }
-  const state = JSON.parse(
-    await readFile(join(stateDirectory, "state.json"), "utf8")
+  const row = JSON.parse(
+    await readFile(join(stateDirectory, "grades", "files.jsonl"), "utf8")
   );
-  if (state.generatedTests.at(-1)?.recordingFile !== sourceFile) {
+  if (row.source.path !== sourceFile) {
     return { pass: false, detail: "Package-relative source was not retained" };
   }
 

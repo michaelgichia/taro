@@ -154,3 +154,5 @@ Every scoring run appends to `.taro/state.json`:
 - When Taro's scoring or generation logic changes, comparing the latest score for a test against its prior score surfaces meaningful regressions automatically
 
 This is how `regrade` decides whether to roll a test forward or to flag it for manual review.
+
+Grade writes leave learned conventions and the scan cache alone. Learning picks up the latest grades on `refresh`, `init`, or the next generation bootstrap.

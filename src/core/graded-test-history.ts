@@ -1,20 +1,15 @@
 import {
-  refreshTaroState,
-  runLoadOrBootstrapStateWorkflow,
-  writeTaroState,
-} from "#core/state.ts";
-import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
 } from "#core/state-paths.ts";
-import { trimGeneratedTestHistory } from "#core/state-weighting.ts";
+import { qualityFromGrade } from "#core/store/snapshot.ts";
+import { persistGradeRecord } from "#core/store/state-compatibility.ts";
 import type { ExistingTestGradeResult } from "#types/existing-test-grade.ts";
 import type {
   TaroGeneratedTestRecord,
   TaroGradedTestRecord,
   TaroState,
 } from "#types/state.ts";
-import { TARO_VERSION } from "#version.ts";
 
 function findLatestRecordByPath<
   TRecord extends {
@@ -109,38 +104,12 @@ export async function appendGradedTestRecord(
     gradeResult: ExistingTestGradeResult;
   }
 ): Promise<void> {
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(projectRoot);
-  const createdAt = new Date().toISOString();
-  const normalizedTestFile = normalizeGeneratedTestHistoryPath(
-    projectRoot,
-    record.testFile
-  );
-  const nextState: TaroState = {
-    ...bootstrap.state,
-    meta: {
-      ...bootstrap.state.meta,
-      updatedAt: createdAt,
-      taroVersion: TARO_VERSION,
-    },
-    generatedTests: trimGeneratedTestHistory(projectRoot, [
-      ...bootstrap.state.generatedTests,
-      {
-        createdAt,
-        packagePath: record.packagePath,
-        recordingFile: toRepoPath(projectRoot, record.recordingFile),
-        testFile: normalizedTestFile,
-        quality: {
-          overall: record.gradeResult.total,
-          grade: record.gradeResult.grade,
-          overallSource: "legacy-graded",
-          blockers: record.gradeResult.blockers,
-          families: { generation: null, grading: record.gradeResult },
-        },
-        requiresReview: record.gradeResult.requiresReview,
-      },
-    ]),
-  };
-
-  await writeTaroState(projectRoot, nextState);
-  await refreshTaroState(projectRoot);
+  await persistGradeRecord(projectRoot, {
+    createdAt: new Date().toISOString(),
+    packagePath: record.packagePath,
+    recordingFile: toRepoPath(projectRoot, record.recordingFile),
+    testFile: record.testFile,
+    quality: qualityFromGrade(record.gradeResult),
+    requiresReview: record.gradeResult.requiresReview,
+  });
 }
