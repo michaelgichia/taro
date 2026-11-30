@@ -214,7 +214,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             ` File not found or not accessible: ${rawTargetPath}`;
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -232,7 +231,6 @@ export function createRegradeCommand(
             const message =
               pc.red("Error:") +
               " Directory input requires --directory-loop. Pass a single test file to use the same runtime regrade path for one-off regrading.";
-            console.error(message);
             process.stderr.write(message + "\n");
             process.exit(2);
           }
@@ -326,7 +324,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             " --directory-loop is only valid when the target path is a directory.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -335,7 +332,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             " Target file must be an RTL test file ending in .test.* or .spec.*.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -376,7 +372,6 @@ export function createRegradeCommand(
           error instanceof Error
             ? error.message
             : "Regrade failed with an unknown error.";
-        console.error(pc.red("Error:") + ` ${message}`);
         process.stderr.write(pc.red("Error:") + ` ${message}\n`);
         process.exit(2);
       }
