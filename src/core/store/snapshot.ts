@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { combineRubricDimensions } from "#core/rubric.ts";
 import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
@@ -18,7 +19,6 @@ import type {
   TaroGradedTestRecord,
 } from "#types/state.ts";
 import type {
-  GradeDimensions,
   GradeSnapshotRow,
   SnapshotReason,
   TestFileRow,
@@ -52,46 +52,6 @@ const gradingDimensionNames = {
   maintainability: "structure",
   mockFidelity: "boundaries",
 } as const;
-
-function combineDimensions(
-  generation: number | undefined,
-  grading: number | undefined,
-  fallback: number
-): number {
-  if (generation === undefined) return grading ?? fallback;
-  if (grading === undefined) return generation;
-  return (generation + grading) / 2;
-}
-
-export function mapSnapshotDimensions(
-  quality: TaroGeneratedTestRecord["quality"]
-): GradeDimensions {
-  const generation = quality.families.generation?.dimensions;
-  const grading = quality.families.grading?.dimensions;
-  const fallback = quality.overall;
-  return {
-    queries: combineDimensions(
-      generation?.queryQuality,
-      grading && grading.robustness * 4,
-      fallback
-    ),
-    assertions: combineDimensions(
-      generation?.assertionSpecificity,
-      grading && grading.assertionStrength * 5,
-      fallback
-    ),
-    structure: combineDimensions(
-      generation?.testStructure,
-      grading && (grading.readability / 15 + grading.maintainability / 20) * 50,
-      fallback
-    ),
-    boundaries: combineDimensions(
-      generation?.boundaryIsolation,
-      grading && grading.mockFidelity * 5,
-      fallback
-    ),
-  };
-}
 
 function reduceReasons(
   quality: TaroGeneratedTestRecord["quality"]
@@ -207,7 +167,7 @@ export function makeSnapshotRow(
     overall: record.quality.overall,
     grade: record.quality.grade,
     requiresReview: record.requiresReview,
-    dimensions: mapSnapshotDimensions(record.quality),
+    dimensions: combineRubricDimensions(record.quality),
     reasons,
   };
 }

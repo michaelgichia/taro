@@ -18,6 +18,7 @@ import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 
 const completedPhase = 2;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
+const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const run = promisify(execFile);
 const stories = [
@@ -100,6 +101,71 @@ async function runCli(root, ...args) {
 function parseSingleScore(result) {
   return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
 }
+
+async function scoreRubricFixtures() {
+  const names = (await readdir(rubricFixtures)).filter((name) =>
+    name.endsWith(".test.tsx")
+  );
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (file) => {
+        const code = await readFile(new URL(file, rubricFixtures), "utf8");
+        return [
+          file.replace(".test.tsx", ""),
+          scoreTestQuality(code, { queryEvidencePolicy: "code-only" }),
+        ];
+      })
+    )
+  );
+}
+
+async function* runtimeSourceFiles(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory() && entry.name !== "tests")
+      yield* runtimeSourceFiles(path);
+    if (
+      entry.isFile() &&
+      entry.name.endsWith(".ts") &&
+      !entry.name.endsWith(".test.ts")
+    )
+      yield path;
+  }
+}
+
+check("1.1", "Single overall score", async () => {
+  const scores = await scoreRubricFixtures();
+  const { gold, ...degraded } = scores;
+  if (!gold)
+    return { pass: false, detail: "The golden fixture was unavailable" };
+  const { queries, assertions, structure, boundaries } = gold.rubricDimensions;
+  const computed = Math.round(
+    queries * 0.25 + assertions * 0.3 + structure * 0.2 + boundaries * 0.25
+  );
+  const gradeLadders = [];
+  let gradeDefinitions = 0;
+  const src = fileURLToPath(new URL("../src", import.meta.url));
+  for await (const file of runtimeSourceFiles(src)) {
+    const source = await readFile(file, "utf8");
+    gradeDefinitions += (source.match(/\bfunction toGrade\(/gu) ?? []).length;
+    if (/\btotal >= (?:90|80|70|60)\b/u.test(source)) gradeLadders.push(file);
+  }
+  const tooHigh = Object.entries(degraded).filter(
+    ([, score]) => score.overall >= gold.overall
+  );
+  return {
+    pass:
+      gold.overall >= 90 &&
+      gold.grade === "A" &&
+      gold.overall === computed &&
+      Object.keys(gold.rubricDimensions).length === 4 &&
+      gradeDefinitions === 1 &&
+      gradeLadders.length === 1 &&
+      gradeLadders[0] === join(src, "core", "score-utils.ts") &&
+      !tooHigh.length,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, competing scores ${tooHigh.map(([name]) => name).join(", ")}`,
+  };
+});
 
 async function gradeAcrossCopies(projectRoot, directory, testFile) {
   const otherRoot = join(directory, "relocated");

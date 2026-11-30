@@ -1,3 +1,4 @@
+import { combineRubricDimensions } from "#core/rubric.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -261,6 +262,10 @@ export function makeHybridScoreResult(
       (generation.requiresReview || grading.requiresReview),
     blockers,
     families: { generation, grading },
+    rubricDimensions: combineRubricDimensions({
+      families: { generation, grading },
+      overall,
+    }),
     dimensions: generation.dimensions,
     signals: generation.signals,
     reasons: generation.reasons,

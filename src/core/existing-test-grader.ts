@@ -173,12 +173,12 @@ function scoreRobustness(
   let score = 10;
 
   if (signals.roleQueryCount > 0) {
-    score += 8;
+    score += 10;
     pushReason(reasons, {
       code: "role-queries",
       dimension: "robustness",
       impact: "positive",
-      weight: 6,
+      weight: 10,
       message:
         "Primary interactions use role queries, which are the most stable RTL selector family.",
     });
@@ -269,10 +269,10 @@ function scoreReadability(
   issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
 ): number {
-  let score = 8;
+  let score = 11;
 
   if (signals.setupHelperCount > 0) {
-    score += Math.min(4, signals.setupHelperCount);
+    score += Math.min(4, signals.setupHelperCount * 4);
     pushReason(reasons, {
       code: "shared-fixtures",
       dimension: "readability",
@@ -332,7 +332,7 @@ function scoreAssertionStrength(
   }
 
   if (signals.strongAssertionCount > 0) {
-    score += Math.min(4, signals.strongAssertionCount * 2);
+    score += Math.min(4, signals.strongAssertionCount * 3);
   }
 
   if (hasVisibleOutcome) {
@@ -397,7 +397,7 @@ function scoreMockFidelity(
   issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
 ): number {
-  let score = 12;
+  let score = 19;
 
   if (signals.sharedMockImportCount > 0) {
     score += Math.min(4, signals.sharedMockImportCount * 2);
@@ -448,10 +448,10 @@ function scoreMaintainability(
   issues: ReturnType<typeof detectRepoContractIssues>,
   reasons: ExistingTestGradeReason[]
 ): number {
-  let score = 9;
+  let score = 11;
 
   if (signals.setupHelperCount > 0) {
-    score += Math.min(4, signals.setupHelperCount);
+    score += Math.min(4, signals.setupHelperCount * 4);
   }
 
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {

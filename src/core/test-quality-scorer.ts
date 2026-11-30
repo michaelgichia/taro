@@ -1,4 +1,5 @@
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
+import { combineRubricDimensions, scoreRubric } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
 import { scoreGeneratedTest } from "#core/scorer.ts";
 import type {
@@ -23,9 +24,11 @@ export function mergeScoreFamilies(params: {
   generation: GenerationScoreResult;
   grading: ReturnType<typeof gradeExistingTest>;
 }): ScoreResult {
-  const overall = Math.round(
-    (params.generation.total + params.grading.total) / 2
-  );
+  const rubricDimensions = combineRubricDimensions({
+    families: params,
+    overall: 0,
+  });
+  const overall = scoreRubric(rubricDimensions);
   const blockers = dedupe([
     ...params.generation.blockers,
     ...params.grading.blockers,
@@ -42,7 +45,8 @@ export function mergeScoreFamilies(params: {
     grade: toGrade(overall),
     requiresReview,
     blockers,
-    families: { generation: params.generation, grading: params.grading },
+    families: params,
+    rubricDimensions,
     dimensions: params.generation.dimensions,
     signals: params.generation.signals,
     reasons: params.generation.reasons,

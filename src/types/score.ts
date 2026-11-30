@@ -3,6 +3,7 @@ import type {
   TaroBoundaryGuardrailReason,
   TaroBoundaryKind,
 } from "#types/state.ts";
+import type { GradeDimensions } from "#types/store.ts";
 
 export type ScoreGradeLetter = "A" | "B" | "C" | "D" | "F";
 
@@ -133,6 +134,7 @@ export interface ScoreResult {
   requiresReview: boolean;
   blockers: string[];
   families: ScoreFamilies;
+  rubricDimensions: GradeDimensions;
   // Compatibility mirrors for generation-family reporting code.
   dimensions: ScoreDimensions;
   signals: ScoreSignals;
