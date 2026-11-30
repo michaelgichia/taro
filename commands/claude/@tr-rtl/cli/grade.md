@@ -32,22 +32,22 @@ Target test file: $ARGUMENTS
 2. Run `{{TARO_RUNTIME_COMMAND}} __grade <test-file>` and use its output as the scoring source of truth.
 3. Read the target test first. Inspect at most 4 additional nearby files only when they materially affect provider wrappers, fixtures, or boundary support.
 4. Score these dimensions explicitly:
-   - `queryQuality` out of 100
-   - `assertionSpecificity` out of 100
-   - `testStructure` out of 100
-   - `boundaryIsolation` out of 100
+   - `queries` out of 100
+   - `assertions` out of 100
+   - `structure` out of 100
+   - `boundaries` out of 100
 5. Compute the final `overall` score as:
-   - `queryQuality * 0.30`
-   - `assertionSpecificity * 0.25`
-   - `testStructure * 0.20`
-   - `boundaryIsolation * 0.25`
+   - `queries * 0.25`
+   - `assertions * 0.30`
+   - `structure * 0.20`
+   - `boundaries * 0.25`
 6. Grade mapping:
    - `A`: 90-100
    - `B`: 80-89
    - `C`: 70-79
    - `D`: 60-69
    - `F`: 0-59
-7. Manual review is still required when blockers remain or the result is below `80`.
+7. Manual review is required below 60 or when the CLI reports blockers, contract issues, or marker problems.
 8. Calibrate the score with these worked examples:
    - Strong `B` example:
      - uses `renderWithProviders(...)`

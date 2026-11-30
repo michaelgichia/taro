@@ -41,17 +41,17 @@ Run from the target test's owning package root. The CLI matches the test's packa
 
 Score the file dimension by dimension:
 
-- `queryQuality` out of 100
-- `assertionSpecificity` out of 100
-- `testStructure` out of 100
-- `boundaryIsolation` out of 100
+- `queries` out of 100
+- `assertions` out of 100
+- `structure` out of 100
+- `boundaries` out of 100
 
 Compute the final `overall` score as:
 
-- `queryQuality * 0.30`
-- `assertionSpecificity * 0.25`
-- `testStructure * 0.20`
-- `boundaryIsolation * 0.25`
+- `queries * 0.25`
+- `assertions * 0.30`
+- `structure * 0.20`
+- `boundaries * 0.25`
 
 Map the total to:
 
@@ -61,7 +61,7 @@ Map the total to:
 - `D`: 60-69
 - `F`: 0-59
 
-Manual review is still required when blockers remain or the result is below `80`.
+Manual review is required below 60 or when the CLI reports blockers, contract issues, or marker problems.
 
 ## Worked Examples
 

@@ -6,16 +6,18 @@ For the strict contract shape, see [`taro/references/quality-scoring.md`](../tar
 
 ## The four dimensions
 
-Every test is rated on four dimensions, each 0-100, then combined into a weighted `overall` score.
+Rubric v2 combines generation and existing-test signals. It normalizes each grading sub-score to 0–100 using its cap, averages it with the matching generation signal, and rounds the weighted sum.
 
-| Dimension             | Weight | What it measures                            |
-| --------------------- | ------ | ------------------------------------------- |
-| Query Quality         | 30%    | How robustly the test locates UI under test |
-| Assertion Specificity | 25%    | Whether assertions prove the right outcome  |
-| Test Structure        | 20%    | Readability, organization, behavior focus   |
-| Boundary Isolation    | 25%    | Mock coverage and contract fidelity         |
+| Dimension | Weight | Generation signal | Normalized grading signal |
+| --- | --- | --- | --- |
+| Queries | 25% | Query quality | Robustness / 25 |
+| Assertions | 30% | Assertion specificity | Assertion strength / 20 |
+| Structure | 20% | Test structure | Mean of readability / 15 and maintainability / 20 |
+| Boundaries | 25% | Boundary isolation | Mock fidelity / 20 |
 
-`overall = clamp(0, 100, queryQuality*0.30 + assertionSpecificity*0.25 + testStructure*0.20 + boundaryIsolation*0.25)`
+`overall = round(queries * 0.25 + assertions * 0.30 + structure * 0.20 + boundaries * 0.25)`
+
+The normalized grading ratios in the table are multiplied by 100 before averaging. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
 ### A. Query Quality
 
@@ -68,13 +70,13 @@ The `overall` number maps to a letter:
 
 `requiresReview` is set to `true` (regardless of letter) when any of these hold:
 
-- `overall < 80`
-- any blocker-level reason in `blockers`
+- `overall < 60`
+- any negative reason with blocker severity
 - repo contract issues were detected during mock review
 - a marker quality gate failed
 - marker placement conflicts or corrections were required
 
-In other words, an A grade does not mean ship-it. The letter is a triage signal; blockers and review flags are the actual gate.
+A score of 60 or higher can still require review when one of the other conditions applies.
 
 ## What's inside a `ScoreResult`
 
@@ -84,11 +86,12 @@ Every command emits the same shape:
 {
   "overall": 0, // 0-100 weighted aggregate
   "grade": "F|D|C|B|A",
-  "dimensions": {
-    "queryQuality": 0,
-    "assertionSpecificity": 0,
-    "testStructure": 0,
-    "boundaryIsolation": 0,
+  "evidence": "code-only",
+  "rubricDimensions": {
+    "queries": 0,
+    "assertions": 0,
+    "structure": 0,
+    "boundaries": 0,
   },
   "signals": {
     "queryCheckpointCount": 0,
@@ -121,7 +124,7 @@ Every command emits the same shape:
 }
 ```
 
-`reasons` is the human-readable explanation of where points came from or went. Every reason is tied to a `dimension` and a `weight`, so the score is reproducible from the reasons alone.
+`reasons` is the human-readable explanation of where points came from or went. Reasons describe the scoring signals. The four rubric dimensions determine the overall score.
 
 ## Lifecycle: where the score gets computed
 
@@ -143,7 +146,7 @@ Three properties matter more than smartness:
 - **Explainable** — every point lost is traceable to a specific `reason` with a `dimension` and `weight`. Reviewers can see what the score is saying.
 - **Cheap** — scoring runs locally in milliseconds. It can sit in a hot loop (regrade across a directory) without budget concerns.
 
-The tradeoff is that scoring is heuristic — it will sometimes reward something that looks right but isn't, and sometimes penalize an unusual but valid pattern. That's why `requiresReview` exists and why scores under 80 always send the test back to a human.
+The score summarizes test quality from source signals. Taro uses the review flag to surface low scores, unresolved blockers, and repository contract or marker issues.
 
 ## State and regression detection
 
@@ -151,4 +154,69 @@ Every scoring run appends to `.taro/grades/snapshots.jsonl`. Taro uses `.taro/gr
 
 This is how `regrade` decides whether to roll a test forward or to flag it for manual review.
 
+History comparisons report a numeric delta only when both snapshots use the same rubric version.
+
 Grade writes leave learned conventions and the scan cache alone. Learning picks up the latest grades on `refresh`, `init`, or the next generation bootstrap.
+
+## Reason catalogue
+
+| Code | Dimension | Severity | Follow-up |
+| --- | --- | --- | --- |
+| `boundary-issue-1` | boundaries | advisory | Resolve the first reported mock or provider boundary issue. |
+| `boundary-issue-2` | boundaries | advisory | Resolve the second reported mock or provider boundary issue. |
+| `boundary-warnings` | structure | blocker | Resolve the render or mock boundary warnings shown with the generated test. |
+| `branch-coverage-signal` | structure | advisory | Add a focused test for an uncovered, user-observable branch or event handler. |
+| `clean-mock-reset` | structure | info | Keep mock resets and each scenario’s implementation in the owning test lifecycle. |
+| `code-only-query-scoring` | queries | info | Review query quality using the test’s semantic roles, labels, and exact text. |
+| `component-mock-reimplementation` | boundaries | blocker | Use a minimal mock and verify the contract passed to the component. |
+| `duplicate-const-source` | structure | blocker | Give shared IDs, labels, and roles a single source in the test. |
+| `dynamic-prop-shape-dispatcher` | boundaries | blocker | Choose a mock by module identity and verify the actual props it receives. |
+| `exact-payload-assertions` | assertions | info | Keep exact expectations for typed values passed to collaborators. |
+| `fire-event-usage` | structure | advisory | Replace fireEvent with a userEvent interaction that matches what a person does. |
+| `generic-component-contract` | structure | advisory | Split broad component tests into named, focused behaviors. |
+| `generic-mock-call-assertions` | assertions | advisory | Assert the exact payload as well as the call count. |
+| `hardcoded-fixture` | structure | advisory | Reuse a base fixture and override the values that matter to each test. |
+| `helper-assertion` | structure | advisory | Move assertions into the tests that own those behaviors. |
+| `helper-assertions` | structure | advisory | Keep shared interaction helpers focused on setup and actions. |
+| `incomplete-asset-mock` | boundaries | advisory | Expose a stable identity and forward props from the asset mock. |
+| `large-suite` | structure | advisory | Group related cases and extract repeated setup to make each behavior easy to find. |
+| `layout-coupled-selectors` | queries | blocker | Replace direct DOM traversal with queries by accessible role, name, or label. |
+| `loose-payload` | assertions | advisory | Assert the actual known values passed to the mocked collaborator. |
+| `loose-payload-matchers` | assertions | advisory | Replace generic payload matchers with the exact typed values under test. |
+| `manual-dom-repair` | boundaries | blocker | Fix the leak at the component or portal boundary and rely on normal RTL cleanup. |
+| `marker-placement-conflicts` | boundaries | blocker | Put each Recorder assertion marker next to the interaction that establishes its outcome. |
+| `marker-placement-corrections` | boundaries | advisory | Verify that each generated assertion follows the interaction it is intended to check. |
+| `marker-quality-gate-fail` | assertions | blocker | Convert the unresolved Recorder assertion markers into explicit RTL expectations. |
+| `marker-quality-gate-pass` | assertions | info | Preserve the converted assertions as the interaction flow changes. |
+| `marker-quality-gate-pass-no-markers` | assertions | info | Use explicit RTL expectations for the outcomes you want to protect. |
+| `missing-asset-mock` | boundaries | blocker | Use the repository’s asset handling convention for the rendered import. |
+| `missing-dynamic-mock` | boundaries | blocker | Scope a mock to the dynamically imported module when it forms a test boundary. |
+| `missing-framework-mock` | boundaries | blocker | Use a real framework wrapper or the repository’s framework mock for that dependency. |
+| `missing-helper-mock` | boundaries | advisory | Use a real helper or provide the smallest mock that preserves its contract. |
+| `missing-hook-mock` | boundaries | advisory | Configure the hook’s provider or mock its return shape for the scenario. |
+| `missing-visible-outcome` | assertions | advisory | Add an assertion for the result the user sees after the action. |
+| `mixed-reset-boundary` | boundaries | advisory | Choose one complete mock reset strategy for the suite. |
+| `multiple-tests` | structure | info | Keep each test focused on a single observable behavior. |
+| `no-assertions` | assertions | blocker | Add an assertion that would fail when the expected behavior breaks. |
+| `overloaded-hoisted-state` | boundaries | advisory | Keep hoisted spies, constants, and per-test state in separate declarations. |
+| `passthrough-module-mock` | boundaries | info | Keep the real module exports and override only the collaborator under test. |
+| `placeholder-queries` | queries | advisory | Query form controls by their associated labels or accessible names. |
+| `placeholder-render-target` | structure | blocker | Render the actual component or module that owns the behavior. |
+| `positional-role-query` | queries | blocker | Select the element by role and accessible name instead of indexing into a list. |
+| `presence-only-assertions` | assertions | advisory | Assert an exact text, value, state, or payload that proves the outcome. |
+| `query-checkpoints` | queries | blocker | Replace each checkpoint with a stable query supported by the rendered UI. |
+| `query-to-be-defined` | assertions | advisory | Use the throwing query directly or assert a meaningful property of its result. |
+| `regex-text-matcher` | queries | advisory | Use the exact text string unless the pattern is part of the behavior. |
+| `regex-text-matchers` | queries | advisory | Use the exact text string unless the pattern is part of the behavior. |
+| `role-queries` | queries | info | Keep role queries tied to the accessible names that users see or hear. |
+| `shared-fixtures` | structure | info | Keep the common fixture and override only the values relevant to a case. |
+| `shared-mock-support` | boundaries | info | Reuse the repository’s shared mock factory and configure the scenario locally. |
+| `shared-mutable-mock-state` | boundaries | advisory | Configure mock state per test through stable hoisted spies. |
+| `source-branch-family-gap` | structure | blocker | Add a focused test for the missing branch listed in the score details. |
+| `split-async-mock-assertions` | assertions | advisory | Keep call count and payload checks in the same waitFor callback. |
+| `strong-assertions` | assertions | info | Keep exact expectations for important visible and collaborator outcomes. |
+| `test-id-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
+| `testid-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
+| `untested-exports` | structure | advisory | Add a focused case for each exported utility named in the score. |
+| `visibility-assertions-only` | assertions | advisory | Check the text, value, or state that changes as part of the behavior. |
+| `weak-assertions-only` | assertions | advisory | Use a specific matcher that proves the user-visible outcome. |

@@ -265,12 +265,12 @@ Stored grade snapshots inform learning during `init`, `refresh`, and generation 
 
 Across `target`, `grade`, `regrade`, `gen`, and `geni`, Taro reports the same score shape:
 
-- `queryQuality` /100
-- `assertionSpecificity` /100
-- `testStructure` /100
-- `boundaryIsolation` /100
+- `queries` /100
+- `assertions` /100
+- `structure` /100
+- `boundaries` /100
 
-Taro then computes the final `overall` score as a weighted aggregate of those four dimensions: query `30%`, assertions `25%`, structure `20%`, boundary `25%`.
+Taro then computes the final `overall` score as a weighted aggregate of those four dimensions: queries `25%`, assertions `30%`, structure `20%`, boundary `25%`.
 
 In directory-loop mode, each tracker row starts as `pending`, moves to `in-progress` when Taro picks that test, and ends as `completed` after the regrade succeeds. Completed rows keep the current score threshold from the latest stored snapshot, the updated score threshold, and any follow-up comments returned by the regrade run.
 

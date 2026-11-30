@@ -35,15 +35,15 @@ Target test file: $ARGUMENTS
 5. Use the previous snapshot identified by the CLI.
 6. If the CLI found no previous score, describe the result as the first stored snapshot.
 7. Score these dimensions explicitly:
-   - `queryQuality` out of 100
-   - `assertionSpecificity` out of 100
-   - `testStructure` out of 100
-   - `boundaryIsolation` out of 100
+   - `queries` out of 100
+   - `assertions` out of 100
+   - `structure` out of 100
+   - `boundaries` out of 100
 8. Compute the final `overall` score as:
-   - `queryQuality * 0.30`
-   - `assertionSpecificity * 0.25`
-   - `testStructure * 0.20`
-   - `boundaryIsolation * 0.25`
+   - `queries * 0.25`
+   - `assertions * 0.30`
+   - `structure * 0.20`
+   - `boundaries * 0.25`
 9. Grade mapping:
    - `A`: 90-100
    - `B`: 80-89

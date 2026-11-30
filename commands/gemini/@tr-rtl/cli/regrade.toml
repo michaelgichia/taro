@@ -12,15 +12,15 @@ Process:
 5. Use the previous snapshot identified by the CLI.
 6. If the CLI found no previous score, describe the result as the first stored snapshot.
 7. Score these dimensions explicitly:
-   - queryQuality /100
-   - assertionSpecificity /100
-   - testStructure /100
-   - boundaryIsolation /100
+   - queries /100
+   - assertions /100
+   - structure /100
+   - boundaries /100
 8. Compute the final overall score as:
-   - queryQuality * 0.30
-   - assertionSpecificity * 0.25
-   - testStructure * 0.20
-   - boundaryIsolation * 0.25
+   - queries * 0.25
+   - assertions * 0.30
+   - structure * 0.20
+   - boundaries * 0.25
 9. Grade mapping:
    - A: 90-100
    - B: 80-89

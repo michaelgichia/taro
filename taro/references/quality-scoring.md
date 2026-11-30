@@ -26,11 +26,12 @@ Each scored test file produces one shared `ScoreResult`:
 {
   "overall": 0, // 0-100 weighted aggregate
   "grade": "F|D|C|B|A",
-  "dimensions": {
-    "queryQuality": 0, // 0-100
-    "assertionSpecificity": 0, // 0-100
-    "testStructure": 0, // 0-100
-    "boundaryIsolation": 0, // 0-100
+  "evidence": "code-only",
+  "rubricDimensions": {
+    "queries": 0,
+    "assertions": 0,
+    "structure": 0,
+    "boundaries": 0,
   },
   "signals": {
     "queryCheckpointCount": 0,
@@ -121,14 +122,14 @@ Signals include:
 
 ## Aggregate Score
 
-Taro computes one final `overall` score from the shared dimensions:
+Each dimension averages its generation signal and the matching grading signal normalized to 0–100. Taro rounds the weighted sum to compute `overall`.
 
-- `queryQuality * 0.30`
-- `assertionSpecificity * 0.25`
-- `testStructure * 0.20`
-- `boundaryIsolation * 0.25`
+- `queries * 0.25`
+- `assertions * 0.30`
+- `structure * 0.20`
+- `boundaries * 0.25`
 
-The result is clamped to `0-100`.
+See [the grading guide](../../docs/GRADING.md) for the signal mapping and the reason catalogue.
 
 ---
 
@@ -142,7 +143,7 @@ The result is clamped to `0-100`.
 
 Manual review is still required when:
 
-- `overall < 80`,
+- `overall < 60`,
 - blocker-level reasons are present,
 - repo contract issues were detected,
 - marker quality gates fail,
