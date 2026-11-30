@@ -2105,7 +2105,8 @@ test('Example flow', async () => {
     const existingTest = `
 describe('Example flow', () => {
   it('covers the full example flow', async () => {
-    render(<FeatureFlow />)
+    const { container } = render(<FeatureFlow />)
+    container.querySelector('form')
     await user.click(screen.getByRole('button', { name: 'Open Example Flow' }))
     await user.type(screen.getByRole('textbox', { name: 'Customer Reference' }), 'ABC-123')
     await user.click(screen.getByRole('button', { name: 'Save' }))

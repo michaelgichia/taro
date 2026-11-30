@@ -229,7 +229,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import CheckoutForm from '../CheckoutForm'");
     expect(written).toContain("render(<CheckoutForm />)");
     expect(written).toContain(
@@ -267,7 +267,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import Button from '../Button'");
     expect(written).toContain("render(<Button />)");
   });
@@ -298,7 +298,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import Button from '../Button'");
     expect(written).toContain("render(<Button />)");
   });
@@ -535,7 +535,7 @@ describe("createTargetCommand", () => {
     expect(firstRun.exitCode).toBe(1);
     expect(secondRun.exitCode).toBe(1);
     expect(secondRun.stdout).toContain("[BLOCKING] quality");
-    expect(secondRun.stdout).toContain("[BLOCKING] follow-up");
+    expect(secondRun.stdout).not.toContain("[BLOCKING] follow-up");
   });
 
   it("uses the provided component path as the output target even when a recording is supplied", async () => {

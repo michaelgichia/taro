@@ -20,7 +20,7 @@ it("catalogues reason codes from scorer source and rubric fixtures", async () =>
     ...[...(generator + grader).matchAll(/\bcode: "([^"]+)"/gu)].map(
       ([, code]) => code
     ),
-    ...[...grader.matchAll(/^  "([^"]+)": \{/gmu)].map(([, code]) => code),
+    ...[...grader.matchAll(/^ {2}"([^"]+)": \{/gmu)].map(([, code]) => code),
     "boundary-issue-1",
     "boundary-issue-2",
   ]);

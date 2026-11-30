@@ -13,11 +13,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { requiresReview } from "../dist/core/review-policy.js";
+import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 
-const completedPhase = 2;
+const completedPhase = 3;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
 const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));

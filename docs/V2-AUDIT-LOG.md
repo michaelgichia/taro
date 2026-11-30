@@ -7,3 +7,7 @@
 | 2.1 | PASS | Removing the scan cache ignore entry made the audit report `FAIL 2.1` and exit 1. | `9118cf4` |
 | 2.2 | PASS | Dropping explicit source links made the audit report `FAIL 2.2` and exit 1. | `1e482db` |
 | 2.3 | PASS | Leaving legacy state in place made the audit report `FAIL 2.3` and exit 1. | `0f40c04` |
+| 1.1 | PASS | Lowering the queries weight made the audit report `FAIL 1.1` and exit 1. | `0c5e2cf` |
+| 1.2 | PASS | Restoring the Recorder penalty made the audit report `FAIL 1.2` and exit 1. | `2db8bf0` |
+| 1.3 | PASS | Restoring the review threshold of 80 made the audit report `FAIL 1.3` and exit 1. | `e48f51e` |
+| 1.4 | PASS | Allowing a numeric delta across rubric versions made the audit report `FAIL 1.4` and exit 1. | `aa486a0` |
