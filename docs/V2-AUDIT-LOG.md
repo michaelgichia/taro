@@ -17,3 +17,7 @@
 | 4.1 | PASS | Eagerly importing generation made the audit report `FAIL 4.1` and exit 1. | `0760586` |
 | 4.2 | PASS | Changing the comment marker made the audit report `FAIL 4.2` and exit 1. | `72dfe2a` |
 | 4.3 | PASS | Removing the ratchet flag from the dogfood workflow made the audit report `FAIL 4.3` and exit 1. | `dad3350` |
+| 5.1 | PASS | Suppressing the mean score made the audit report `FAIL 5.1` and exit 1. | `84f9654` |
+| 5.2 | PASS | Suppressing the worklist issues made the audit report `FAIL 5.2` and exit 1. | `84f9654` |
+| 5.3 | PASS | Dropping earlier score history made the audit report `FAIL 5.3` and exit 1. | `84f9654` |
+| 5.4 | PASS | Suppressing the ungraded files made the audit report `FAIL 5.4` and exit 1. | `84f9654` |
