@@ -2,6 +2,7 @@ import { realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
 
+import { formatGradeResult } from "#cli/commands/grade-format.ts";
 import {
   assertCompatibleBaseline,
   evaluateGradeGate,
@@ -411,32 +412,8 @@ export async function executePublicGrade(
   options: GradeOptions
 ): Promise<number> {
   const result = await runGradeBatch(options);
-  const { summary } = result;
-  const lines = result.files.map(
-    (file) =>
-      `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}`
-  );
-  for (const failure of result.failures) {
-    const baseline =
-      failure.baseline === null
-        ? "no baseline"
-        : `baseline ${failure.baseline}, delta ${failure.delta}`;
-    lines.push(
-      `FAIL ${failure.testFile} (current ${failure.current}, ${baseline})${failure.topIssues.length ? ` — ${failure.topIssues.join(" · ")}` : ""}`
-    );
-  }
-  lines.push(
-    `${summary.graded} graded, ${summary.unchanged} unchanged, gate ${summary.gate.toUpperCase()}`
-  );
-  const output =
-    options.format === "json"
-      ? JSON.stringify(result, null, 2) + "\n"
-      : options.format === "markdown"
-        ? "## Taro: test quality\n\n" +
-          lines.map((line) => `- ${line}`).join("\n") +
-          "\n"
-        : lines.join("\n") + "\n";
+  const output = formatGradeResult(result, options.format);
   if (options.output) await writeFile(options.output, output, "utf8");
   else process.stdout.write(output);
-  return summary.gate === "failed" ? 1 : 0;
+  return result.summary.gate === "failed" ? 1 : 0;
 }

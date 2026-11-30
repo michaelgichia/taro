@@ -37,7 +37,19 @@ export function evaluateGradeGate(
   const regressedFromBaseline = options.ratchet && delta !== null && delta < 0;
   if (!belowMinimum && !regressedFromBaseline) return null;
 
-  const topIssues = file.reasons
+  return {
+    testFile: file.testFile,
+    current: file.overall,
+    baseline: file.baseline,
+    delta,
+    belowMinimum,
+    regressedFromBaseline,
+    topIssues: topNegativeIssues(file.reasons),
+  };
+}
+
+export function topNegativeIssues(reasons: GradedFile["reasons"]): string[] {
+  return reasons
     .filter((reason) => reason.impact === "negative")
     .sort(
       (left, right) =>
@@ -46,13 +58,4 @@ export function evaluateGradeGate(
     )
     .slice(0, 3)
     .map((reason) => reason.message);
-  return {
-    testFile: file.testFile,
-    current: file.overall,
-    baseline: file.baseline,
-    delta,
-    belowMinimum,
-    regressedFromBaseline,
-    topIssues,
-  };
 }
