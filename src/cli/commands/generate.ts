@@ -40,6 +40,7 @@ import { buildMockReviewFindings } from "#cli/commands/mock-review-findings.ts";
 import type { Finding } from "#core/findings-reporter.ts";
 import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import type { ReplayStepDebugTrace } from "#core/resolver.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import type { SelectorResolutionResult } from "#types/recording.ts";
 
 const generateMachineActors = {
@@ -334,6 +335,7 @@ export function createGenerateCommand(
     .action(async (file: string) => {
       const filePath = resolve(file);
       const projectRoot = await resolveTaroPackageRoot(cwd());
+      await migrateStateIfNeeded(projectRoot);
       const rawCommandOptions = generate.opts<{
         auth?: string;
         debugSelectors?: boolean;

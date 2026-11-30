@@ -32,6 +32,8 @@ export function storePaths(projectRoot: string) {
     backup,
     legacyState: join(root, "state.json"),
     manifest: join(root, "manifest.json"),
+    scanDirectory: join(cache, "scan"),
+    gradeDetailsDirectory: join(cache, "grade-details"),
     overrides: join(root, "overrides.json"),
     testFiles: join(root, STORE_FILES.testFiles),
     snapshots: join(root, STORE_FILES.snapshots),

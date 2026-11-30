@@ -67,8 +67,8 @@ class MockCommand {
     return this.opts;
   }
 
-  parse(): this {
-    void this.storedAction?.();
+  async parseAsync(): Promise<this> {
+    await this.storedAction?.();
     return this;
   }
 }
@@ -99,6 +99,10 @@ vi.mock("#cli/commands/install.ts", () => ({
 
 vi.mock("#cli/commands/version.ts", () => ({
   createVersionCommand: createVersionCommandMock,
+}));
+
+vi.mock("#cli/commands/migrate.ts", () => ({
+  createMigrateCommand: () => ({ name: () => "migrate" }),
 }));
 
 vi.mock("#version.ts", () => ({ TARO_VERSION: "1.2.3" }));

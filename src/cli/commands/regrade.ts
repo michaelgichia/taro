@@ -25,6 +25,7 @@ import {
 import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
 import { latestSnapshotByFile, readTestFiles } from "#core/store/grades.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 
 interface RegradeCommandContext {
   runRegradeTestFile?: (params: {
@@ -218,6 +219,7 @@ export function createRegradeCommand(
             process.exit(2);
           }
 
+          await migrateStateIfNeeded(projectRoot);
           const testFiles = await collectRegradeTestFiles(resolvedTargetPath);
           let tracker = await buildRegradeDirectoryLoopTracker({
             directoryPath: resolvedTargetPath,

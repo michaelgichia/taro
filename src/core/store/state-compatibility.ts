@@ -250,9 +250,10 @@ async function toPackageProfile(
   };
 }
 
-export async function writeScanState(
+async function writeScanState(
   projectRoot: string,
-  state: TaroState
+  state: TaroState,
+  storeRoot: string
 ): Promise<void> {
   const profiles = Object.entries(state.packages);
   const slim = await Promise.all(
@@ -262,28 +263,30 @@ export async function writeScanState(
     )
   );
   await Promise.all([
-    writePackageProfiles(projectRoot, Object.fromEntries(slim)),
+    writePackageProfiles(storeRoot, Object.fromEntries(slim)),
     ...profiles.map(([key, profile]) =>
       writeScanCache(
-        projectRoot,
+        storeRoot,
         profile,
         key === "." ? state.mockStore : undefined
       )
     ),
   ]);
   if (!state.packages["."])
-    await writeCachedMockStore(projectRoot, state.mockStore);
+    await writeCachedMockStore(storeRoot, state.mockStore);
 }
 
 export async function writeCompatibleState(
   projectRoot: string,
-  state: TaroState
+  state: TaroState,
+  options: { storeRoot?: string; rubricVersion?: number } = {}
 ): Promise<void> {
-  return serializeStoreWrite(projectRoot, async () => {
-    const paths = storePaths(projectRoot);
+  const storeRoot = options.storeRoot ?? projectRoot;
+  return serializeStoreWrite(storeRoot, async () => {
+    const paths = storePaths(storeRoot);
     const [previousFiles, previousSnapshots] = await Promise.all([
-      readTestFiles(projectRoot),
-      readSnapshots(projectRoot),
+      readTestFiles(storeRoot),
+      readSnapshots(storeRoot),
     ]);
     const files = new Map(previousFiles.map((file) => [file.fileId, file]));
     const previousByTime = new Map(
@@ -320,8 +323,9 @@ export async function writeCompatibleState(
           ? previous
           : makeSnapshotRow(file, record, {
               taroVersion: state.meta.taroVersion,
-              rubricVersion: STORE_RUBRIC_VERSION,
+              rubricVersion: options.rubricVersion ?? STORE_RUBRIC_VERSION,
               contentHash: null,
+              migrated: options.rubricVersion !== undefined,
             });
       if (
         record.quality.families.generation ||
@@ -338,7 +342,7 @@ export async function writeCompatibleState(
       left.fileId.localeCompare(right.fileId)
     );
     const sortedSnapshots = trimHistory(rows);
-    await ensureStoreGitFiles(projectRoot);
+    await ensureStoreGitFiles(storeRoot);
     if (
       JSON.stringify(previousFiles) !== JSON.stringify(sortedFiles) ||
       (await readStoreText(paths.testFiles)) === null
@@ -351,14 +355,14 @@ export async function writeCompatibleState(
     ) {
       await rewriteJsonl(paths.snapshots, sortedSnapshots);
     }
-    await writeScanState(projectRoot, state);
+    await writeScanState(projectRoot, state, storeRoot);
     await Promise.all(
       [...details].map(([fileId, detail]) =>
-        writeGradeDetails(projectRoot, fileId, detail)
+        writeGradeDetails(storeRoot, fileId, detail)
       )
     );
     await writeManifest(
-      projectRoot,
+      storeRoot,
       createManifest(state.meta.createdAt, state.meta.updatedAt)
     );
   });

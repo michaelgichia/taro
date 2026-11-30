@@ -53,7 +53,7 @@ const gradingDimensionNames = {
   mockFidelity: "boundaries",
 } as const;
 
-function roundDimension(
+function combineDimensions(
   generation: number | undefined,
   grading: number | undefined,
   fallback: number
@@ -70,22 +70,22 @@ export function mapSnapshotDimensions(
   const grading = quality.families.grading?.dimensions;
   const fallback = quality.overall;
   return {
-    queries: roundDimension(
+    queries: combineDimensions(
       generation?.queryQuality,
       grading && grading.robustness * 4,
       fallback
     ),
-    assertions: roundDimension(
+    assertions: combineDimensions(
       generation?.assertionSpecificity,
       grading && grading.assertionStrength * 5,
       fallback
     ),
-    structure: roundDimension(
+    structure: combineDimensions(
       generation?.testStructure,
       grading && (grading.readability / 15 + grading.maintainability / 20) * 50,
       fallback
     ),
-    boundaries: roundDimension(
+    boundaries: combineDimensions(
       generation?.boundaryIsolation,
       grading && grading.mockFidelity * 5,
       fallback
@@ -183,6 +183,7 @@ export function makeSnapshotRow(
     taroVersion: string;
     rubricVersion: number;
     contentHash: string | null;
+    migrated?: boolean;
   }
 ): GradeSnapshotRow {
   const reasons = reduceReasons(record.quality);
@@ -199,7 +200,7 @@ export function makeSnapshotRow(
     rubricVersion: metadata.rubricVersion,
     contentHash: metadata.contentHash,
     evidence:
-      file.source.kind === "recording" &&
+      (metadata.migrated || file.source.kind === "recording") &&
       !reasons.some((reason) => reason.code === "code-only-query-scoring")
         ? "recording"
         : "code-only",

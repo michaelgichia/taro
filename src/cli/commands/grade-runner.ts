@@ -10,6 +10,7 @@ import {
   normalizeGeneratedTestHistoryPath,
 } from "#core/state-paths.ts";
 import { historyForFile, readTestFiles } from "#core/store/grades.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
 import { makeHistoryRecord } from "#core/store/snapshot.ts";
 import { readHistoryDetails } from "#core/store/state-compatibility.ts";
@@ -173,6 +174,7 @@ export async function runGradeForTestFile(params: {
     params.projectRoot,
     resolvedTestFile
   );
+  await migrateStateIfNeeded(params.projectRoot);
   const code = await readFile(resolvedTestFile, "utf-8");
   const { matched, source, ...persistenceContext } = await readGradeHistory({
     projectRoot: params.projectRoot,

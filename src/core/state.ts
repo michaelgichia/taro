@@ -100,6 +100,7 @@ import type {
   ScanStateOptions,
   ScanStateResult,
 } from "#core/state-runtime-types.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { qualityFromScore } from "#core/store/snapshot.ts";
 import {
   persistGradeRecord,
@@ -1199,6 +1200,7 @@ async function runScanStateWorkflow(
 export async function runLoadOrBootstrapStateWorkflow(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const actor = createActor(createLoadOrBootstrapStateMachine(stateActors), {
     input: createInitialLoadOrBootstrapStateMachineContext(projectRoot),
   });
@@ -1227,6 +1229,7 @@ async function scanProjectState(
 export async function initTaroState(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const result = await runScanStateWorkflow(projectRoot, {
     detectedAt: "init",
   });
@@ -1237,6 +1240,7 @@ export async function initTaroState(
 export async function refreshTaroState(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const result = await runScanStateWorkflow(projectRoot, {
     detectedAt: "refresh",
   });

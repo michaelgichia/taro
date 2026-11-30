@@ -1,5 +1,13 @@
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -310,6 +318,90 @@ check("2.2", "Package-relative paths", async ({ projectRoot, directory }) => {
     detail: `Original score: ${original}, relocated score: ${relocated}`,
   };
 });
+
+check(
+  "2.3",
+  "Automatic state migration with backup",
+  async ({ projectRoot, directory }) => {
+    const legacy = await readFile(
+      new URL(
+        "../tests/fixtures/state/v2-absolute-paths.json",
+        import.meta.url
+      ),
+      "utf8"
+    );
+    const testFile = "src/components/tests/Greeting.test.tsx";
+    const oldStateName = ".taro/state.json";
+    await mkdir(join(projectRoot, ".taro"));
+    await writeFile(join(projectRoot, oldStateName), legacy);
+    const dryRun = await runCli(projectRoot, "migrate", "--dry-run");
+    const dryRunFiles = await readdir(join(projectRoot, ".taro"));
+    if (
+      !dryRun.stdout.includes("2 files, 4 snapshots, 2 paths repaired") ||
+      dryRunFiles.length !== 1 ||
+      dryRunFiles[0] !== "state.json"
+    ) {
+      return {
+        pass: false,
+        detail: "Dry-run counts or read-only behavior were incorrect",
+      };
+    }
+    await runCli(projectRoot, "__grade", testFile);
+    const stateDir = join(projectRoot, ".taro");
+    const manifest = JSON.parse(
+      await readFile(join(stateDir, "manifest.json"), "utf8")
+    );
+    const backup = await readdir(join(stateDir, "backup"));
+    const legacyStillExists = (await readdir(stateDir)).includes("state.json");
+    const snapshots = (
+      await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
+    )
+      .trim()
+      .split("\n");
+    if (
+      manifest.schemaVersion !== 3 ||
+      backup.length !== 1 ||
+      legacyStillExists ||
+      snapshots.length !== JSON.parse(legacy).generatedTests.length + 1
+    ) {
+      return {
+        pass: false,
+        detail:
+          "Migrated manifest, backup, state removal, or snapshot count was incorrect",
+      };
+    }
+    const leak = await findAbsoluteStatePath(stateDir, [directory, homedir()]);
+    if (leak)
+      return {
+        pass: false,
+        detail: `Migrated state contains an absolute path in ${leak}`,
+      };
+
+    const failingRoot = join(directory, "blocked-app");
+    await cp(sampleApp, failingRoot, { recursive: true });
+    await mkdir(join(failingRoot, ".taro"));
+    await writeFile(join(failingRoot, oldStateName), legacy);
+    await writeFile(join(failingRoot, ".taro", "grades"), "blocked", {
+      mode: 0o444,
+    });
+    let code = 0;
+    try {
+      await runCli(failingRoot, "__grade", testFile);
+    } catch (error) {
+      code = error.code;
+    }
+    const unaffected = await readFile(join(failingRoot, oldStateName), "utf8");
+    const failedNames = await readdir(join(failingRoot, ".taro"));
+    return {
+      pass:
+        code === 2 &&
+        unaffected === legacy &&
+        !failedNames.includes("manifest.json") &&
+        !failedNames.some((name) => name.startsWith(".migration-")),
+      detail: `Failure code ${code}; original preserved ${unaffected === legacy}; artifacts ${failedNames.join(", ")}`,
+    };
+  }
+);
 
 async function runCheck(verify) {
   const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));

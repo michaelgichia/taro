@@ -90,6 +90,7 @@ import {
   runLoadOrBootstrapStateWorkflow,
 } from "#core/state.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { planJsSuite } from "#core/suite-planner.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import { verifySyntax } from "#core/verifier.ts";
@@ -1634,6 +1635,7 @@ export function createTargetCommand(
           () => rawComponentPath
         );
         const projectRoot = await resolveTaroPackageRoot(componentPath, cwd());
+        await migrateStateIfNeeded(projectRoot);
         const runDirectoryLoopComponent =
           context.runDirectoryLoopComponent ??
           runDirectoryLoopComponentInSubprocess;

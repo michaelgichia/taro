@@ -8,3 +8,4 @@
 | 2.1 | Each JSONL row includes `schemaVersion`. | This makes the version available when reading a nonempty JSONL file on its own, as required by section 2. |
 | 2.3 | The scan cache's conventions file includes exemplars, and its mock-targets file includes shared factories and the root mock store. | These fields exist in the current scanner and compatibility facade. Grouping them in the planned cache files preserves them without expanding the public layout. |
 | 2.5 | The Phase 2 audit uses `__grade` and `__init`. | The corresponding public commands are added in Phase 4. The installed commands already expose the behavior the audit must exercise. |
+| 2.7 | The backup contains repaired legacy JSON. A migration failure leaves the original `state.json` byte-for-byte intact. | The user confirmed that the backup must follow the same package-relative path rule as the rest of `.taro/`. |
