@@ -22,6 +22,7 @@ export async function ensureStoreGitFiles(projectRoot: string): Promise<void> {
       "summary.md",
       "playwright/",
       "visual/",
+      "*.tmp",
       ".store-write.lock",
     ]),
     ensureLines(paths.gitattributes, ["grades/*.jsonl merge=union"]),

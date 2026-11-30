@@ -16,6 +16,13 @@ import { promisify } from "node:util";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
+import {
+  BENCHMARK_BUDGET_SECONDS,
+  BENCHMARK_FILES,
+  interruptGradeDuringBenchmark,
+  measureGradeBenchmark,
+  prepareGradeBenchmark,
+} from "./bench-grade.mjs";
 
 const completedPhase = 3;
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
@@ -96,6 +103,7 @@ async function runCli(root, ...args) {
   return run(process.execPath, [cli, ...args], {
     cwd: root,
     env: { ...process.env, NO_COLOR: "1" },
+    maxBuffer: 32 * 1024 * 1024,
   });
 }
 
@@ -582,7 +590,7 @@ check("3.3", "Exclude files from grading", async ({ projectRoot }) => {
   };
 });
 
-check("3.1", "Grade the whole suite", async ({ projectRoot }) => {
+check("3.1", "Grade the whole suite", async ({ projectRoot, directory }) => {
   await runCli(
     projectRoot,
     "grade",
@@ -624,9 +632,25 @@ check("3.1", "Grade the whole suite", async ({ projectRoot }) => {
     second.files.every((file) => file.status === "unchanged");
   const unmodified =
     history === (await readFile(join(gradeDir, "snapshots.jsonl"), "utf8"));
+  if (!unchanged || !unmodified)
+    return {
+      pass: false,
+      detail: `Unchanged ${unchanged}, history intact ${unmodified}`,
+    };
+  const measured = await measureGradeBenchmark(join(directory, "performance"));
+  const interrupted = join(directory, "resume");
+  await prepareGradeBenchmark(interrupted);
+  await interruptGradeDuringBenchmark(interrupted);
+  const resumed = JSON.parse(
+    (await runCli(interrupted, "grade", "--all", "--format", "json")).stdout
+  );
   return {
-    pass: unchanged && unmodified,
-    detail: `Unchanged ${unchanged}, history intact ${unmodified}`,
+    pass:
+      measured.seconds < BENCHMARK_BUDGET_SECONDS &&
+      resumed.summary.unchanged > 0 &&
+      resumed.summary.unchanged < BENCHMARK_FILES &&
+      resumed.summary.graded + resumed.summary.unchanged === BENCHMARK_FILES,
+    detail: `Benchmark ${measured.seconds.toFixed(2)}s, resumed ${resumed.summary.unchanged} unchanged of ${BENCHMARK_FILES}`,
   };
 });
 

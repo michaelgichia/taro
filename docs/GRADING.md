@@ -158,6 +158,10 @@ History comparisons report a numeric delta only when both snapshots use the same
 
 Grade writes leave learned conventions and the scan cache alone. Learning picks up the latest grades on `refresh`, `init`, or the next generation bootstrap.
 
+## Bulk grading performance
+
+`node scripts/bench-grade.mjs` grades 2,000 synthetic rubric fixtures with `--no-write`. The first local run took 6.61 seconds on Node 24.14.0. The automated budget is 14 seconds, twice that measurement rounded up. The audit also interrupts a separate writing run after the first persisted batch and verifies that the next run reuses completed grades.
+
 ## Reason catalogue
 
 | Code | Dimension | Severity | Follow-up |
