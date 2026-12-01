@@ -23,6 +23,7 @@ export default [
       "build/**",
       "coverage/**",
       ".next/**",
+      "tests/fixtures/**",
     ],
   },
   eslint.configs.recommended,

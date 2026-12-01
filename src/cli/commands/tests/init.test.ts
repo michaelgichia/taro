@@ -16,6 +16,7 @@ vi.mock("#core/state.ts", () => ({
 }));
 
 import { createInitCommand } from "#cli/commands/init.ts";
+import { TaroMigrationError } from "#core/store/migrate.ts";
 
 describe("createInitCommand", () => {
   it("initializes state for the current working directory and prints the summary", async () => {
@@ -39,6 +40,30 @@ describe("createInitCommand", () => {
       expect(logMock).toHaveBeenCalledWith("line two");
     } finally {
       logSpy.mockRestore();
+    }
+  });
+
+  it("prints one error line if state migration fails", async () => {
+    initTaroStateMock.mockRejectedValueOnce(
+      new TaroMigrationError("Taro migration failed: invalid legacy state.")
+    );
+    const exitCode = process.exitCode;
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    try {
+      await createInitCommand().parseAsync([], { from: "user" });
+      expect(stderr.mock.calls).toEqual([
+        ["Taro migration failed: invalid legacy state.\n"],
+      ]);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(2);
+    } finally {
+      consoleError.mockRestore();
+      stderr.mockRestore();
+      process.exitCode = exitCode;
     }
   });
 });

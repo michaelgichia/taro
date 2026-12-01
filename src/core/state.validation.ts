@@ -1,4 +1,9 @@
+import { existsSync } from "node:fs";
+import { isAbsolute, join, win32 } from "node:path";
+
 import { z } from "zod";
+
+import { toPosixPath, toRepoPath } from "#core/state-paths.ts";
 
 const confidenceSchema = z.enum(["low", "medium", "high"]);
 const importStyleSchema = z.enum(["esm", "cjs"]);
@@ -248,12 +253,12 @@ const scoreReasonSchema = z.object({
     "testStructure",
     "boundaryIsolation",
   ]),
-  impact: z.enum(["positive", "negative"]),
+  impact: z.enum(["positive", "negative", "neutral"]),
   weight: z.number(),
   message: z.string(),
-  severity: z.enum(["advisory", "blocker"]).optional(),
+  severity: z.enum(["advisory", "blocker", "info"]).optional(),
 });
-const packageProfileSchema = z.object({
+export const packageProfileSchema = z.object({
   packagePath: z.string(),
   packageName: z.string().nullable(),
   scannedAt: z.string().optional().default(""),
@@ -361,6 +366,7 @@ const generationScoreResultSchema = z.object({
   reasons: z.array(scoreReasonSchema),
   blockers: z.array(z.string()).default([]),
   requiresReview: z.boolean(),
+  repoContractIssueCount: z.number().optional(),
   markerCoverage: markerCoverageTotalsSchema,
   markerDiagnostics: markerReviewDiagnosticsSchema,
   markerQualityGate: markerQualityGateSchema,
@@ -471,6 +477,7 @@ const taroStateSchemaV1 = z.object({
 export const taroStateSchema = taroStateSchemaV2;
 
 export const taroOverridesSchema = z.object({
+  grade: z.object({ ignore: z.array(z.string()).optional() }).optional(),
   packages: z
     .record(
       z.string(),
@@ -592,10 +599,61 @@ function migrateStateV1ToV2(
   };
 }
 
-export function safeParseTaroState(value: unknown) {
+export function repairStoredPath(
+  projectRoot: string,
+  value: string | null
+): string | null {
+  if (!value) return null;
+
+  const relativePath = toRepoPath(projectRoot, value);
+  if (relativePath !== null) return relativePath;
+
+  const normalized = toPosixPath(value);
+  if (!isAbsolute(normalized) && !win32.isAbsolute(normalized)) return null;
+
+  const segments = normalized.split("/").filter(Boolean);
+  for (let index = 0; index < segments.length; index++) {
+    const suffix = toRepoPath(projectRoot, segments.slice(index).join("/"));
+    if (suffix && existsSync(join(projectRoot, suffix))) return suffix;
+  }
+  return null;
+}
+
+function repairStateHistory(
+  state: z.infer<typeof taroStateSchemaV2>,
+  projectRoot: string | undefined
+) {
+  const warnings: string[] = [];
+  if (projectRoot) {
+    const repairRecords = <
+      T extends { testFile: string; recordingFile: string | null },
+    >(
+      records: T[]
+    ): T[] =>
+      records.flatMap((record) => {
+        const testFile = repairStoredPath(projectRoot, record.testFile);
+        if (testFile === null) {
+          warnings.push(
+            "Dropped a .taro/state.json history record whose test file could not be matched to the package."
+          );
+          return [];
+        }
+        const recordingFile = repairStoredPath(
+          projectRoot,
+          record.recordingFile
+        );
+        return [{ ...record, testFile, recordingFile }];
+      });
+    state.generatedTests = repairRecords(state.generatedTests);
+    state.gradedTests = repairRecords(state.gradedTests);
+  }
+  return { success: true as const, data: state, warnings };
+}
+
+export function safeParseTaroState(value: unknown, projectRoot?: string) {
   const current = taroStateSchemaV2.safeParse(value);
   if (current.success) {
-    return current;
+    return repairStateHistory(current.data, projectRoot);
   }
 
   const legacy = taroStateSchemaV1.safeParse(value);
@@ -603,7 +661,7 @@ export function safeParseTaroState(value: unknown) {
     return current;
   }
 
-  return { success: true as const, data: migrateStateV1ToV2(legacy.data) };
+  return repairStateHistory(migrateStateV1ToV2(legacy.data), projectRoot);
 }
 
 export function safeParseTaroOverrides(value: unknown) {

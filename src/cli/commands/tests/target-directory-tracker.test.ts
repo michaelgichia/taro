@@ -31,6 +31,15 @@ async function createSandbox(label: string) {
 }
 
 describe("target directory tracker", () => {
+  it("rejects a directory outside the package root", async () => {
+    const root = await createSandbox("outside");
+    const outsideDirectory = join(root, "..", "outside");
+
+    expect(() => getDirectoryLoopTrackerPath(root, outsideDirectory)).toThrow(
+      "Tracker path is outside the project root"
+    );
+  });
+
   it("writes tracker markdown into the canonical .taro directory", async () => {
     const root = await createSandbox("write");
     const srcDir = join(root, "src", "widgets");

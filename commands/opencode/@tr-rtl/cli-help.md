@@ -10,7 +10,7 @@ When the user wants help:
 4. For maintenance or owned-asset repair, direct them to `/@tr-rtl/cli-refresh`.
 5. When the user wants a starter manual policy file, direct them to `/@tr-rtl/cli-overrides`.
 6. For Recorder-first generation, direct them to `/@tr-rtl/cli-gen` with a Testing Library Recorder `.js` export.
-7. For grading an existing test file without regenerating it, direct them to `/@tr-rtl/cli-grade` and note that it stores a new grade snapshot in `.taro/state.json`.
+7. For grading an existing test file without regenerating it, direct them to `/@tr-rtl/cli-grade` and note that it stores a new grade snapshot in `.taro/grades/snapshots.jsonl`.
 8. For regrading an existing test after manual edits, direct them to `/@tr-rtl/cli-regrade` and note that it compares against the latest stored snapshot when present, then stores a new snapshot.
 9. For dedicated mock and fixture review, direct them to `/@tr-rtl/cli-mocks`.
 10. For explicit component targeting, direct them to `/@tr-rtl/cli-target` with a component file path, or with a component-directory path to run directory-loop mode; Recorder `.js` input applies to single-file targeting.

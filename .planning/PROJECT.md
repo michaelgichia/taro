@@ -21,13 +21,17 @@ Taro should produce repo-aware, auditable RTL output and score history that make
 
 ### Active
 
-- [ ] Define the next milestone requirements.
+- [ ] Complete Taro V2 according to the phased implementation plan.
+- [ ] Ship package-local grading, CI score gates, and a standalone HTML report.
 
 ### Out of Scope
 
 - Parallel regrading across multiple workers — the existing directory-loop model is sequential and avoids tracker/state conflicts.
-- Changing the scoring rubric or letter-grade thresholds — this milestone extends orchestration, not evaluation policy.
 - Replacing the Markdown tracker with a database or UI dashboard — current batch UX is file-based under `.taro/directory-loop/`.
+
+### Was out of scope in v1.0, reversed in V2
+
+Changes to the scoring rubric and letter-grade thresholds were out of scope in v1.0. V2 introduces a new scoring rubric and retains the existing letter-grade thresholds.
 
 ## Context
 
@@ -50,6 +54,9 @@ Taro should produce repo-aware, auditable RTL output and score history that make
 | Reuse the existing directory-loop tracker abstraction as the base for regrade batching | The repo already has resume/retry semantics, tracker persistence, and tests around this path | ✓ Shipped in v1.0 |
 | Keep directory-loop regrade sequential with one in-progress entry at a time | This matches current batch behavior and reduces write conflicts in tracker/state files | ✓ Shipped in v1.0 |
 | Treat follow-up comments as tracker output, not a change to the score rubric | The user asked for richer batch reporting, not a new evaluation model | ✓ Shipped in v1.0 |
+| Introduce rubric v2 for new scores | One weighted score supports reliable comparisons within a rubric version | Active in V2 |
+| Keep directory-loop regrade sequential and add a separate bulk grade command | Agents still use the Markdown tracker for iterative fixes. Bulk grading can score concurrently with one writer per package. | Active in V2 |
+| Add a standalone report alongside the Markdown tracker | Score trends and worklists use committed grade history. The tracker continues to record iterative regrade progress. | Active in V2 |
 
 ## Current State
 
@@ -57,12 +64,11 @@ Taro should produce repo-aware, auditable RTL output and score history that make
 - Archive summary: `.planning/MILESTONES.md`
 - Roadmap archive: `.planning/milestones/v1.0-ROADMAP.md`
 - Requirements archive: `.planning/milestones/v1.0-REQUIREMENTS.md`
-- No active milestone is in progress.
+- Active milestone: Taro V2.
 
 ## Next Milestone Goals
 
-- Define the next milestone scope.
-- Decide whether the next step should deepen batch regrade workflow or shift back to generation/help ergonomics.
+- Complete the public grade command, CI integration, offline report, and migration guide.
 
 ## Evolution
 

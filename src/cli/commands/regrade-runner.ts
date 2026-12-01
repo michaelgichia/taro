@@ -13,6 +13,7 @@ export interface RegradeRunnerResult {
     | TaroState["generatedTests"][number]
     | null;
   matchedHistorySource: "graded" | "generated" | null;
+  previousRubricVersion?: number | null;
   persistenceContext: GradePersistenceContext;
   scoreResult: ScoreResult;
   testFile: string;
@@ -34,6 +35,7 @@ export async function runRegradeForTestFile(params: {
     followUpComments: result.followUpComments,
     matchedGeneratedTestRecord: result.matchedHistoryRecord,
     matchedHistorySource: result.matchedHistorySource,
+    previousRubricVersion: result.previousRubricVersion,
     persistenceContext: result.persistenceContext,
     scoreResult: result.gradeResult,
     testFile: result.testFile,

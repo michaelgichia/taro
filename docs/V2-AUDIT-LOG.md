@@ -1,0 +1,36 @@
+# Taro V2 audit log
+
+| Story | Result | Failure confirmed before restoring | Feature commit |
+| --- | --- | --- | --- |
+| BUG-R1 | PASS | Dropping an incoming source path made the audit report `FAIL BUG-R1` and exit 1. | `cdea728` |
+| BUG-R16 | PASS | Restoring the hardcoded version made the audit report `FAIL BUG-R16` and exit 1. | `8a82f41` |
+| 2.1 | PASS | Removing the scan cache ignore entry made the audit report `FAIL 2.1` and exit 1. | `9118cf4` |
+| 2.2 | PASS | Dropping explicit source links made the audit report `FAIL 2.2` and exit 1. | `1e482db` |
+| 2.3 | PASS | Leaving legacy state in place made the audit report `FAIL 2.3` and exit 1. | `0f40c04` |
+| 1.1 | PASS | Lowering the queries weight made the audit report `FAIL 1.1` and exit 1. | `0c5e2cf` |
+| 1.2 | PASS | Restoring the Recorder penalty made the audit report `FAIL 1.2` and exit 1. | `2db8bf0` |
+| 1.3 | PASS | Restoring the review threshold of 80 made the audit report `FAIL 1.3` and exit 1. | `e48f51e` |
+| 1.4 | PASS | Allowing a numeric delta across rubric versions made the audit report `FAIL 1.4` and exit 1. | `aa486a0` |
+| 3.1 | PASS | Disabling unchanged-file reuse made the audit report `FAIL 3.1` and exit 1. | `bece9c3` |
+| 3.2 | PASS | Allowing regressions below baseline made the audit report `FAIL 3.2` and exit 1. | `ed0db09` |
+| 3.3 | PASS | Ignoring the package's exclusion patterns made the audit report `FAIL 3.3` and exit 1. | `8a51895` |
+| 4.1 | PASS | Eagerly importing generation made the audit report `FAIL 4.1` and exit 1. | `0760586` |
+| 4.2 | PASS | Changing the comment marker made the audit report `FAIL 4.2` and exit 1. | `72dfe2a` |
+| 4.3 | PASS | Removing the ratchet flag from the dogfood workflow made the audit report `FAIL 4.3` and exit 1. | `dad3350` |
+| 5.1 | PASS | Suppressing the mean score made the audit report `FAIL 5.1` and exit 1. | `84f9654` |
+| 5.2 | PASS | Suppressing the worklist issues made the audit report `FAIL 5.2` and exit 1. | `84f9654` |
+| 5.3 | PASS | Dropping earlier score history made the audit report `FAIL 5.3` and exit 1. | `84f9654` |
+| 5.4 | PASS | Suppressing the ungraded files made the audit report `FAIL 5.4` and exit 1. | `84f9654` |
+| 6.1 | PASS | Replacing the grading command with `--version` made the audit report `FAIL 6.1` and exit 1. | `7a30062` |
+| 6.2 | PASS | Removing the migration guide from the package file list made the audit report `FAIL 6.2` and exit 1. | `8a43ce8` |
+| 6.3 | TODO | Evidence and decision await user interviews. | |
+| Review fix 1 (3.2) | PASS | Disabling the missing-baseline guard made `FAIL 3.2` report exit 0 for a ratchet without a baseline. Restoring the guard passed the full gate. | `9988484` |
+| Review fix 2 (CI-GATE) | PASS | Adding `continue-on-error` to the dry-run audit emitted `FAIL CI-GATE`. Removing it passed the full gate. | `99ea86b` |
+| Review fix 3 (1.5) | PASS | Publishing raw reason weights without dimension scaling made the class-assertions fixture fail `1.5` with an unexplained assertions deduction. Restoring the scaled weights passed the full gate. | `5110e27` |
+| Review fix 4 (1.1) | PASS | Restoring the old FireEvent weight reduced the CLI score gap to 1 point and emitted `FAIL 1.1`. The tuned weights passed the full gate with the refreshed synthetic baseline. | Fix 4 |
+
+The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
+
+## Clean Node 18 install
+
+The locally packed candidate passed `npm install --engine-strict` with an empty npm cache on Node 18.20.8 and npm 10.8.2 (macOS ARM64). The standalone install resolved 28 packages. In a separate fresh sample app, the installed CLI migrated the synthetic legacy state, graded two RTL files, produced an offline report, and ran `init` and `refresh`. All seven internal commands loaded via `--help`. The package contained no compiled learner or orchestrator files, and the installed dependency trees contained neither SQLite nor `ts-morph`.

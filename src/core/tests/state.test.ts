@@ -19,6 +19,7 @@ import {
   runLoadOrBootstrapStateWorkflow,
   writeTaroState,
 } from "#core/state.ts";
+import { storePaths } from "#core/store/paths.ts";
 import {
   makeGeneratedTestRecord,
   makeHybridScoreResult,
@@ -43,7 +44,7 @@ afterEach(async () => {
 });
 
 describe("initTaroState", () => {
-  it("writes .taro/state.json with no package profiles when the repo has no tests", async () => {
+  it("writes the package profile file with no profiles when the repo has no tests", async () => {
     const result = await initTaroState(projectRoot);
     const state = await readTaroState(projectRoot);
 
@@ -51,7 +52,7 @@ describe("initTaroState", () => {
     expect(state?.packages).toEqual({});
 
     const persisted = JSON.parse(
-      await readFile(join(projectRoot, ".taro", "state.json"), "utf-8")
+      await readFile(storePaths(projectRoot).profile, "utf8")
     ) as { packages: unknown };
     expect(persisted.packages).toEqual({});
   });
@@ -555,17 +556,18 @@ describe("initTaroState", () => {
       "utf-8"
     );
     const persisted = JSON.parse(
-      await readFile(join(projectRoot, ".taro", "state.json"), "utf-8")
+      await readFile(
+        storePaths(projectRoot).scanFile(
+          "packages/example-app",
+          "boundaryProfiles"
+        ),
+        "utf8"
+      )
     ) as {
-      packages: Record<
-        string,
-        {
-          boundaryProfiles: Array<{
-            target: string;
-            guardrailReason: string | null;
-          }>;
-        }
-      >;
+      boundaryProfiles: Array<{
+        target: string;
+        guardrailReason: string | null;
+      }>;
     };
 
     expect(exampleProfile?.boundaryProfiles).toEqual(
@@ -588,7 +590,7 @@ describe("initTaroState", () => {
       "- `@/components/library/Modal`: local-child, forbid, confidence=high, pattern=keep-real, guardrail=repo-owned-ui-wrapper"
     );
     expect(
-      persisted.packages["packages/example-app"]?.boundaryProfiles.find(
+      persisted.boundaryProfiles.find(
         (profile) => profile.target === "@/components/library/Modal"
       )
     ).toEqual(
@@ -652,23 +654,22 @@ describe("initTaroState", () => {
 });
 
 describe("runLoadOrBootstrapStateWorkflow", () => {
-  it("ignores invalid state.json and rebuilds clean state", async () => {
-    await mkdir(join(projectRoot, ".taro"), { recursive: true });
-    await writeFile(
-      join(projectRoot, ".taro", "state.json"),
-      '{"version":1,"packages":[]}',
-      "utf-8"
-    );
+  it("preserves invalid legacy state instead of overwriting it during migration", async () => {
+    const paths = storePaths(projectRoot);
+    const content = '{"version":1,"packages":[]}';
+    await mkdir(paths.root, { recursive: true });
+    await writeFile(paths.legacyState, content, "utf8");
 
-    const result = await runLoadOrBootstrapStateWorkflow(projectRoot);
-
-    expect(result.summary.warnings).toContain(
-      "Invalid .taro/state.json shape detected. Taro will ignore it and rebuild state."
+    await expect(runLoadOrBootstrapStateWorkflow(projectRoot)).rejects.toThrow(
+      "Invalid legacy state shape"
     );
-    expect(result.state.packages).toEqual({});
+    expect(await readFile(paths.legacyState, "utf8")).toBe(content);
+    await expect(readFile(paths.manifest)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
-  it("migrates compatibility .taro convention and history files into .taro/state.json", async () => {
+  it("migrates compatibility convention and history files into the split store", async () => {
     await mkdir(join(projectRoot, ".taro"), { recursive: true });
     await writeFile(
       join(projectRoot, ".taro", "conventions.json"),
@@ -701,7 +702,7 @@ describe("runLoadOrBootstrapStateWorkflow", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 88,
             grade: "B",
             dimensions: {
@@ -723,8 +724,8 @@ describe("runLoadOrBootstrapStateWorkflow", () => {
     expect(result.state.generatedTests).toHaveLength(1);
     expect(result.state.packages["."]?.conventions.mockPattern).toBe("vi.mock");
     await expect(
-      readFile(join(projectRoot, ".taro", "state.json"), "utf-8")
-    ).resolves.toContain('"generatedTests"');
+      readFile(storePaths(projectRoot).snapshots, "utf8")
+    ).resolves.toContain('"overall":88');
   });
 });
 
@@ -803,22 +804,16 @@ describe("state hardening", () => {
 
   it("refuses to overwrite the previous state file with invalid payloads", async () => {
     const result = await initTaroState(projectRoot);
-    const before = await readFile(
-      join(projectRoot, ".taro", "state.json"),
-      "utf-8"
-    );
+    const before = await readFile(storePaths(projectRoot).manifest, "utf-8");
 
     await expect(
       writeTaroState(projectRoot, {
         ...result.state,
         packages: [] as unknown as typeof result.state.packages,
       })
-    ).rejects.toThrow("Refusing to write invalid .taro/state.json payload.");
+    ).rejects.toThrow("Refusing to write invalid Taro state.");
 
-    const after = await readFile(
-      join(projectRoot, ".taro", "state.json"),
-      "utf-8"
-    );
+    const after = await readFile(storePaths(projectRoot).manifest, "utf-8");
     expect(after).toBe(before);
   });
 
@@ -1143,8 +1138,8 @@ describe("appendGeneratedTestRecord", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 85,
         generation: {
@@ -1168,13 +1163,20 @@ describe("appendGeneratedTestRecord", () => {
     });
 
     const state = await readTaroState(projectRoot);
+    const persisted = JSON.parse(
+      await readFile(storePaths(projectRoot).testFiles, "utf8")
+    );
 
+    expect(persisted.source).toEqual({
+      kind: "recording",
+      path: "recording.js",
+    });
     expect(state?.generatedTests).toHaveLength(1);
     expect(state?.generatedTests[0]).toEqual(
       expect.objectContaining({
         packagePath: ".",
-        recordingFile: "/tmp/recording.js",
-        testFile: "/tmp/recording.test.tsx",
+        recordingFile: "recording.js",
+        testFile: "recording.test.tsx",
         quality: expect.objectContaining({ overall: 85, grade: "B" }),
         requiresReview: false,
       })
@@ -1186,7 +1188,7 @@ describe("appendGeneratedTestRecord", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      testFile: "/tmp/existing.test.tsx",
+      testFile: join(projectRoot, "existing.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 91,
         generation: {
@@ -1206,7 +1208,7 @@ describe("appendGeneratedTestRecord", () => {
       expect.objectContaining({
         packagePath: ".",
         recordingFile: null,
-        testFile: "/tmp/existing.test.tsx",
+        testFile: "existing.test.tsx",
         quality: expect.objectContaining({ overall: 91, grade: "A" }),
         requiresReview: false,
       })
@@ -1220,7 +1222,7 @@ describe("appendGeneratedTestRecord", () => {
       await appendGeneratedTestRecord(projectRoot, {
         packagePath: ".",
         recordingFile: `/tmp/recording-${i}.js`,
-        testFile: `/tmp/recording-${i}.test.tsx`,
+        testFile: join(projectRoot, `recording-${i}.test.tsx`),
         scoreResult: makeHybridScoreResult({
           overall: 70 + i,
           generation: {
@@ -1353,7 +1355,7 @@ describe("appendGeneratedTestRecord", () => {
   });
 
   it("backfills legacy scorer signals when reading generated test history", async () => {
-    const initialized = await initTaroState(projectRoot);
+    const initialized = await __stateTestUtils.scanProjectState(projectRoot);
     const legacyState = {
       ...initialized.state,
       version: 1 as const,
@@ -1362,7 +1364,7 @@ describe("appendGeneratedTestRecord", () => {
           createdAt: new Date().toISOString(),
           packagePath: ".",
           recordingFile: "/tmp/legacy-recording.js",
-          testFile: "/tmp/legacy-recording.test.tsx",
+          testFile: join(projectRoot, "legacy-recording.test.tsx"),
           quality: {
             overall: 72,
             grade: "C",
@@ -1554,6 +1556,12 @@ describe("score-weighted learning", () => {
       }),
     });
 
+    const beforeRefresh = await readFile(
+      join(projectRoot, ".taro", "summary.md"),
+      "utf8"
+    );
+    expect(beforeRefresh).toContain("Score-aware learning: inactive");
+    await refreshTaroState(projectRoot);
     const state = await readTaroState(projectRoot);
     const summary = await readFile(
       join(projectRoot, ".taro", "summary.md"),
@@ -2761,8 +2769,8 @@ describe("state scanning - additional coverage", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 80,
         generation: {
@@ -2796,8 +2804,8 @@ describe("state scanning - additional coverage", () => {
 
     await appendGeneratedTestRecord(projectRoot, {
       packagePath: ".",
-      recordingFile: "/tmp/recording.js",
-      testFile: "/tmp/recording.test.tsx",
+      recordingFile: join(projectRoot, "recording.js"),
+      testFile: join(projectRoot, "recording.test.tsx"),
       scoreResult: makeHybridScoreResult({
         overall: 80,
         generation: {
@@ -3580,7 +3588,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording-legacy.js",
+            recordingFile: join(projectRoot, "recording-legacy.js"),
             score: 75,
             grade: "C",
           },
@@ -3606,7 +3614,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 55,
             grade: "X", // unknown grade → should become 'F'
           },
@@ -3630,7 +3638,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 95,
             grade: "A",
           },
@@ -3654,7 +3662,7 @@ describe("state scanning - additional coverage", () => {
         [
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/recording.js",
+            recordingFile: join(projectRoot, "recording.js"),
             score: 61,
             grade: "D",
           },
@@ -3684,7 +3692,7 @@ describe("state scanning - additional coverage", () => {
           },
           {
             timestamp: new Date(0).toISOString(),
-            recordingFile: "/tmp/valid.js",
+            recordingFile: join(projectRoot, "valid.js"),
             score: 80,
             grade: "B",
           },
@@ -3698,7 +3706,7 @@ describe("state scanning - additional coverage", () => {
     const result = await runLoadOrBootstrapStateWorkflow(projectRoot);
 
     expect(result.state.generatedTests).toHaveLength(1);
-    expect(result.state.generatedTests[0]?.recordingFile).toBe("/tmp/valid.js");
+    expect(result.state.generatedTests[0]?.recordingFile).toBe("valid.js");
   });
 
   it("builds shared mock factory profiles from test files that import from mock/fixture paths", async () => {
@@ -4084,19 +4092,18 @@ describe("state scanning - additional coverage", () => {
     expect(profile?.runner.value).toBe("jest");
   });
 
-  it("readTaroStateWithDiagnostics emits parse warning when state.json contains invalid JSON", async () => {
-    await mkdir(join(projectRoot, ".taro"), { recursive: true });
-    await writeFile(
-      join(projectRoot, ".taro", "state.json"),
-      "not-json",
-      "utf-8"
-    );
+  it("reports unparseable legacy JSON and leaves the source available for repair", async () => {
+    const paths = storePaths(projectRoot);
+    await mkdir(paths.root, { recursive: true });
+    await writeFile(paths.legacyState, "not-json", "utf8");
 
-    const result = await runLoadOrBootstrapStateWorkflow(projectRoot);
-
-    expect(result.summary.warnings).toContain(
-      "Failed to parse .taro/state.json. Taro will ignore it and rebuild state."
+    await expect(runLoadOrBootstrapStateWorkflow(projectRoot)).rejects.toThrow(
+      "Taro migration failed"
     );
+    expect(await readFile(paths.legacyState, "utf8")).toBe("not-json");
+    await expect(readFile(paths.manifest)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it("readTaroOverridesWithDiagnostics emits parse warning when overrides.json contains invalid JSON", async () => {

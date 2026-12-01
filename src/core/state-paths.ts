@@ -1,4 +1,4 @@
-import { relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, win32 } from "node:path";
 
 import { uniq } from "#core/lodash.ts";
 import type { PackageDescriptor } from "#core/state-runtime-types.ts";
@@ -79,6 +79,7 @@ export function normalizeRepoRelativePath(
 
   if (
     relativePath.length === 0 ||
+    isAbsolute(relativePath) ||
     relativePath === ".." ||
     relativePath.startsWith("../")
   ) {
@@ -88,16 +89,34 @@ export function normalizeRepoRelativePath(
   return relativePath;
 }
 
+export function toRepoPath(
+  projectRoot: string,
+  filePath: string | null | undefined
+): string | null {
+  if (!filePath) {
+    return null;
+  }
+
+  const normalizedPath = toPosixPath(filePath);
+  if (win32.parse(normalizedPath).root.endsWith(":")) {
+    return null;
+  }
+  if (win32.isAbsolute(normalizedPath) && !isAbsolute(normalizedPath)) {
+    return null;
+  }
+
+  return normalizeRepoRelativePath(projectRoot, normalizedPath);
+}
+
 export function normalizeGeneratedTestHistoryPath(
   projectRoot: string,
   testFile: string
 ): string {
-  const resolvedTestFile = resolve(projectRoot, testFile);
-
-  return (
-    normalizeRepoRelativePath(projectRoot, resolvedTestFile) ??
-    normalizeComparableAbsolutePath(resolvedTestFile)
-  );
+  const repoPath = toRepoPath(projectRoot, testFile);
+  if (repoPath === null) {
+    throw new Error(`Test file is outside the project root: ${testFile}`);
+  }
+  return repoPath;
 }
 
 export function getTestConfigRoots(
@@ -154,7 +173,12 @@ export function resolveExistingPackageProfile(
   return state.packages[packageKey] ?? null;
 }
 
-export function findRepoFallbackPackageProfile(state: TaroState) {
+export function findRepoFallbackPackageProfile<
+  Profile extends Pick<
+    TaroState["packages"][string],
+    "testFileCount" | "packagePath"
+  >,
+>(state: { packages: Record<string, Profile> }) {
   if (state.packages["."]) {
     return state.packages["."]!;
   }
@@ -172,7 +196,12 @@ export function findRepoFallbackPackageProfile(state: TaroState) {
   })[0]!;
 }
 
-export function findBestPackageProfile(state: TaroState, targetPath: string) {
+export function findBestPackageProfile<
+  Profile extends Pick<
+    TaroState["packages"][string],
+    "testFileCount" | "packagePath"
+  >,
+>(state: { packages: Record<string, Profile> }, targetPath: string) {
   const normalizedTarget = toPosixPath(targetPath);
   const profiles = Object.values(state.packages).sort(
     (left, right) => right.packagePath.length - left.packagePath.length

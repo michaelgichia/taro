@@ -1,64 +1,46 @@
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
+import { requiresReview } from "#core/review-policy.ts";
+import { combineRubricDimensions, scoreRubric } from "#core/rubric.ts";
+import { toGrade } from "#core/score-utils.ts";
 import { scoreGeneratedTest } from "#core/scorer.ts";
 import type {
   GenerationScoreResult,
   ScoreGeneratedTestOptions,
-  ScoreGradeLetter,
   ScoreResult,
 } from "#types/score.ts";
-
-function toGrade(total: number): ScoreGradeLetter {
-  if (total >= 90) {
-    return "A";
-  }
-  if (total >= 80) {
-    return "B";
-  }
-  if (total >= 70) {
-    return "C";
-  }
-  if (total >= 60) {
-    return "D";
-  }
-  return "F";
-}
 
 function dedupe(values: string[]): string[] {
   return [...new Set(values)];
 }
 
-function hasBlockerSeverity<
-  TReason extends { impact: "positive" | "negative"; severity?: string },
->(reasons: TReason[]): boolean {
-  return reasons.some(
-    (reason) => reason.impact === "negative" && reason.severity === "blocker"
-  );
-}
-
 export function mergeScoreFamilies(params: {
   generation: GenerationScoreResult;
   grading: ReturnType<typeof gradeExistingTest>;
+  evidence?: ScoreResult["evidence"];
 }): ScoreResult {
-  const overall = Math.round(
-    (params.generation.total + params.grading.total) / 2
-  );
+  const { generation, grading, evidence = "code-only" } = params;
+  const families = { generation, grading };
+  const rubricDimensions = combineRubricDimensions({ families, overall: 0 });
+  const overall = scoreRubric(rubricDimensions);
   const blockers = dedupe([
     ...params.generation.blockers,
     ...params.grading.blockers,
   ]);
-  const requiresReview =
-    params.generation.requiresReview ||
-    params.grading.requiresReview ||
-    hasBlockerSeverity(params.generation.reasons) ||
-    hasBlockerSeverity(params.grading.reasons);
-
   return {
     overall,
     total: overall,
     grade: toGrade(overall),
-    requiresReview,
+    requiresReview: requiresReview({
+      overall,
+      reasons: [...generation.reasons, ...grading.reasons],
+      repoContractIssueCount: generation.repoContractIssueCount,
+      markerQualityGate: generation.markerQualityGate,
+      markerDiagnostics: generation.markerDiagnostics,
+    }),
     blockers,
-    families: { generation: params.generation, grading: params.grading },
+    families,
+    rubricDimensions,
+    evidence,
     dimensions: params.generation.dimensions,
     signals: params.generation.signals,
     reasons: params.generation.reasons,
@@ -77,5 +59,10 @@ export function scoreTestQuality(
   const generation = scoreGeneratedTest(code, input);
   const grading = gradeExistingTest(code);
 
-  return mergeScoreFamilies({ generation, grading });
+  const queries = Array.isArray(input) ? input : (input.queryResults ?? []);
+  return mergeScoreFamilies({
+    generation,
+    grading,
+    evidence: queries.length ? "recording" : "code-only",
+  });
 }

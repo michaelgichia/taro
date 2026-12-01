@@ -27,6 +27,7 @@ export interface ScanStateResult {
 export interface ReadStateDiagnostics {
   state: TaroState | null;
   warnings: string[];
+  scanIncomplete?: boolean;
 }
 
 export interface ReadOverridesDiagnostics {

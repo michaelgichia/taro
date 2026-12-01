@@ -1,4 +1,4 @@
-import { Node, Project, SyntaxKind, ts } from "ts-morph";
+import ts from "typescript";
 
 import { orderBy, uniqBy } from "#core/lodash.ts";
 import { MAX_EVIDENCE, MAX_EXEMPLARS } from "#core/state.constants.ts";
@@ -49,44 +49,38 @@ export interface StateSourceInsights {
   sharedMockFactories: TaroSharedMockFactoryProfile[];
 }
 
-function createStateAnalysisProject(): Project {
-  return new Project({
-    useInMemoryFileSystem: true,
-    skipAddingFilesFromTsConfig: true,
-    skipFileDependencyResolution: true,
-    skipLoadingLibFiles: true,
-    compilerOptions: {
-      allowJs: true,
-      checkJs: false,
-      jsx: ts.JsxEmit.Preserve,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-}
-
 function collectImportBindingsFromSourceFile(
-  sourceFile: import("ts-morph").SourceFile
+  sourceFile: ts.SourceFile
 ): StateImportBinding[] {
   const bindings: StateImportBinding[] = [];
 
-  for (const declaration of sourceFile.getImportDeclarations()) {
-    const importPath = declaration.getModuleSpecifierValue();
-    const defaultImport = declaration.getDefaultImport();
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      continue;
+    }
+    const importPath = statement.moduleSpecifier.text;
+    const defaultImport = statement.importClause?.name;
     if (defaultImport) {
       bindings.push({
-        local: defaultImport.getText(),
+        local: defaultImport.getText(sourceFile),
         imported: "default",
         importPath,
         kind: "default",
       });
     }
 
-    for (const namedImport of declaration.getNamedImports()) {
+    const namedImports = statement.importClause?.namedBindings;
+    if (!namedImports || !ts.isNamedImports(namedImports)) continue;
+    for (const { name, propertyName } of namedImports.elements) {
       bindings.push({
-        local: namedImport.getAliasNode()?.getText() ?? namedImport.getName(),
-        imported: namedImport.getName(),
+        local: name.getText(sourceFile),
+        imported:
+          propertyName && ts.isStringLiteral(propertyName)
+            ? propertyName.text
+            : (propertyName ?? name).getText(sourceFile),
         importPath,
         kind: "named",
       });
@@ -97,40 +91,44 @@ function collectImportBindingsFromSourceFile(
 }
 
 function parseStateSourceFile(
-  project: Project,
   projectRoot: string,
   file: StateSourceFileInput,
   qualityIndex: GeneratedTestQualityIndex
 ): ParsedStateSourceFile {
   const relativePath = toProjectRelativeFilePath(projectRoot, file.path);
-  let calledIdentifiers = new Set<string>();
+  const calledIdentifiers = new Set<string>();
   let importBindings: StateImportBinding[] = [];
   let wrapperIdentifiers: string[] = [];
 
   try {
-    const sourceFile = project.createSourceFile(file.path, file.content, {
-      overwrite: true,
-    });
-    importBindings = collectImportBindingsFromSourceFile(sourceFile);
-    calledIdentifiers = new Set(
-      sourceFile
-        .getDescendantsOfKind(SyntaxKind.CallExpression)
-        .map((callExpression) => callExpression.getExpression())
-        .filter(Node.isIdentifier)
-        .map((identifier) => identifier.getText())
+    const sourceFile = ts.createSourceFile(
+      file.path,
+      file.content,
+      ts.ScriptTarget.ES2022,
+      true
     );
-    wrapperIdentifiers = [
-      ...sourceFile
-        .getDescendantsOfKind(SyntaxKind.PropertyAssignment)
-        .filter((property) => property.getName() === "wrapper")
-        .map((property) => property.getInitializer())
-        .filter(Node.isIdentifier)
-        .map((identifier) => identifier.getText()),
-      ...sourceFile
-        .getDescendantsOfKind(SyntaxKind.ShorthandPropertyAssignment)
-        .filter((property) => property.getName() === "wrapper")
-        .map((property) => property.getName()),
-    ];
+    importBindings = collectImportBindingsFromSourceFile(sourceFile);
+    const assignedWrappers: string[] = [];
+    const shorthandWrappers: string[] = [];
+    function visit(node: ts.Node): void {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        calledIdentifiers.add(node.expression.getText(sourceFile));
+      } else if (
+        ts.isPropertyAssignment(node) &&
+        node.name.getText(sourceFile) === "wrapper" &&
+        ts.isIdentifier(node.initializer)
+      ) {
+        assignedWrappers.push(node.initializer.getText(sourceFile));
+      } else if (
+        ts.isShorthandPropertyAssignment(node) &&
+        node.name.getText(sourceFile) === "wrapper"
+      ) {
+        shorthandWrappers.push(node.name.getText(sourceFile));
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+    wrapperIdentifiers = [...assignedWrappers, ...shorthandWrappers];
   } catch {
     // Best-effort parsing: keep the file in the analysis even if the AST is partial.
   }
@@ -444,9 +442,8 @@ export function collectStateSourceInsights(
   testFiles: StateSourceFileInput[],
   qualityIndex: GeneratedTestQualityIndex = new Map()
 ): StateSourceInsights {
-  const project = createStateAnalysisProject();
   const parsedFiles = testFiles.map((file) =>
-    parseStateSourceFile(project, projectRoot, file, qualityIndex)
+    parseStateSourceFile(projectRoot, file, qualityIndex)
   );
   const renderHelpers = collectRenderHelpersFromParsedFiles(parsedFiles);
 
@@ -485,9 +482,8 @@ export function collectProviderWrappers(
 export function collectFixtureRootsFromImports(
   testFiles: StateSourceFileInput[]
 ): TaroFixtureRootProfile[] {
-  const project = createStateAnalysisProject();
   const parsedFiles = testFiles.map((file) =>
-    parseStateSourceFile(project, "", file, new Map())
+    parseStateSourceFile("", file, new Map())
   );
 
   return collectFixtureRootsFromParsedFiles(
@@ -510,9 +506,8 @@ export function collectExemplars(
   renderHelpers: TaroRenderHelperProfile[],
   qualityIndex: GeneratedTestQualityIndex = new Map()
 ): TaroExemplarProfile[] {
-  const project = createStateAnalysisProject();
   const parsedFiles = testFiles.map((file) =>
-    parseStateSourceFile(project, projectRoot, file, qualityIndex)
+    parseStateSourceFile(projectRoot, file, qualityIndex)
   );
 
   return collectExemplarsFromParsedFiles(

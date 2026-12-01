@@ -22,14 +22,14 @@ Taro must:
 - translate DOM mechanics into semantic user intent
 - convert semantic checkpoints into explicit user-visible assertions
 - preserve entry-path fidelity when the recording opens UI through a parent trigger
-- prefer evidence-based conventions from repo context, `.taro/state.json`, and `.taro/overrides.json`
+- prefer evidence-based conventions from repo context, `.taro/profile/packages.json`, and `.taro/overrides.json`
 - avoid UI-library component reimplementation in mocks
 - let the Taro runtime own local Playwright inspection and screenshot capture
 - interpret scoring and verification output honestly instead of overstating confidence
 
 Output: a generated test file written next to the inferred component when Taro resolves the owning render target, or a boundary-draft fallback written next to the recording when it does not, plus a report containing the command run, generated test path, score and grade, whether manual review is required, top blockers, and the smallest concrete next fixes ordered by impact. </objective>
 
-<execution_context> Taro CLI and repository-local package state, especially `.taro/state.json` and optional `.taro/overrides.json` when present. </execution_context>
+<execution_context> Taro CLI and repository-local package state, especially `.taro/profile/packages.json` and optional `.taro/overrides.json` when present. </execution_context>
 
 <context>
 Recording: $ARGUMENTS

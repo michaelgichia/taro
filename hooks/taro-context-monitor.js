@@ -2,7 +2,7 @@
 
 import { readdir, readFile } from "node:fs/promises";
 
-import { findReadableStatePath } from "./state-paths.js";
+import { findReadableStatePath, findStateManifest } from "./state-paths.js";
 
 async function readJson(path) {
   try {
@@ -21,28 +21,27 @@ async function readDirectory(path) {
 }
 
 const projectRoot = process.cwd();
-const state = await readJson(
-  (await findReadableStatePath(projectRoot, "state.json")) ?? ""
+const manifest = await findStateManifest(projectRoot);
+const profiles = await readJson(
+  (await findReadableStatePath(projectRoot, "profile", "packages.json")) ?? ""
 );
-const legacyConventions = state
-  ? null
-  : await readJson(
-      (await findReadableStatePath(projectRoot, "conventions.json")) ?? ""
-    );
+const legacyConventions =
+  manifest || profiles
+    ? null
+    : await readJson(
+        (await findReadableStatePath(projectRoot, "conventions.json")) ?? ""
+      );
 const visualArtifacts = await readDirectory(
   (await findReadableStatePath(projectRoot, "visual")) ?? ""
 );
 
 const packageCount =
-  state &&
-  typeof state === "object" &&
-  state.packages &&
-  typeof state.packages === "object"
-    ? Object.keys(state.packages).length
+  profiles?.packages && typeof profiles.packages === "object"
+    ? Object.keys(profiles.packages).length
     : 0;
 const importStyle =
-  typeof state?.packages?.["."]?.importStyle?.value === "string"
-    ? state.packages["."].importStyle.value
+  typeof profiles?.packages?.["."]?.importStyle?.value === "string"
+    ? profiles.packages["."].importStyle.value
     : typeof legacyConventions?.importStyle === "string"
       ? legacyConventions.importStyle
       : "unlearned";

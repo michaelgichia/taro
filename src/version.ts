@@ -1,1 +1,7 @@
-export const TARO_VERSION = "1.6.0";
+import { readFileSync } from "node:fs";
+
+const packageJson = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8")
+) as { version: string };
+
+export const TARO_VERSION = packageJson.version;

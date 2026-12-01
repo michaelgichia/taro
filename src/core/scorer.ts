@@ -7,17 +7,19 @@ import {
   getStringLiteralValue,
   walkBabelAst as walk,
 } from "#core/babel-utils.ts";
-import {
-  analyzeBoundaryIsolation,
-  calculateBoundaryIsolationScore,
-} from "#core/boundary-intelligence.ts";
+import { analyzeBoundaryIsolation } from "#core/boundary-intelligence.ts";
 import { isRepoOwnedImportPath } from "#core/import-path-utils.ts";
 import {
   getSupportedTestingLibraryQueryFamily,
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { clampScore } from "#core/score-utils.ts";
+import { applyDeductions, GENERATION_CAPS } from "#core/rubric.ts";
+import {
+  clampScore,
+  IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
+  toGrade,
+} from "#core/score-utils.ts";
 import type { QueryResult } from "#types/recording.ts";
 import type {
   GenerationScoreResult,
@@ -48,6 +50,12 @@ const STRONG_ASSERTION_MATCHERS = new Set([
   "toBeChecked",
   "toHaveTextContent",
   "toHaveAttribute",
+  "toBe",
+  "toEqual",
+  "toStrictEqual",
+  "toHaveBeenCalledWith",
+  "toHaveBeenLastCalledWith",
+  "toHaveBeenNthCalledWith",
 ]);
 const PRESENCE_ASSERTION_MATCHERS = new Set(["toBeInTheDocument"]);
 const VISIBILITY_ASSERTION_MATCHERS = new Set(["toBeVisible"]);
@@ -62,6 +70,7 @@ interface TestBlockMetrics {
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
+  implementationDetailAssertionCount: number;
 }
 
 interface DescribeBlockMetrics {
@@ -69,16 +78,14 @@ interface DescribeBlockMetrics {
   bodyText: string;
 }
 
-interface TestCodeAnalysis {
+interface TestCodeAnalysis extends TestBlockMetrics {
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
   testIdQueryCountFromCode: number;
-  strongAssertionCount: number;
-  presenceAssertionCount: number;
-  visibilityAssertionCount: number;
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
+  unverifiedScenarioCount: number;
   fireEventCount: number;
   hasBasePropsConstant: boolean;
   hasOverrideRenderHelper: boolean;
@@ -106,7 +113,6 @@ interface BranchCoverageSignal {
 
 interface MockCompletenessResult {
   missingMockCount: number;
-  penalty: number;
   reasons: ScoreReason[];
 }
 
@@ -158,7 +164,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   "regex-text-matcher": {
     dimension: "queryQuality",
     code: "regex-text-matchers",
-    weight: 8,
+    weight: 32,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -425,6 +431,7 @@ function collectTestBlockMetrics(
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
+    implementationDetailAssertionCount: 0,
   };
 
   walk(
@@ -436,6 +443,16 @@ function collectTestBlockMetrics(
 
       const matcherName = extractMatcherName(candidate);
       if (!matcherName) {
+        return;
+      }
+
+      if (
+        matcherName === "toHaveClass" ||
+        matcherName === "toHaveStyle" ||
+        (matcherName === "toHaveAttribute" &&
+          getStringLiteralValue(candidate.arguments[0]) === "class")
+      ) {
+        metrics.implementationDetailAssertionCount += 1;
         return;
       }
 
@@ -505,8 +522,8 @@ function analyzeTestCode(
   const ast = parseCode(code);
   if (!ast) {
     const strongAssertionCount = countMatches(
-      code,
-      /\.toHaveValue\(|\.toBeChecked\(|\.toHaveTextContent\(|\.toHaveAttribute\(/g
+      code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
+      /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
     );
     const presenceAssertionCount = countMatches(code, /\.toBeInTheDocument\(/g);
     const visibilityAssertionCount = countMatches(code, /\.toBeVisible\(/g);
@@ -518,8 +535,13 @@ function analyzeTestCode(
       strongAssertionCount,
       presenceAssertionCount,
       visibilityAssertionCount,
+      implementationDetailAssertionCount: countMatches(
+        code,
+        IMPLEMENTATION_DETAIL_ASSERTION_REGEX
+      ),
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
+      unverifiedScenarioCount: 0,
       fireEventCount: countMatches(code, FIRE_EVENT_REGEX),
       hasBasePropsConstant: /\bconst\s+BASE_PROPS\b/u.test(code),
       hasOverrideRenderHelper:
@@ -614,6 +636,10 @@ function analyzeTestCode(
     (total, block) => total + block.visibilityAssertionCount,
     0
   );
+  const implementationDetailAssertionCount = testBlocks.reduce(
+    (total, block) => total + block.implementationDetailAssertionCount,
+    0
+  );
 
   return {
     describeCount,
@@ -623,20 +649,31 @@ function analyzeTestCode(
     strongAssertionCount,
     presenceAssertionCount,
     visibilityAssertionCount,
+    implementationDetailAssertionCount,
     visibilityOnlyTestCount: testBlocks.filter((block) => {
       return (
         block.visibilityAssertionCount > 0 &&
         block.strongAssertionCount === 0 &&
-        block.presenceAssertionCount === 0
+        block.presenceAssertionCount === 0 &&
+        block.implementationDetailAssertionCount === 0
       );
     }).length,
     presenceOnlyTestCount: testBlocks.filter((block) => {
       return (
         block.presenceAssertionCount > 0 &&
         block.strongAssertionCount === 0 &&
-        block.visibilityAssertionCount === 0
+        block.visibilityAssertionCount === 0 &&
+        block.implementationDetailAssertionCount === 0
       );
     }).length,
+    unverifiedScenarioCount: testBlocks.filter(
+      (block) =>
+        block.strongAssertionCount +
+          block.presenceAssertionCount +
+          block.visibilityAssertionCount +
+          block.implementationDetailAssertionCount ===
+        0
+    ).length,
     fireEventCount,
     hasBasePropsConstant,
     hasOverrideRenderHelper,
@@ -668,83 +705,6 @@ function normalizeComponentScoreContext(
     dynamicImportTargets: [...new Set(input?.dynamicImportTargets ?? [])],
     highSignalBranchHints: input?.highSignalBranchHints ?? [],
   };
-}
-
-function calculateCodeOnlyQueryScore(analysis: TestCodeAnalysis): number {
-  let score = 40;
-
-  if (analysis.roleQueryCountFromCode > 0) {
-    score += 35;
-  } else {
-    score -= 10;
-  }
-
-  if (analysis.testIdQueryCountFromCode > 0) {
-    score -= Math.min(25, analysis.testIdQueryCountFromCode * 8);
-  }
-
-  if (analysis.fireEventCount > 0) {
-    score -= 5;
-  }
-
-  return clampScore(score);
-}
-
-function calculateQueryScore(
-  queryResults: QueryResult[],
-  analysis: TestCodeAnalysis,
-  queryEvidencePolicy: "recording-aware" | "code-only"
-): number {
-  if (queryResults.length === 0) {
-    if (queryEvidencePolicy === "code-only") {
-      return calculateCodeOnlyQueryScore(analysis);
-    }
-
-    return 100;
-  }
-
-  const totalWeight = queryResults.reduce((sum, queryResult) => {
-    const family = getSupportedTestingLibraryQueryFamily(queryResult.method);
-    return sum + (family ? QUERY_WEIGHTS[family] : 0.2);
-  }, 0);
-
-  return clampScore((totalWeight / queryResults.length) * 100);
-}
-
-function calculateAssertionScore(
-  analysis: TestCodeAnalysis,
-  repoContractIssues: ReturnType<typeof detectRepoContractIssues>
-): number {
-  let score = 0;
-  const recognizedAssertions =
-    analysis.strongAssertionCount +
-    analysis.presenceAssertionCount +
-    analysis.visibilityAssertionCount;
-
-  if (recognizedAssertions === 0) {
-    score = 0;
-  } else if (analysis.strongAssertionCount === 0) {
-    score = 30;
-  } else {
-    score =
-      80 + Math.min(Math.max(analysis.strongAssertionCount - 1, 0), 2) * 10;
-  }
-
-  const issues = new Set(repoContractIssues.map((issue) => issue.code));
-  if (issues.has("query-to-be-defined")) {
-    score -= 15;
-  }
-  if (issues.has("loose-payload")) {
-    score -= 15;
-  }
-  if (issues.has("split-async-mock-assertions")) {
-    score -= 10;
-  }
-  if (issues.has("regex-text-matcher")) {
-    score -= 8;
-  }
-
-  return clampScore(score);
 }
 
 function buildBranchCoverageSignal(
@@ -801,10 +761,10 @@ function collectMissingHighSignalBranchFamilies(
 function createReason(
   code: string,
   dimension: keyof ScoreDimensions,
-  impact: "positive" | "negative",
+  impact: ScoreReason["impact"],
   weight: number,
   message: string,
-  severity?: "advisory" | "blocker"
+  severity?: ScoreReason["severity"]
 ): ScoreReason {
   return { code, dimension, impact, weight, message, severity };
 }
@@ -840,7 +800,6 @@ function analyzeMockCompleteness(params: {
   mockTargets: Set<string>;
 }): MockCompletenessResult {
   const reasons: ScoreReason[] = [];
-  let penalty = 0;
   let missingMockCount = 0;
 
   for (const reference of params.componentImportReferences) {
@@ -861,7 +820,7 @@ function analyzeMockCompleteness(params: {
         continue;
       }
       missingMockCount += 1;
-      penalty += 15;
+
       reasons.push(
         createReason(
           "missing-dynamic-mock",
@@ -869,8 +828,8 @@ function analyzeMockCompleteness(params: {
           "negative",
           15,
           params.dynamicImportTargets.length > 0
-            ? `Dynamic import boundary "${reference.target}" is imported by the component but the generated test does not cover all dynamic modules (${params.dynamicImportTargets.join(", ")}).`
-            : `Dynamic import boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+            ? `The test needs coverage for all modules behind "${reference.target}" (${params.dynamicImportTargets.join(", ")}).`
+            : `The test needs a mock for dynamic import boundary "${reference.target}" used by the component.`,
           "blocker"
         )
       );
@@ -882,14 +841,14 @@ function analyzeMockCompleteness(params: {
       ["router", "auth", "data-module"].includes(reference.kind)
     ) {
       missingMockCount += 1;
-      penalty += 20;
+
       reasons.push(
         createReason(
           "missing-framework-mock",
           "boundaryIsolation",
           "negative",
           20,
-          `Runtime boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for runtime boundary "${reference.target}" used by the component.`,
           "blocker"
         )
       );
@@ -898,14 +857,14 @@ function analyzeMockCompleteness(params: {
 
     if (reference.kind === "asset") {
       missingMockCount += 1;
-      penalty += 12;
+
       reasons.push(
         createReason(
           "missing-asset-mock",
           "boundaryIsolation",
           "negative",
           12,
-          `Asset import "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for asset "${reference.target}" imported by the component.`,
           "blocker"
         )
       );
@@ -914,14 +873,14 @@ function analyzeMockCompleteness(params: {
 
     if (reference.kind === "hook" && isRepoOwnedImportPath(reference.target)) {
       missingMockCount += 1;
-      penalty += 10;
+
       reasons.push(
         createReason(
           "missing-hook-mock",
           "boundaryIsolation",
           "negative",
           10,
-          `Internal hook boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for internal hook "${reference.target}" used by the component.`,
           "advisory"
         )
       );
@@ -934,14 +893,14 @@ function analyzeMockCompleteness(params: {
       !isRelativeImportPath(reference.target)
     ) {
       missingMockCount += 1;
-      penalty += 8;
+
       reasons.push(
         createReason(
           "missing-helper-mock",
           "boundaryIsolation",
           "negative",
           8,
-          `Internal helper boundary "${reference.target}" is imported by the component but not mocked in the generated test.`,
+          `The test needs a mock for internal helper "${reference.target}" used by the component.`,
           "advisory"
         )
       );
@@ -949,7 +908,7 @@ function analyzeMockCompleteness(params: {
     }
   }
 
-  return { missingMockCount, penalty, reasons };
+  return { missingMockCount, reasons };
 }
 
 function normalizeMockTarget(target: string): string {
@@ -980,89 +939,11 @@ function hasMockTargetCoverage(
   });
 }
 
-function calculateStructureScoreFromAnalysis(params: {
-  analysis: TestCodeAnalysis;
-  code: string;
-  componentContext: NormalizedComponentScoreContext;
-  repoContractIssues: ReturnType<typeof detectRepoContractIssues>;
-}): number {
-  const { analysis, code, componentContext, repoContractIssues } = params;
-  let score = 50;
-
-  if (analysis.describeCount > 0) {
-    score += 20;
-  }
-
-  if (analysis.itCount > 1) {
-    score += Math.min((analysis.itCount - 1) * 15, 30);
-  }
-
-  if (analysis.itCount === 1 && code.length > 2000) {
-    score -= 20;
-  }
-
-  if (code.includes("render(<App />)")) {
-    score -= 25;
-  }
-
-  if (code.includes("taro-boundary-warning:")) {
-    score -= 20;
-  }
-
-  const issues = new Set(repoContractIssues.map((issue) => issue.code));
-  if (issues.has("helper-assertion")) {
-    score -= 12;
-  }
-  if (issues.has("manual-dom-repair")) {
-    score -= 8;
-  }
-  if (issues.has("shared-mutable-mock-state")) {
-    score -= 10;
-  }
-  if (issues.has("mixed-reset-boundary")) {
-    score -= 6;
-  }
-  if (issues.has("generic-component-contract")) {
-    score -= 18;
-  }
-
-  if (analysis.fireEventCount > 0) {
-    score -= componentContext.componentEventHandlerCount > 0 ? 14 : 8;
-  }
-
-  if (
-    analysis.itCount >= 3 &&
-    !analysis.hasBasePropsConstant &&
-    !analysis.hasOverrideRenderHelper &&
-    analysis.duplicatedInlineRenderCount > 1
-  ) {
-    score -= 10;
-  }
-
-  if (
-    componentContext.exportedUtilityNames.length > 0 &&
-    !analysis.hasStandaloneUtilityDescribe
-  ) {
-    score -= 10;
-  }
-
-  return clampScore(score);
-}
-
 export function calculateStructureScore(
   code: string,
   input?: Partial<ScoreGeneratedTestOptions>
 ): number {
-  const componentContext = normalizeComponentScoreContext(input);
-  const analysis = analyzeTestCode(code, componentContext);
-  const repoContractIssues = detectRepoContractIssues(code);
-
-  return calculateStructureScoreFromAnalysis({
-    analysis,
-    code,
-    componentContext,
-    repoContractIssues,
-  });
+  return scoreGeneratedTest(code, input).dimensions.testStructure;
 }
 
 function collectSignals(params: {
@@ -1114,7 +995,6 @@ function collectSignals(params: {
 
 function collectReasons(params: {
   code: string;
-  dimensions: ScoreDimensions;
   signals: ScoreSignals;
   analysis: TestCodeAnalysis;
   boundaryMessages: string[];
@@ -1129,7 +1009,6 @@ function collectReasons(params: {
 }): ScoreReason[] {
   const {
     code,
-    dimensions,
     signals,
     analysis,
     boundaryMessages,
@@ -1150,10 +1029,10 @@ function collectReasons(params: {
       createReason(
         "code-only-query-scoring",
         "queryQuality",
-        "negative",
-        6,
+        "neutral",
+        0,
         "Recorder query evidence is unavailable, so query quality was derived from code-only heuristics.",
-        "advisory"
+        "info"
       )
     );
   }
@@ -1178,13 +1057,37 @@ function collectReasons(params: {
         "queryQuality",
         "negative",
         Math.min(15, signals.testIdQueryCount * 4),
-        `${signals.testIdQueryCount} test-id query(ies) remain in the generated output.`,
+        `${signals.testIdQueryCount} test-id query(ies) remain in the test.`,
         "advisory"
       )
     );
   }
 
-  if (signals.roleQueryCount > 0 && dimensions.queryQuality >= 80) {
+  if (queryResults.length > 0) {
+    const weight = queryResults.reduce((sum, query) => {
+      const family = getSupportedTestingLibraryQueryFamily(query.method);
+      return sum + (family ? (QUERY_WEIGHTS[family] ?? 0.2) : 0.2);
+    }, 0);
+    const deduction = Math.max(
+      0,
+      Math.round((1 - weight / queryResults.length) * 100) -
+        Math.min(15, signals.testIdQueryCount * 4)
+    );
+    if (deduction > 0) {
+      reasons.push(
+        createReason(
+          "recorded-query-stability",
+          "queryQuality",
+          "negative",
+          deduction,
+          "Some recorded queries use less stable selectors than queries by accessible role and name.",
+          "advisory"
+        )
+      );
+    }
+  }
+
+  if (signals.roleQueryCount > 0) {
     reasons.push(
       createReason(
         "role-queries",
@@ -1211,6 +1114,7 @@ function collectReasons(params: {
 
   if (
     signals.strongAssertionCount === 0 &&
+    analysis.implementationDetailAssertionCount === 0 &&
     (signals.presenceAssertionCount > 0 || signals.visibilityAssertionCount > 0)
   ) {
     reasons.push(
@@ -1218,26 +1122,53 @@ function collectReasons(params: {
         "weak-assertions-only",
         "assertionSpecificity",
         "negative",
-        12,
+        60,
         "Assertions rely on generic presence or visibility checks instead of stronger user-visible expectations.",
         "advisory"
       )
     );
   }
 
-  if (
-    signals.strongAssertionCount === 0 &&
-    signals.presenceAssertionCount === 0 &&
-    signals.visibilityAssertionCount === 0
-  ) {
+  const hasNoRecognizedAssertion =
+    signals.strongAssertionCount +
+      signals.presenceAssertionCount +
+      signals.visibilityAssertionCount +
+      analysis.implementationDetailAssertionCount ===
+    0;
+  if (hasNoRecognizedAssertion) {
     reasons.push(
       createReason(
         "no-assertions",
         "assertionSpecificity",
         "negative",
-        20,
-        "The generated test has no load-bearing assertions yet.",
+        100,
+        "The test has no load-bearing assertions.",
         "blocker"
+      )
+    );
+  }
+  if (hasNoRecognizedAssertion || analysis.unverifiedScenarioCount > 0) {
+    reasons.push(
+      createReason(
+        "unverified-scenario",
+        "testStructure",
+        "negative",
+        75,
+        "A scenario needs a verifiable outcome for the behavior it describes.",
+        "advisory"
+      )
+    );
+  }
+
+  if (analysis.implementationDetailAssertionCount > 0) {
+    reasons.push(
+      createReason(
+        "implementation-detail-assertions",
+        "assertionSpecificity",
+        "negative",
+        40,
+        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
+        "advisory"
       )
     );
   }
@@ -1261,8 +1192,21 @@ function collectReasons(params: {
         "testStructure",
         "negative",
         25,
-        "The generated test still renders <App /> instead of a resolved repo target.",
+        "The test renders the placeholder <App />. Render the component under test.",
         "blocker"
+      )
+    );
+  }
+
+  if (analysis.itCount === 1 && code.length > 2000) {
+    reasons.push(
+      createReason(
+        "overlong-scenario",
+        "testStructure",
+        "negative",
+        20,
+        "A single scenario contains enough setup or steps to obscure the behavior under test.",
+        "advisory"
       )
     );
   }
@@ -1274,13 +1218,13 @@ function collectReasons(params: {
         "testStructure",
         "negative",
         20,
-        "Boundary warnings remain in the generated file, so the render/mock boundary still needs cleanup.",
+        "Resolve the render or mock boundary warnings in the test.",
         "blocker"
       )
     );
   }
 
-  if (signals.multipleTestBlocks && dimensions.testStructure >= 70) {
+  if (signals.multipleTestBlocks) {
     reasons.push(
       createReason(
         "multiple-tests",
@@ -1297,8 +1241,8 @@ function collectReasons(params: {
       createReason(
         "branch-coverage-signal",
         "testStructure",
-        "negative",
-        8,
+        "neutral",
+        0,
         `The suite has ${analysis.itCount} test block(s), while the component surface suggests up to ${signals.minimumExpectedTestCount} branch, handler, or utility-focused cases. Treat this as advisory context, not a required test count.`,
         "advisory"
       )
@@ -1344,7 +1288,7 @@ function collectReasons(params: {
         "fire-event-usage",
         "testStructure",
         "negative",
-        componentContext.componentEventHandlerCount > 0 ? 14 : 8,
+        componentContext.componentEventHandlerCount > 0 ? 70 : 60,
         "The suite uses fireEvent where userEvent-level interactions are expected.",
         "advisory"
       )
@@ -1488,23 +1432,7 @@ function calculateAggregateScore(
       dimensions.boundaryIsolation * 0.25
   );
 
-  if (total >= 90) {
-    return { total, grade: "A" };
-  }
-
-  if (total >= 80) {
-    return { total, grade: "B" };
-  }
-
-  if (total >= 70) {
-    return { total, grade: "C" };
-  }
-
-  if (total >= 60) {
-    return { total, grade: "D" };
-  }
-
-  return { total, grade: "F" };
+  return { total, grade: toGrade(total) };
 }
 
 function resolveMarkerCoverage(
@@ -1640,41 +1568,8 @@ export function scoreGeneratedTest(
     branchCoverage,
     missingMockCount: mockCompleteness.missingMockCount,
   });
-  const queryCheckpointPenalty = Math.min(40, signals.queryCheckpointCount * 3);
-  const incompleteAssetPenalty = repoContractIssues.some(
-    (issue) => issue.code === "incomplete-asset-mock"
-  )
-    ? 12
-    : 0;
-  const componentMockReimplementationPenalty = repoContractIssues.some(
-    (issue) => issue.code === "component-mock-reimplementation"
-  )
-    ? 25
-    : 0;
-
-  const dimensions: ScoreDimensions = {
-    queryQuality: clampScore(
-      calculateQueryScore(queryResults, analysis, queryEvidencePolicy) -
-        queryCheckpointPenalty
-    ),
-    assertionSpecificity: calculateAssertionScore(analysis, repoContractIssues),
-    testStructure: calculateStructureScoreFromAnalysis({
-      analysis,
-      code,
-      componentContext,
-      repoContractIssues,
-    }),
-    boundaryIsolation: clampScore(
-      calculateBoundaryIsolationScore(code) -
-        mockCompleteness.penalty -
-        incompleteAssetPenalty -
-        componentMockReimplementationPenalty
-    ),
-  };
-
-  const reasons = collectReasons({
+  const findings = collectReasons({
     code,
-    dimensions,
     signals,
     analysis,
     boundaryMessages: boundaryIssues.map((issue) => issue.message),
@@ -1687,6 +1582,7 @@ export function scoreGeneratedTest(
     queryEvidencePolicy,
     queryResults,
   });
+  const { dimensions, reasons } = applyDeductions(findings, GENERATION_CAPS);
   const blockers = deriveBlockers(reasons);
   const aggregate = calculateAggregateScore(dimensions);
   const hasBlockerReason = reasons.some(
@@ -1699,8 +1595,8 @@ export function scoreGeneratedTest(
     signals,
     reasons,
     blockers,
+    repoContractIssueCount: repoContractIssues.length,
     requiresReview:
-      aggregate.total < 80 ||
       repoContractIssues.length > 0 ||
       markerQualityGate.failing ||
       markerDiagnostics.placementCorrections > 0 ||

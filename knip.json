@@ -3,6 +3,7 @@
   "ignore": [
     "coverage/**",
     "hooks/**",
+    "tests/fixtures/**",
     "src/**/constant.ts",
     "src/**/utils.ts",
     "src/**/types.ts",

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added bulk RTL grading for explicit paths, changed files, and the entire suite. The ratchet catches any drop below a test's saved baseline.
+- Added an offline HTML report with a grade overview, ranked issues, file history and reasons, and an ungraded test list.
+- Added JSON and Markdown grade output for CI, plus a command that posts or updates a single GitHub pull request comment.
+- Split package profiles and grade history from the rebuildable scan cache. The migration preserves repaired paths and the five most recent snapshots per test.
+- Introduced rubric v2 with four weighted dimensions. Missing Recorder evidence has zero weight, and score deltas compare matching rubric versions.
+- Kept installed agent entrypoints compatible and moved Playwright loading into browser-based generation.
+
 ## v1.6.0
 
 - added cross-package-manager install support: the installer, in-product update hook, and docs now cover npm, pnpm, yarn (berry), bun, and deno instead of only pnpm

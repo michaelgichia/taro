@@ -24,15 +24,16 @@ Generate an RTL test for an explicit component path, using a sibling `tests/` fo
 ## Workflow
 
 1. Confirm whether the target path is a component file or a component directory.
-2. If the user also has a Recorder `.js` file, capture that path too.
-3. Run `{{TARO_RUNTIME_COMMAND}} __target <component-file>` when a single file is provided and no recording is provided.
-4. Run `{{TARO_RUNTIME_COMMAND}} __target <component-file> --recording <recording-file>` when both single-file inputs are provided.
-5. Run `{{TARO_RUNTIME_COMMAND}} __target <component-directory> --directory-loop` when a directory is provided.
-6. For single-file target runs, keep any requested `--min-score <0-100>` as a final post-review gate instead of sending it on the first `__target` call.
-7. After the first single-file pass, inspect the machine-readable findings block. If it includes `mock-boundary`, `mock-instability`, `mock-lifecycle`, or `mock-support`, run one bounded `$@tr-rtl/cli-mocks` review pass against the generated file.
-8. Auto-apply at most one safe mock-scoped repair pass, then run `{{TARO_RUNTIME_COMMAND}} __regrade <generated-test-file>`. Keep the revised file only if syntax still verifies, score does not drop, flow coverage does not drop, and blocking findings do not increase. Otherwise restore the original file and report manual follow-up.
-9. In directory-loop mode, skip the automatic mock-review loop in v1 and keep existing score-gate behavior.
-10. Report the written test path or tracker path, score and grade, manual review status, and any blockers or follow-up findings.
+2. Resolve its nearest owning `package.json`, change to that package root, and confirm Taro will use only `<package-root>/.taro`. Never use a monorepo ancestor or sibling package's `.taro`.
+3. If the user also has a Recorder `.js` file, capture that path too.
+4. Run `{{TARO_RUNTIME_COMMAND}} __target <component-file>` when a single file is provided and no recording is provided.
+5. Run `{{TARO_RUNTIME_COMMAND}} __target <component-file> --recording <recording-file>` when both single-file inputs are provided.
+6. Run `{{TARO_RUNTIME_COMMAND}} __target <component-directory> --directory-loop` when a directory is provided.
+7. For single-file target runs, keep any requested `--min-score <0-100>` as a final post-review gate instead of sending it on the first `__target` call.
+8. After the first single-file pass, inspect the machine-readable findings block. If it includes `mock-boundary`, `mock-instability`, `mock-lifecycle`, or `mock-support`, run one bounded `$@tr-rtl/cli-mocks` review pass against the generated file.
+9. Auto-apply at most one safe mock-scoped repair pass, then run `{{TARO_RUNTIME_COMMAND}} __regrade <generated-test-file>`. Keep the revised file only if syntax still verifies, score does not drop, flow coverage does not drop, and blocking findings do not increase. Otherwise restore the original file and report manual follow-up.
+10. In directory-loop mode, skip the automatic mock-review loop in v1 and keep existing score-gate behavior.
+11. Report the written test path or tracker path, score and grade, manual review status, and any blockers or follow-up findings.
 
 ---
 
@@ -43,7 +44,7 @@ Read only the files that apply to the current problem:
 - `references/intent-model.md` for parsed-step normalization and interaction-intent recovery
 - `references/assertion-markers.md` for converting semantic `dblClick` checkpoints into explicit assertions
 - `references/entry-path-fidelity.md` when deciding parent trigger flow versus direct dialog/form harnesses
-- `references/conventions-schema.md` when interpreting `.taro/state.json`, `.taro/overrides.json`, or convention drift
+- `references/conventions-schema.md` when interpreting the package profile, scan cache, `.taro/overrides.json`, or convention drift
 - `references/mock-store.md` when deciding fixture reuse or persistent mock storage
 - `references/quality-scoring.md` when explaining score changes, grade drops, or blocker priorities
 - `references/verification-gate.md` when deciding whether generated output is acceptable to hand off
@@ -207,6 +208,7 @@ Return for every invocation:
 
 - **Command run** — the exact CLI command executed
 - **Component path** — resolved path of the target component
+- **Package root** — nearest owning package and package-owned `.taro/manifest.json` path
 - **Recording path** — resolved path if a Recorder file was supplied, otherwise `none`
 - **Generated file path** — target test file written or reused by Taro
 - **Score and grade** — Taro's mechanical score plus any augmented advisory findings

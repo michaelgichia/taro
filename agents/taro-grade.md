@@ -1,6 +1,6 @@
 ---
 name: "@tr-rtl/cli-grade"
-description: "Grade an existing React Testing Library test file using Taro's shared ScoreResult rubric, then persist a score snapshot in `.taro/state.json`. Use when a user wants a score for an existing test without regenerating it."
+description: "Grade an existing React Testing Library test file using Taro's shared ScoreResult rubric, then persist a score snapshot in `.taro/grades/snapshots.jsonl`. Use when a user wants a score for an existing test without regenerating it."
 ---
 
 # Taro Grade
@@ -16,7 +16,7 @@ This skill is intentionally example-driven:
 - read the target test directly
 - use minimal repo context
 - run `{{TARO_RUNTIME_COMMAND}} __grade <test-file>` first, then explain the shared scorer result explicitly
-- persist a new score snapshot so test quality can be tracked over time
+- confirm the CLI stored a snapshot for the current test
 - persist the shared scorer result in the open with the published scoring rubric
 
 ## Inputs
@@ -28,41 +28,30 @@ This skill is intentionally example-driven:
 Read in this order:
 
 1. the target test file
-2. `.taro/state.json` if present
+2. resolve the test's nearest owning `package.json`
 3. at most 4 nearby files that materially affect provider wrappers, fixtures, helper setup, or boundary support
 
 If that context is still ambiguous, say so directly instead of expanding the scan.
 
 ## State Persistence Rules
 
-After scoring, persist a new `generatedTests` snapshot in `.taro/state.json`.
-
-- if `.taro/state.json` is missing, initialize a valid minimal state object first
-- compare existing history by normalized `generatedTests[].testFile`
-- reuse the latest matching `packagePath` and `recordingFile` when they exist
-- when no `generatedTests` match exists, allow legacy `gradedTests` only as metadata fallback
-- when no prior match exists, use the best matching package profile or `"."`, and store `recordingFile: null`
-- append a fresh history record instead of overwriting older scores
-- keep only the latest 5 snapshots for that normalized `testFile`
-- preserve unrelated entries exactly as they are
-- keep `.taro/state.json` formatted as 2-space JSON with a trailing newline
-- update `meta.updatedAt` and preserve `meta.createdAt`
+Run from the target test's owning package root. The CLI matches the test's package-relative path, preserves the source link, and keeps the latest five snapshots. The CLI owns persistence under `.taro/grades/`.
 
 ## Scoring Shape
 
 Score the file dimension by dimension:
 
-- `queryQuality` out of 100
-- `assertionSpecificity` out of 100
-- `testStructure` out of 100
-- `boundaryIsolation` out of 100
+- `queries` out of 100
+- `assertions` out of 100
+- `structure` out of 100
+- `boundaries` out of 100
 
 Compute the final `overall` score as:
 
-- `queryQuality * 0.30`
-- `assertionSpecificity * 0.25`
-- `testStructure * 0.20`
-- `boundaryIsolation * 0.25`
+- `queries * 0.25`
+- `assertions * 0.30`
+- `structure * 0.20`
+- `boundaries * 0.25`
 
 Map the total to:
 
@@ -72,7 +61,7 @@ Map the total to:
 - `D`: 60-69
 - `F`: 0-59
 
-Manual review is still required when blockers remain or the result is below `80`.
+Manual review is required below 60 or when the CLI reports blockers, contract issues, or marker problems.
 
 ## Worked Examples
 
@@ -138,9 +127,9 @@ Typical movement:
    - assertion strategy
    - fixture strategy
    - mock/reset strategy
-4. If `.taro/state.json` exists, identify the package profile and the latest stored grade for that exact normalized `testFile`.
-5. Score each dimension explicitly.
-6. Append the new snapshot into `.taro/state.json` using the persistence rules above.
+4. Run `{{TARO_RUNTIME_COMMAND}} __grade <test-file>` and read the prior snapshot and current score from its output.
+5. Explain each dimension using the CLI result.
+6. Confirm the CLI saved the snapshot.
 7. Report the total, grade, blockers, delta versus the previous stored grade when one exists, and the smallest next fixes ordered by impact.
 
 ## Response Contract
@@ -148,11 +137,12 @@ Typical movement:
 Return:
 
 - target file path
+- resolved package root and package-owned `.taro/grades/snapshots.jsonl` path
 - surface scan summary
 - previous stored score and grade when present
 - per-dimension scores
 - total and letter grade
-- whether `.taro/state.json` was updated
+- whether `.taro/grades/snapshots.jsonl` was updated
 - whether manual review is required
 - top blockers
 - the best next fixes ordered by impact

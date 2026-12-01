@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
 
 describe("gradeExistingTest", () => {
-  it("keeps a strong existing test in the B range", () => {
+  it("puts a strong existing test in the A range", () => {
     const result = gradeExistingTest(`
       import { beforeEach, describe, expect, it, vi } from 'vitest';
       import { renderWithProviders } from '@/tests/render';
@@ -27,8 +27,8 @@ describe("gradeExistingTest", () => {
       });
     `);
 
-    expect(result.total).toBeGreaterThanOrEqual(80);
-    expect(result.grade).toBe("B");
+    expect(result.total).toBeGreaterThanOrEqual(90);
+    expect(result.grade).toBe("A");
     expect(result.requiresReview).toBe(false);
   });
 
@@ -55,7 +55,7 @@ describe("gradeExistingTest", () => {
     expect(result.requiresReview).toBe(true);
   });
 
-  it("moves a borderline test into B when exact payload and success assertions are added", () => {
+  it("moves a B test into A when exact payload and success assertions are added", () => {
     const before = gradeExistingTest(`
       import { beforeEach, describe, expect, it, vi } from 'vitest';
       import { renderWithProviders } from '@/tests/render';
@@ -102,9 +102,9 @@ describe("gradeExistingTest", () => {
       });
     `);
 
-    expect(before.total).toBeGreaterThanOrEqual(60);
-    expect(before.total).toBeLessThan(80);
-    expect(after.grade).toBe("B");
+    expect(before.total).toBeGreaterThanOrEqual(80);
+    expect(before.total).toBeLessThan(90);
+    expect(after.grade).toBe("A");
     expect(after.total).toBeGreaterThan(before.total);
   });
 

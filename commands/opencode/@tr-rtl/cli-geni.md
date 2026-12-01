@@ -21,6 +21,6 @@ Generate a React Testing Library test from a Testing Library Recorder JS export,
 
 ## Scoring
 
-Taro scores on four weighted dimensions. Grade: A >= 90, B >= 80, C >= 70, D >= 60, F < 60. Score below 80, unresolved semantic markers, or QUAL-02 warnings -> "Manual review required".
+Taro scores on four weighted dimensions. Grade: A >= 90, B >= 80, C >= 70, D >= 60, F < 60. Score below 60, unresolved semantic markers, or QUAL-02 warnings -> "Manual review required".
 
 Report: command run, generated file path, score + grade, manual review status, top blockers, whether the mock-review pass ran and was accepted or rolled back, and whether interactive auth recovery was triggered.

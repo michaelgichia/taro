@@ -21,11 +21,11 @@ Generate a React Testing Library test from a Testing Library Recorder JS export.
 
 ## Scoring
 
-Taro scores on four weighted dimensions. Grade: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, F < 60. Score below 80, unresolved semantic markers, or QUAL-02 warnings → "Manual review required".
+Taro scores on four weighted dimensions. Grade: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, F < 60. Score below 60, unresolved semantic markers, or QUAL-02 warnings → "Manual review required".
 
-**Query (30%):** `getByRole` = best, `getByLabelText` = good, `getByText` = fine, `getByPlaceholderText` = fallback, `getByTestId` = last resort. Each `taro-query-checkpoint:` comment deducts 3pts.
+**Query (25%):** `getByRole` = best, `getByLabelText` = good, `getByText` = fine, `getByPlaceholderText` = fallback, `getByTestId` = last resort. Each `taro-query-checkpoint:` comment deducts 3pts.
 
-**Assertions (25%):** `toHaveValue`/`toBeChecked`/`toHaveTextContent`/`toBeVisible` = full credit. `toBeInTheDocument` = 30% credit.
+**Assertions (30%):** `toHaveValue`/`toBeChecked`/`toHaveTextContent`/`toBeVisible` = full credit. `toBeInTheDocument` = 30% credit.
 
 **Structure (20%):** `render(<App />)` −25, `taro-boundary-warning:` −20. `describe()` block +20.
 

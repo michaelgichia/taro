@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
@@ -36,11 +36,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint
+        run: pnpm lint:check
+
+      - name: Type check
+        run: pnpm type:check
+
       - name: Run tests
         run: pnpm test
 
       - name: Build package
         run: pnpm run --if-present build
+
+      - name: Install Chromium for the offline report audit
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Audit Taro V2
+        run: pnpm audit:v2
 
       # npm Trusted Publishing needs the OIDC token exchange added in
       # npm 11.5.1. Node 22.14 ships with npm 10.x, which signs provenance

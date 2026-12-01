@@ -120,10 +120,12 @@ describe("graded-test-history", () => {
 
     expect(matching).toHaveLength(5);
     expect(totals).toEqual([71, 72, 73, 74, 75]);
+    expect(matching.at(-1)?.quality.overallSource).toBe("legacy-graded");
+    expect(matching.at(-1)?.quality.families.grading?.total).toBe(75);
     expect(
-      matching.every(
-        (record) => record.quality.overallSource === "legacy-graded"
-      )
+      matching
+        .slice(0, -1)
+        .every((record) => record.quality.families.grading === null)
     ).toBe(true);
   });
 });

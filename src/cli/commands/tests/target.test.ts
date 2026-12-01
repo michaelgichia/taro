@@ -110,6 +110,7 @@ async function runTarget(
   const originalCwd = process.cwd();
   let thrown: unknown;
   let exitCode: number | undefined;
+  let errors: string;
 
   process.chdir(cwdPath);
 
@@ -122,6 +123,7 @@ async function runTarget(
       thrown = error;
     }
   } finally {
+    errors = stripVTControlCharacters(errorSpy.mock.calls.flat().join("\n"));
     process.chdir(originalCwd);
     stderrSpy.mockRestore();
     stdoutSpy.mockRestore();
@@ -131,7 +133,7 @@ async function runTarget(
   }
 
   return {
-    errors: stripVTControlCharacters(errorSpy.mock.calls.flat().join("\n")),
+    errors,
     exitCode,
     logs: stripVTControlCharacters(stderrChunks.join("")),
     stdout: stripVTControlCharacters(stdoutChunks.join("")),
@@ -229,7 +231,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import CheckoutForm from '../CheckoutForm'");
     expect(written).toContain("render(<CheckoutForm />)");
     expect(written).toContain(
@@ -267,7 +269,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import Button from '../Button'");
     expect(written).toContain("render(<Button />)");
   });
@@ -298,7 +300,7 @@ describe("createTargetCommand", () => {
     const written = await readFile(outputPath, "utf-8");
 
     expect(result.thrown).toBeUndefined();
-    expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
     expect(written).toContain("import Button from '../Button'");
     expect(written).toContain("render(<Button />)");
   });
@@ -535,7 +537,7 @@ describe("createTargetCommand", () => {
     expect(firstRun.exitCode).toBe(1);
     expect(secondRun.exitCode).toBe(1);
     expect(secondRun.stdout).toContain("[BLOCKING] quality");
-    expect(secondRun.stdout).toContain("[BLOCKING] follow-up");
+    expect(secondRun.stdout).not.toContain("[BLOCKING] follow-up");
   });
 
   it("uses the provided component path as the output target even when a recording is supplied", async () => {
@@ -797,7 +799,10 @@ describe("createTargetCommand", () => {
     const result = await runTarget([componentPath], root);
 
     expect(result.exitCode).toBe(2);
-    expect(result.logs).toContain("Target component must be a source module");
+    expect(result.errors).toBe("");
+    expect(result.logs.match(/^Error: .+$/gmu)).toEqual([
+      expect.stringContaining("Target component must be a source module"),
+    ]);
   });
 
   it("generates tests for all component files when a directory is passed", async () => {
@@ -956,7 +961,9 @@ describe("createTargetCommand", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.logs).toContain("Moved 1 existing test file into");
-    await expect(readFile(join(srcDir, "Button.test.tsx"), "utf-8")).rejects.toThrow();
+    await expect(
+      readFile(join(srcDir, "Button.test.tsx"), "utf-8")
+    ).rejects.toThrow();
     expect(movedTest).toContain("import '../setup'");
     expect(movedTest).toContain("import Button from '../Button'");
     expect(movedTest).toContain("import { label } from '../helper'");
@@ -1430,10 +1437,7 @@ describe("createTargetCommand", () => {
             root,
             join(srcDir, "tests", "Alpha.test.tsx"),
             "Alpha",
-            {
-              total: 90,
-              requiresReview: true,
-            }
+            { total: 90, requiresReview: true }
           );
           return { exitCode: 0 };
         },
