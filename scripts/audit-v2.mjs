@@ -21,8 +21,10 @@ import { parse as parseYaml } from "yaml";
 
 import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
+import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
+import { computeSnapshotId } from "../dist/core/store/ids.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 import { reportDataSchema } from "../dist/report/build-data.js";
 import {
@@ -47,6 +49,9 @@ const stories = [
   ["1.3", "Selective review flag", 3],
   ["1.4", "Rubric version in score history", 3],
   ["1.5", "Every deduction has a reason", 3],
+  ["BETA1-1", "One deduction per canonical finding", 7],
+  ["BETA1-2", "Stable semantic boundary codes", 7],
+  ["BETA1-3", "Overlap cap for weak assertions", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -61,6 +66,7 @@ const stories = [
   ["5.2", "Report worklist", 6],
   ["5.3", "Report file detail", 6],
   ["5.4", "Report ungraded files", 6],
+  ["BETA1-4", "Weekly trend separates rubrics and counts files", 7],
   ["6.1", "README leads with grading", 7],
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
@@ -218,11 +224,11 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
         : [];
     }
   );
-  const presenceGrade = scores.get("presence-only")?.grade;
+  const presence = scores.get("presence-only");
   const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      files.length === 8 &&
+      files.length === 9 &&
       gold.overall >= 93 &&
       gold.grade === "A" &&
       gold.overall === computed &&
@@ -233,10 +239,11 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
-      ["C", "D", "F"].includes(presenceGrade) &&
+      presence?.overall === 87 &&
+      presence.grade === "B" &&
       noAssertionsGrade === "F" &&
       gapFailures.length === 0,
-    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presenceGrade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presence?.overall}/${presence?.grade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
   };
 });
 
@@ -251,10 +258,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 10)
+  if (files.length !== 11)
     return {
       pass: false,
-      detail: `Expected ten graded RTL fixtures, received ${files.length}`,
+      detail: `Expected eleven graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -292,9 +299,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 11 && tests.numTotalTests === 11,
+    pass: tests.numPassedTests === 12 && tests.numTotalTests === 12,
     detail:
-      "The rubric deduction invariant suite must cover all eleven test fixtures",
+      "The rubric deduction invariant suite must cover all twelve test fixtures",
   };
 });
 
@@ -326,6 +333,145 @@ check("1.2", "No Recorder penalty", async () => {
       note.severity === "info" &&
       !isBlocker,
     detail: `Evidence ${gold.evidence}, note ${JSON.stringify(note)}, Recorder blocker ${isBlocker}`,
+  };
+});
+
+check(
+  "BETA1-1",
+  "One deduction per canonical finding",
+  async ({ projectRoot }) => {
+    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      "rubric",
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const titles = Object.values(REASON_CATALOG).map(({ title }) => title);
+    const repeated = files.filter(({ reasons }) => {
+      const negative = reasons.filter(({ impact }) => impact === "negative");
+      const labels = negative.map(({ code }) => REASON_CATALOG[code]?.title);
+      return labels.length !== new Set(labels).size;
+    });
+    const regex = files.find(
+      ({ testFile }) => basename(testFile) === "regex-matchers.test.tsx"
+    );
+    const regexDeductions = regex?.reasons.filter(
+      ({ impact }) => impact === "negative"
+    );
+    return {
+      pass:
+        titles.length === new Set(titles).size &&
+        repeated.length === 0 &&
+        regexDeductions?.length === 1 &&
+        regexDeductions[0].code === "regex-text-matcher" &&
+        regexDeductions[0].weight === 23,
+      detail: `Regex deductions: ${JSON.stringify(regexDeductions)}. Files with repeated titles: ${repeated.map(({ testFile }) => testFile).join(", ")}`,
+    };
+  }
+);
+
+check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
+  const folder = join(projectRoot, "boundary");
+  await mkdir(folder);
+  const testCode = (component) => `
+    import { render, screen } from "@testing-library/react";
+    import { expect, it, vi } from "vitest";
+    vi.mock("./data", () => ({ useSaveMutation: vi.fn() }));
+    it("renders the status", () => {
+      render(<${component} />);
+      screen.getByRole("button");
+      expect(screen.getByRole("heading")).toHaveTextContent("Status");
+    });
+  `;
+  await Promise.all([
+    writeFile(join(folder, "leaf.test.tsx"), testCode("LeafForm")),
+    writeFile(join(folder, "standalone.test.tsx"), testCode("Status")),
+  ]);
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "boundary",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const codes = files.flatMap(({ reasons }) => reasons.map(({ code }) => code));
+  const leaf = files.find(
+    ({ testFile }) => basename(testFile) === "leaf.test.tsx"
+  );
+  const standalone = files.find(
+    ({ testFile }) => basename(testFile) === "standalone.test.tsx"
+  );
+  const has = (file, code) =>
+    file?.reasons.some((reason) => reason.code === code);
+  return {
+    pass:
+      has(leaf, "inline-hook-mock") &&
+      has(standalone, "inline-hook-mock") &&
+      has(leaf, "leaf-render-boundary") &&
+      !has(standalone, "leaf-render-boundary") &&
+      codes.every((code) => !/-\d+$/u.test(code) && REASON_CATALOG[code]?.fix),
+    detail: `Expected stable, catalogued boundary reasons. Emitted: ${codes.join(", ")}`,
+  };
+});
+
+check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
+  const folder = join(projectRoot, "weak");
+  const mixedCode = await readFile(
+    new URL("stacked-weak-assertions.test.tsx", rubricFixtures),
+    "utf8"
+  );
+  await mkdir(folder);
+  await Promise.all([
+    writeFile(join(folder, "mixed.test.tsx"), mixedCode),
+    writeFile(
+      join(folder, "visibility.test.tsx"),
+      mixedCode.replaceAll("toBeInTheDocument()", "toBeVisible()")
+    ),
+    writeFile(
+      join(folder, "presence.test.tsx"),
+      mixedCode.replaceAll("toBeVisible()", "toBeInTheDocument()")
+    ),
+  ]);
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "weak",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const mixed = files.find(
+    ({ testFile }) => basename(testFile) === "mixed.test.tsx"
+  );
+  const single = files.filter((file) => file !== mixed);
+  const negative =
+    mixed?.reasons.filter(({ impact }) => impact === "negative") ?? [];
+  const codes = negative.map(({ code }) => code).sort();
+  const loss = negative.reduce((sum, { weight }) => sum + weight, 0);
+  const expected = [
+    "presence-only-assertions",
+    "visibility-assertions-only",
+    "weak-assertions-only",
+  ];
+  return {
+    pass:
+      mixed &&
+      single.length === 2 &&
+      mixed.overall >= Math.min(...single.map(({ overall }) => overall)) - 3 &&
+      codes.join() === expected.join() &&
+      negative.every(
+        ({ dimension, weight }) => dimension === "assertions" && weight > 0
+      ) &&
+      Math.abs(loss - 43.75) < 0.001 &&
+      Math.abs(100 - mixed.dimensions.assertions - loss) <= 0.051,
+    detail: `Mixed score ${mixed?.overall}, single-matcher scores ${single.map(({ overall }) => overall).join(", ")}, assertions loss ${loss}, reasons ${codes.join(", ")}`,
   };
 });
 
@@ -664,9 +810,8 @@ check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
   const greeting = files.find((row) =>
     row.testFile.endsWith("/Greeting.test.tsx")
   );
-  const snapshots = (
-    await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
-  )
+  const snapshotPath = join(stateDir, "grades", "snapshots.jsonl");
+  const snapshots = (await readFile(snapshotPath, "utf8"))
     .trim()
     .split("\n")
     .map(JSON.parse);
@@ -676,13 +821,34 @@ check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
       .map((row) => row.rubricVersion)
   );
   const output = result.stdout + result.stderr;
+  await writeFile(
+    snapshotPath,
+    snapshots
+      .map((snapshot) =>
+        JSON.stringify({
+          ...snapshot,
+          rubricVersion:
+            snapshot.rubricVersion === 3 ? 2 : snapshot.rubricVersion,
+        })
+      )
+      .join("\n") + "\n"
+  );
+  const previous = await runCli(
+    projectRoot,
+    "grade",
+    greeting.testFile,
+    "--no-write"
+  );
   return {
     pass:
       versions.has(1) &&
-      versions.has(2) &&
-      output.includes("rubric changed (v1 to v2), delta not comparable") &&
+      versions.has(3) &&
+      output.includes("rubric changed (v1 to v3), delta not comparable") &&
+      previous.stdout.includes(
+        "rubric changed (v2 to v3), delta not comparable"
+      ) &&
       !output.includes("Delta:"),
-    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}`,
+    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}\n${previous.stdout}`,
   };
 });
 
@@ -1311,6 +1477,10 @@ async function prepareReport(
   if (includeUngraded) {
     await cp(form, join(projectRoot, extraRtlTest));
   }
+  return exportReport(projectRoot, directory);
+}
+
+async function exportReport(projectRoot, directory) {
   const output = join(directory, "output");
   await mkdir(output);
   const path = join(output, "r.html");
@@ -1337,6 +1507,81 @@ async function visitReport(path, inspect) {
     await browser.close();
   }
 }
+
+check(
+  "BETA1-4",
+  "Weekly trend separates rubrics and counts files",
+  async ({ projectRoot, directory }) => {
+    await runCli(projectRoot, "grade", "--all");
+    const history = join(projectRoot, ".taro", "grades", "snapshots.jsonl");
+    const rows = (await readFile(history, "utf8"))
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+    const olderDate = "2026-01-01T09:00:00.000Z";
+    const newerDate = "2026-01-02T09:00:00.000Z";
+    const older = {
+      ...rows[0],
+      snapshotId: computeSnapshotId(
+        rows[0].fileId,
+        olderDate,
+        rows[0].contentHash
+      ),
+      createdAt: olderDate,
+      rubricVersion: 1,
+      overall: 70,
+      grade: "C",
+    };
+    const newer = rows.map((row, index) => ({
+      ...row,
+      snapshotId: computeSnapshotId(row.fileId, newerDate, row.contentHash),
+      createdAt: newerDate,
+      rubricVersion: 2,
+      overall: index === 0 ? 60 : 90,
+      grade: index === 0 ? "D" : "A",
+    }));
+    await writeFile(
+      history,
+      [older, ...newer].map((row) => JSON.stringify(row)).join("\n") + "\n"
+    );
+    const { path, data } = await exportReport(projectRoot, directory);
+    await visitReport(path, async (page) => {
+      const before = page.getByRole("region", {
+        name: "Rubric v1",
+        exact: true,
+      });
+      const after = page.getByRole("region", {
+        name: "Rubric v2",
+        exact: true,
+      });
+      await before
+        .getByText("70 · 1 file", { exact: true })
+        .waitFor({ state: "visible" });
+      await after
+        .getByText("75 · 2 files", { exact: true })
+        .waitFor({ state: "visible" });
+      await after
+        .getByRole("heading", {
+          name: "Rubric v2 from 2026-01-02: scores are not comparable with earlier weeks",
+          exact: true,
+        })
+        .waitFor({ state: "visible" });
+    });
+    const trend = data.summary.trend;
+    return {
+      pass:
+        trend.length === 2 &&
+        trend[0]?.rubricVersion === 1 &&
+        trend[0].fileCount === 1 &&
+        trend[0].mean === 70 &&
+        trend[1]?.rubricVersion === 2 &&
+        trend[1].fileCount === 2 &&
+        trend[1].mean === 75 &&
+        trend[0].week === trend[1].week,
+      detail: `Weekly trend: ${JSON.stringify(trend)}`,
+    };
+  }
+);
 
 check("5.1", "Report overview", async (context) => {
   const { path, output, data, markup } = await prepareReport(context);

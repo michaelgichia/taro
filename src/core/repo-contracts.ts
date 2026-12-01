@@ -582,11 +582,15 @@ function hasOverloadedHoistedState(ast: t.File | null): boolean {
   return overloaded;
 }
 
-export function detectRepoContractIssues(code: string): RepoContractIssue[] {
+export function detectRepoContractIssues(
+  code: string,
+  boundaryIssues: ReturnType<typeof analyzeBoundaryIsolation> =
+    analyzeBoundaryIsolation(code)
+): RepoContractIssue[] {
   const issues: RepoContractIssue[] = [];
   const ast = parseCode(code);
 
-  const hasHelperAssertion = analyzeBoundaryIsolation(code).some(
+  const hasHelperAssertion = boundaryIssues.some(
     (issue) => issue.kind === "helper-embedded-assertion"
   );
   if (hasHelperAssertion) {

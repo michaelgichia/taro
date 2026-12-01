@@ -57,7 +57,7 @@ Each scored test file produces one shared `ScoreResult`:
   },
   "reasons": [
     {
-      "code": "helper-assertions",
+      "code": "helper-assertion",
       "dimension": "testStructure",
       "impact": "negative",
       "weight": 16,

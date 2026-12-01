@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { runGradeBatch } from "#cli/commands/grade-batch.ts";
 import { RUBRIC_VERSION } from "#core/rubric.ts";
+import { appendSnapshots, readSnapshots } from "#core/store/grades.ts";
+import { computeSnapshotId } from "#core/store/ids.ts";
 import { migrateLegacyState } from "#core/store/migrate.ts";
 import { storePaths } from "#core/store/paths.ts";
 import { buildReportData } from "#report/build-data.ts";
@@ -89,4 +91,29 @@ it("preserves report values without letting embedded JSON terminate its script",
   expect(html).not.toContain(data.meta.packageName);
   const embedded = html.match(/id="taro-data">([\s\S]+?)<\/script>/u);
   expect(JSON.parse(embedded![1]!)).toEqual(data);
+});
+
+it("counts distinct files and uses their latest score for each week and rubric", async () => {
+  const reference = (await readSnapshots(root))[0]!;
+  await appendSnapshots(
+    root,
+    (
+      [
+        ["2026-01-02T09:00:00.000Z", 70, "C"],
+        ["2026-01-03T09:00:00.000Z", 80, "B"],
+      ] as const
+    ).map(([createdAt, overall, grade]) => ({
+      ...reference,
+      snapshotId: computeSnapshotId(reference.fileId, createdAt, null),
+      createdAt,
+      overall,
+      grade,
+      rubricVersion: 2,
+    }))
+  );
+  const report = await buildReportData(root);
+  expect(report.summary.trend).toEqual([
+    { week: "2025-12-29", rubricVersion: 1, mean: 72, fileCount: 2 },
+    { week: "2025-12-29", rubricVersion: 2, mean: 80, fileCount: 1 },
+  ]);
 });

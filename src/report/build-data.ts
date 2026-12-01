@@ -70,6 +70,7 @@ export const reportDataSchema = z.object({
         week: z.string(),
         rubricVersion: gradeSnapshotRowSchema.shape.rubricVersion,
         mean: z.number(),
+        fileCount: count.min(1),
       })
     ),
   }),
@@ -126,6 +127,7 @@ function weeklyTrend(
     week,
     rubricVersion,
     mean: mean([...latestByFile.values()])!,
+    fileCount: latestByFile.size,
   }));
 }
 

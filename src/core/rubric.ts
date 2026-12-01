@@ -1,9 +1,10 @@
+import { REASON_CATALOG } from "#core/reason-catalog.ts";
 import type { ExistingTestGradeDimensions } from "#types/existing-test-grade.ts";
 import type { ScoreDimensions } from "#types/score.ts";
 import type { TaroGeneratedTestRecord } from "#types/state.ts";
 import type { GradeDimensions, SnapshotReason } from "#types/store.ts";
 
-export const RUBRIC_VERSION = 2;
+export const RUBRIC_VERSION = 3;
 export const RUBRIC_WEIGHTS = {
   queries: 0.25,
   assertions: 0.3,
@@ -108,7 +109,15 @@ const gradingDimensions = {
   mockFidelity: "boundaries",
 } as const;
 
-export function rubricReasons(
+// Keep the existing minimum fixture gaps and the no-assertion grade when
+// replacing two contributions with one deduction.
+const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
+  "regex-text-matcher": 23,
+  "loose-payload": 20,
+  "unverified-scenario": 55,
+};
+
+function collectRubricReasons(
   { families }: Pick<TaroGeneratedTestRecord["quality"], "families">,
   legacy = false
 ): SnapshotReason[] {
@@ -120,14 +129,22 @@ export function rubricReasons(
       combined.set(reason.code, reason);
       return;
     }
-    const key = `${reason.code}:${reason.dimension}:${reason.impact}`;
+    const negative = reason.impact === "negative";
+    const key = `${reason.code}:${reason.impact}`;
     const current = combined.get(key);
+    const contribution = negative ? reason.weight * scale : reason.weight;
+    const sharedWeight =
+      negative && current && sharedReasonWeights[reason.code];
     const weight =
-      reason.impact === "negative"
-        ? (current?.weight ?? 0) + reason.weight * scale
-        : Math.max(current?.weight ?? 0, reason.weight);
+      current && sharedWeight
+        ? Math.min(sharedWeight, current.weight + contribution)
+        : Math.max(current?.weight ?? 0, contribution);
     combined.set(key, {
       ...reason,
+      dimension:
+        current && negative
+          ? (REASON_CATALOG[reason.code]?.dimension ?? current.dimension)
+          : reason.dimension,
       weight,
       severity: current?.severity === "blocker" ? "blocker" : reason.severity,
     });
@@ -152,6 +169,55 @@ export function rubricReasons(
     add({ code, dimension: target, impact, weight, severity }, scale * share);
   }
   return [...combined.values()];
+}
+
+export function summarizeRubric(
+  quality: Pick<TaroGeneratedTestRecord["quality"], "families" | "overall">,
+  legacy = false
+): { dimensions: GradeDimensions; reasons: SnapshotReason[] } {
+  const reasons = collectRubricReasons(quality, legacy);
+  if (legacy || !quality.families.generation || !quality.families.grading)
+    return { dimensions: combineRubricDimensions(quality), reasons };
+  const scored = applyDeductions(capWeakAssertionDeductions(reasons), {
+    queries: 100,
+    assertions: 100,
+    structure: 100,
+    boundaries: 100,
+  });
+  return {
+    dimensions: roundRubricDimensions(scored.dimensions),
+    reasons: scored.reasons,
+  };
+}
+
+const weakAssertionCodes = new Set([
+  "visibility-assertions-only",
+  "weak-assertions-only",
+  "presence-only-assertions",
+]);
+
+function isWeakAssertionDeduction(reason: SnapshotReason): boolean {
+  return (
+    reason.dimension === "assertions" &&
+    reason.impact === "negative" &&
+    weakAssertionCodes.has(reason.code)
+  );
+}
+
+function capWeakAssertionDeductions(
+  reasons: SnapshotReason[]
+): SnapshotReason[] {
+  const weights = reasons
+    .filter(isWeakAssertionDeduction)
+    .map(({ weight }) => weight);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const cap = Math.max(0, ...weights) * 1.25;
+  if (total <= cap) return reasons;
+  return reasons.map((reason) =>
+    isWeakAssertionDeduction(reason)
+      ? { ...reason, weight: reason.weight * (cap / total) }
+      : reason
+  );
 }
 
 export function hasTraceableDimensions(

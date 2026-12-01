@@ -49,14 +49,57 @@ export function mountReport(): void {
     return value === null ? "—" : number.format(value);
   }
 
-  function bar(label: string, value: number, max: number): HTMLElement {
+  function bar(
+    label: string,
+    value: number,
+    max: number,
+    fileCount?: number
+  ): HTMLElement {
     const row = node("div", undefined, "bar-row");
     const meter = node("meter");
     meter.max = Math.max(max, 1);
     meter.value = value;
     meter.setAttribute("aria-label", label);
-    row.append(node("span", label), meter, node("span", number.format(value)));
+    const reading =
+      fileCount === undefined
+        ? number.format(value)
+        : `${number.format(value)} · ${number.format(fileCount)} ${fileCount === 1 ? "file" : "files"}`;
+    row.append(node("span", label), meter, node("span", reading));
     return row;
+  }
+
+  function weeklyTrend(trend: ReportData["summary"]["trend"]): HTMLElement {
+    const weekly = section("Weekly mean scores");
+    if (!trend.length) weekly.append(node("p", "No score history yet."));
+
+    const firstDates = new Map<number, string>();
+    for (const file of data.files) {
+      for (const point of file.history) {
+        const date = point.createdAt.slice(0, 10);
+        const first = firstDates.get(point.rubricVersion);
+        if (!first || date < first) firstDates.set(point.rubricVersion, date);
+      }
+    }
+    const seriesByRubric = new Map<number, HTMLElement>();
+    for (const point of trend) {
+      const version = point.rubricVersion;
+      let series = seriesByRubric.get(version);
+      if (!series) {
+        const label = `Rubric v${version}`;
+        const firstDate = firstDates.get(version) ?? point.week;
+        series = node("section", undefined, "trend-series");
+        series.setAttribute("aria-label", label);
+        const heading =
+          seriesByRubric.size === 0
+            ? label
+            : `${label} from ${firstDate}: scores are not comparable with earlier weeks`;
+        series.append(node("h4", heading));
+        seriesByRubric.set(version, series);
+        weekly.append(series);
+      }
+      series.append(bar(point.week, point.mean, 100, point.fileCount));
+    }
+    return weekly;
   }
 
   function overview(): void {
@@ -76,14 +119,7 @@ export function mountReport(): void {
     for (const [grade, count] of Object.entries(gradeCounts)) {
       distribution.append(bar(grade, count, gradedCount));
     }
-    const weekly = section("Weekly mean scores");
-    if (!trend.length) weekly.append(node("p", "No score history yet."));
-    for (const point of trend) {
-      weekly.append(
-        bar(point.week + " · Rubric v" + point.rubricVersion, point.mean, 100)
-      );
-    }
-    root.append(metrics, distribution, weekly);
+    root.append(metrics, distribution, weeklyTrend(trend));
   }
 
   function worklist(): void {

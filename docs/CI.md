@@ -29,7 +29,7 @@ The comment command uses the repository and pull request from the GitHub Actions
 
 ```json
 {
-  "rubricVersion": 2,
+  "rubricVersion": 3,
   "taroVersion": "1.7.1",
   "summary": {
     "graded": 1,

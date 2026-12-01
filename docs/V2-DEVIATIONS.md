@@ -23,3 +23,19 @@
 | Review fix 2 | Both workflows require lint, type checking, and the V2 audit. The publish job uses Ubuntu 24.04 for the pinned Chromium build. | The release gates must finish before publishing, and the current Playwright version supports Ubuntu 24.04. |
 | Review fix 3 | Both scoring families start at their caps and subtract only emitted negative reasons. Public negative weights use the resulting four-dimension point scale. | The deduction list now reproduces each rounded dimension. Greeting's exact `strong-assertions` result and `role-queries` already verify the static behavior, so it earns full credit without additional interaction, payload, or mock checks. |
 | Review fix 4 | The CLI fixture audit enforces minimum gaps of 6 points for the advisory fixtures and 10 points for DOM traversal. The synthetic sample-app baseline was regenerated with `grade --all --update-baseline --force`. | The larger penalties distinguish these issues from the gold fixture. Rubric V2 has not been published, so its rubric version stays at 2. |
+| Beta fix 1 | Rubric v3 scores each canonical finding once across the generation and grading analyses. When both detect a finding, Taro uses the stronger normalized contribution and one catalogue dimension. Regex text, loose payload, and unverified scenarios use calibrated single deductions of up to 23, 20, and 55 points on their dimensions. | The previous two contributions inflated deductions. The calibration retains the existing minimum fixture gaps and the F grade for a test with no assertions. |
+| Beta fix 2 | Boundary reasons use the kinds the analyser already returns. Helper assertions and positional role selection reuse their existing canonical reasons. | A reason code now identifies a specific finding with the same catalogue fix across files. |
+| Beta fix 3 | The combined weak-assertion deduction is capped at 125% of the largest individual deduction. The existing presence-only fixture moves from 79 (C) to 87 (B); the regression test verifies both the uncapped and capped outcomes. | Related lack-of-specificity findings retain independent explanations and share a bounded deduction. |
+| Beta fix 4 | The weekly overview groups points by rubric version, labels the transition from the first retained grade date, and displays the file count next to each mean. | Scores across rubric versions are incomparable, and the weekly population can differ even within one rubric. |
+
+## Duplicate detection pairs
+
+| Generation finding | Grading finding |
+| --- | --- |
+| `regex-text-matchers` | `regex-text-matcher` |
+| `testid-queries` | `test-id-queries` |
+| `helper-assertions` | `helper-assertion` |
+| `loose-payload-matchers` | `loose-payload` |
+| Same code in both | `component-mock-reimplementation`, `duplicate-const-source`, `dynamic-prop-shape-dispatcher`, `generic-component-contract`, `implementation-detail-assertions`, `incomplete-asset-mock`, `manual-dom-repair`, `mixed-reset-boundary`, `overloaded-hoisted-state`, `placeholder-render-target`, `query-to-be-defined`, `shared-mutable-mock-state`, `split-async-mock-assertions`, `unverified-scenario` |
+
+The boundary analyser also finds helper-embedded assertions and positional control selection. These overlap with the repository helper-assertion check and the grading positional-role check, respectively.

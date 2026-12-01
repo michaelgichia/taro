@@ -229,7 +229,7 @@ describe('profile card', () => {
 
     expect(score.reasons).not.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "helper-assertions" }),
+        expect.objectContaining({ code: "helper-assertion" }),
       ])
     );
   });
@@ -893,7 +893,7 @@ describe('formatCurrency', () => {
 
     expect(withTestId.reasons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "testid-queries", impact: "negative" }),
+        expect.objectContaining({ code: "test-id-queries", impact: "negative" }),
       ])
     );
   });

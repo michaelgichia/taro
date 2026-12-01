@@ -116,96 +116,90 @@ interface MockCompletenessResult {
   reasons: ScoreReason[];
 }
 
+type BoundaryIssue = ReturnType<typeof analyzeBoundaryIsolation>[number];
+const BOUNDARY_REASON_CODES: Record<BoundaryIssue["kind"], string> = {
+  "leaf-render-boundary": "leaf-render-boundary",
+  "inline-hook-mock": "inline-hook-mock",
+  "helper-embedded-assertion": "helper-assertion",
+  "protected-ui-boundary-mock": "protected-ui-boundary-mock",
+  "positional-control-selection": "positional-role-query",
+};
+
 const REPO_CONTRACT_REASON_CONFIG: Record<
   ReturnType<typeof detectRepoContractIssues>[number]["code"],
   {
     dimension: keyof ScoreDimensions;
-    code: string;
     weight: number;
     severity?: "advisory" | "blocker";
   }
 > = {
   "helper-assertion": {
     dimension: "testStructure",
-    code: "helper-assertions",
     weight: 16,
     severity: "advisory",
   },
   "query-to-be-defined": {
     dimension: "assertionSpecificity",
-    code: "query-to-be-defined",
     weight: 14,
     severity: "advisory",
   },
   "loose-payload": {
     dimension: "assertionSpecificity",
-    code: "loose-payload-matchers",
     weight: 14,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
     dimension: "boundaryIsolation",
-    code: "shared-mutable-mock-state",
     weight: 16,
     severity: "advisory",
   },
   "split-async-mock-assertions": {
     dimension: "assertionSpecificity",
-    code: "split-async-mock-assertions",
     weight: 12,
     severity: "advisory",
   },
   "manual-dom-repair": {
     dimension: "boundaryIsolation",
-    code: "manual-dom-repair",
     weight: 12,
     severity: "advisory",
   },
   "regex-text-matcher": {
     dimension: "queryQuality",
-    code: "regex-text-matchers",
     weight: 32,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
     dimension: "boundaryIsolation",
-    code: "mixed-reset-boundary",
     weight: 10,
     severity: "advisory",
   },
   "generic-component-contract": {
     dimension: "testStructure",
-    code: "generic-component-contract",
     weight: 18,
     severity: "advisory",
   },
   "incomplete-asset-mock": {
     dimension: "boundaryIsolation",
-    code: "incomplete-asset-mock",
     weight: 12,
     severity: "advisory",
   },
   "component-mock-reimplementation": {
     dimension: "boundaryIsolation",
-    code: "component-mock-reimplementation",
     weight: 25,
     severity: "blocker",
   },
   "dynamic-prop-shape-dispatcher": {
     dimension: "boundaryIsolation",
-    code: "dynamic-prop-shape-dispatcher",
     weight: 18,
     severity: "blocker",
   },
   "duplicate-const-source": {
     dimension: "testStructure",
-    code: "duplicate-const-source",
     weight: 16,
     severity: "blocker",
   },
   "overloaded-hoisted-state": {
     dimension: "boundaryIsolation",
-    code: "overloaded-hoisted-state",
     weight: 12,
     severity: "advisory",
   },
@@ -997,7 +991,7 @@ function collectReasons(params: {
   code: string;
   signals: ScoreSignals;
   analysis: TestCodeAnalysis;
-  boundaryMessages: string[];
+  boundaryIssues: BoundaryIssue[];
   markerQualityGate: MarkerQualityGateState;
   markerDiagnostics: MarkerReviewDiagnostics;
   repoContractIssues: ReturnType<typeof detectRepoContractIssues>;
@@ -1011,7 +1005,7 @@ function collectReasons(params: {
     code,
     signals,
     analysis,
-    boundaryMessages,
+    boundaryIssues,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,
@@ -1053,7 +1047,7 @@ function collectReasons(params: {
   if (signals.testIdQueryCount > 0) {
     reasons.push(
       createReason(
-        "testid-queries",
+        "test-id-queries",
         "queryQuality",
         "negative",
         Math.min(15, signals.testIdQueryCount * 4),
@@ -1311,19 +1305,20 @@ function collectReasons(params: {
     );
   }
 
-  if (signals.boundaryIssueCount > 0) {
-    for (const [index, message] of boundaryMessages.slice(0, 2).entries()) {
-      reasons.push(
-        createReason(
-          `boundary-issue-${index + 1}`,
-          "boundaryIsolation",
-          "negative",
-          10 - index,
-          message,
-          "advisory"
-        )
-      );
-    }
+  for (const issue of boundaryIssues) {
+    const code = BOUNDARY_REASON_CODES[issue.kind];
+    // The repo contract already carries the helper finding and its deduction.
+    if (code === "helper-assertion") continue;
+    reasons.push(
+      createReason(
+        code,
+        code === "positional-role-query" ? "queryQuality" : "boundaryIsolation",
+        "negative",
+        10,
+        issue.message,
+        "advisory"
+      )
+    );
   }
 
   reasons.push(...mockCompleteness.reasons);
@@ -1332,7 +1327,7 @@ function collectReasons(params: {
     const config = REPO_CONTRACT_REASON_CONFIG[issue.code];
     reasons.push(
       createReason(
-        config.code,
+        issue.code,
         config.dimension,
         "negative",
         config.weight,
@@ -1549,7 +1544,7 @@ export function scoreGeneratedTest(
   } = resolveScoreGeneratedTestOptions(input);
   const markerQualityGate = deriveMarkerQualityGate(markerCoverage);
   const boundaryIssues = analyzeBoundaryIsolation(code);
-  const repoContractIssues = detectRepoContractIssues(code);
+  const repoContractIssues = detectRepoContractIssues(code, boundaryIssues);
   const analysis = analyzeTestCode(code, componentContext);
   const branchCoverage = buildBranchCoverageSignal(
     analysis.itCount,
@@ -1572,7 +1567,7 @@ export function scoreGeneratedTest(
     code,
     signals,
     analysis,
-    boundaryMessages: boundaryIssues.map((issue) => issue.message),
+    boundaryIssues,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,

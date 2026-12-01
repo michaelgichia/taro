@@ -7,6 +7,9 @@ import {
   calculateBoundaryIsolationScore,
 } from "#core/boundary-intelligence.ts";
 import { generateTestFromGroups } from "#core/generator.ts";
+import { REASON_CATALOG } from "#core/reason-catalog.ts";
+import { summarizeRubric } from "#core/rubric.ts";
+import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import {
   boundarySafeSample,
   boundaryUnsafeSample,
@@ -477,6 +480,25 @@ describe("analyzeBoundaryIsolation", () => {
         expect.objectContaining({ kind: "positional-control-selection" }),
       ])
     );
+    const score = scoreTestQuality(code);
+    const { reasons } = summarizeRubric(score);
+    const negativeCodes = reasons
+      .filter(({ impact }) => impact === "negative")
+      .map(({ code }) => code);
+    expect(negativeCodes).toEqual(
+      expect.arrayContaining([
+        "leaf-render-boundary",
+        "inline-hook-mock",
+        "helper-assertion",
+        "protected-ui-boundary-mock",
+        "positional-role-query",
+      ])
+    );
+    expect(negativeCodes).toEqual([...new Set(negativeCodes)]);
+    for (const reason of [...reasons, ...score.families.generation.reasons]) {
+      expect(reason.code).not.toMatch(/-\d+$/u);
+      expect(REASON_CATALOG[reason.code]?.fix).toBeTruthy();
+    }
   });
 });
 

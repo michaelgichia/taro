@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
-import { rubricReasons } from "#core/rubric.ts";
+import { summarizeRubric } from "#core/rubric.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import type { GradeDimensions } from "#types/store.ts";
 
@@ -30,12 +30,14 @@ it.each(files.map((file) => [relative(fixtures, file), file]))(
     const result = scoreTestQuality(readFileSync(file, "utf8"), {
       queryEvidencePolicy: "code-only",
     });
-    const negative = rubricReasons(result).filter(
+    const negative = summarizeRubric(result).reasons.filter(
       (reason) => reason.impact === "negative"
     );
     expect(
       negative.every(({ code }) => Boolean(REASON_CATALOG[code]?.fix))
     ).toBe(true);
+    const titles = negative.map(({ code }) => REASON_CATALOG[code]?.title);
+    expect(titles).toEqual([...new Set(titles)]);
     if (result.overall < 90)
       expect(negative.some(({ weight }) => weight > 0)).toBe(true);
     for (const dimension of Object.keys(

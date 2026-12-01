@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { combineRubricDimensions, rubricReasons } from "#core/rubric.ts";
+import { summarizeRubric } from "#core/rubric.ts";
 import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
@@ -105,7 +105,10 @@ export function makeSnapshotRow(
     evidence?: GradeSnapshotRow["evidence"];
   }
 ): GradeSnapshotRow {
-  const reasons = rubricReasons(record.quality, metadata.migrated);
+  const { dimensions, reasons } = summarizeRubric(
+    record.quality,
+    metadata.migrated
+  );
   return {
     schemaVersion: STORE_FILE_VERSIONS.snapshots,
     snapshotId: computeSnapshotId(
@@ -127,7 +130,7 @@ export function makeSnapshotRow(
     overall: record.quality.overall,
     grade: record.quality.grade,
     requiresReview: record.requiresReview,
-    dimensions: combineRubricDimensions(record.quality),
+    dimensions,
     reasons,
   };
 }

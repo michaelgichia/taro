@@ -1,6 +1,6 @@
 import { gradeExistingTest } from "#core/existing-test-grader.ts";
 import { requiresReview } from "#core/review-policy.ts";
-import { combineRubricDimensions, scoreRubric } from "#core/rubric.ts";
+import { scoreRubric, summarizeRubric } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
 import { scoreGeneratedTest } from "#core/scorer.ts";
 import type {
@@ -20,7 +20,10 @@ export function mergeScoreFamilies(params: {
 }): ScoreResult {
   const { generation, grading, evidence = "code-only" } = params;
   const families = { generation, grading };
-  const rubricDimensions = combineRubricDimensions({ families, overall: 0 });
+  const { dimensions: rubricDimensions } = summarizeRubric({
+    families,
+    overall: 0,
+  });
   const overall = scoreRubric(rubricDimensions);
   const blockers = dedupe([
     ...params.generation.blockers,
