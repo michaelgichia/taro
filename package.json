@@ -1,6 +1,6 @@
 {
   "name": "@tr-rtl/cli",
-  "version": "2.0.1-beta.0",
+  "version": "2.0.0-beta.0",
   "description": "Grade and improve your React Testing Library tests",
   "type": "module",
   "bin": {
