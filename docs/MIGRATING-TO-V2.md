@@ -55,4 +55,4 @@ Existing agent entrypoints still call `__grade`, `__regrade`, `__init`, `__refre
 
 `taro report` now writes `taro-report/` in the package root. If a script uses `--output report.html`, replace it with `--output report` and update any artifact paths to include the whole directory. Passing an HTML filename exits with code 2.
 
-Run `taro report --open` to serve the report on localhost and open the browser. Keep `index.html`, `data.json`, and `_next/` together when hosting it.
+Run `taro report --open` to serve the report on localhost and open the browser. Keep `index.html`, `data.json`, and `_next/` together when hosting it. [Evidence UI guide](EVIDENCE-UI.md)

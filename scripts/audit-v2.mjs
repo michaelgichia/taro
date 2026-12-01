@@ -48,7 +48,7 @@ import {
 } from "./bench-grade.mjs";
 import { makeHistoryFixture } from "./make-history-fixture.mjs";
 
-const completedPhase = 7;
+const completedPhase = 8;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
@@ -96,6 +96,7 @@ const stories = [
   ["UI-6", "Managed rules and measured effect", 7],
   ["UI-7", "Evidence UI static export and browser workflows", 7],
   ["UI-8", "Evidence UI machine state and validation", 7],
+  ["UI-9", "Evidence UI guides and package contents", 8],
 ];
 const checks = new Map();
 
@@ -2967,6 +2968,42 @@ check(
     return { pass: true };
   }
 );
+
+check("UI-9", "Evidence UI guides and package contents", async () => {
+  const { stdout } = await run("pnpm", ["pack", "--json", "--dry-run"], {
+    cwd: repoRoot,
+  });
+  const paths = new Set(JSON.parse(stdout).files.map(({ path }) => path));
+  for (const path of [
+    "docs/EVIDENCE-UI.md",
+    "ui/README.md",
+    "dist/ui/index.html",
+  ]) {
+    assert.ok(paths.has(path), `Package is missing ${path}`);
+  }
+  assert.ok(
+    [...paths].some((path) => /^dist\/ui\/_next\/static\/.*\.js$/u.test(path))
+  );
+  assert.ok(
+    ![...paths].some(
+      (path) =>
+        (path.startsWith("ui/") && path !== "ui/README.md") ||
+        path === "dist/ui/data.json" ||
+        (path.startsWith("dist/ui/") && path.endsWith(".map"))
+    )
+  );
+  const guide = await readFile(join(repoRoot, "docs/EVIDENCE-UI.md"), "utf8");
+  for (const instruction of [
+    "grade --all --coverage coverage/coverage-final.json",
+    "report --output taro-report",
+    "vercel deploy taro-report --prod",
+    "actions/upload-artifact",
+    "protected deployment",
+  ]) {
+    assert.ok(guide.includes(instruction), `Guide is missing ${instruction}`);
+  }
+  return { pass: true };
+});
 
 const only = process.argv[2];
 if (only && !stories.some(([id]) => id === only))
