@@ -178,7 +178,7 @@ export function summarizeRubric(
   const reasons = collectRubricReasons(quality, legacy);
   if (legacy || !quality.families.generation || !quality.families.grading)
     return { dimensions: combineRubricDimensions(quality), reasons };
-  const scored = applyDeductions(reasons, {
+  const scored = applyDeductions(capWeakAssertionDeductions(reasons), {
     queries: 100,
     assertions: 100,
     structure: 100,
@@ -188,6 +188,36 @@ export function summarizeRubric(
     dimensions: roundRubricDimensions(scored.dimensions),
     reasons: scored.reasons,
   };
+}
+
+const weakAssertionCodes = new Set([
+  "visibility-assertions-only",
+  "weak-assertions-only",
+  "presence-only-assertions",
+]);
+
+function isWeakAssertionDeduction(reason: SnapshotReason): boolean {
+  return (
+    reason.dimension === "assertions" &&
+    reason.impact === "negative" &&
+    weakAssertionCodes.has(reason.code)
+  );
+}
+
+function capWeakAssertionDeductions(
+  reasons: SnapshotReason[]
+): SnapshotReason[] {
+  const weights = reasons
+    .filter(isWeakAssertionDeduction)
+    .map(({ weight }) => weight);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const cap = Math.max(0, ...weights) * 1.25;
+  if (total <= cap) return reasons;
+  return reasons.map((reason) =>
+    isWeakAssertionDeduction(reason)
+      ? { ...reason, weight: reason.weight * (cap / total) }
+      : reason
+  );
 }
 
 export function hasTraceableDimensions(

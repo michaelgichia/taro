@@ -50,6 +50,7 @@ const stories = [
   ["1.5", "Every deduction has a reason", 3],
   ["BETA1-1", "One deduction per canonical finding", 7],
   ["BETA1-2", "Stable semantic boundary codes", 7],
+  ["BETA1-3", "Overlap cap for weak assertions", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -221,11 +222,11 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
         : [];
     }
   );
-  const presenceGrade = scores.get("presence-only")?.grade;
+  const presence = scores.get("presence-only");
   const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      files.length === 8 &&
+      files.length === 9 &&
       gold.overall >= 93 &&
       gold.grade === "A" &&
       gold.overall === computed &&
@@ -236,10 +237,11 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
-      ["C", "D", "F"].includes(presenceGrade) &&
+      presence?.overall === 87 &&
+      presence.grade === "B" &&
       noAssertionsGrade === "F" &&
       gapFailures.length === 0,
-    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presenceGrade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presence?.overall}/${presence?.grade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
   };
 });
 
@@ -254,10 +256,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 10)
+  if (files.length !== 11)
     return {
       pass: false,
-      detail: `Expected ten graded RTL fixtures, received ${files.length}`,
+      detail: `Expected eleven graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -295,9 +297,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 11 && tests.numTotalTests === 11,
+    pass: tests.numPassedTests === 12 && tests.numTotalTests === 12,
     detail:
-      "The rubric deduction invariant suite must cover all eleven test fixtures",
+      "The rubric deduction invariant suite must cover all twelve test fixtures",
   };
 });
 
@@ -413,6 +415,61 @@ check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
       !has(standalone, "leaf-render-boundary") &&
       codes.every((code) => !/-\d+$/u.test(code) && REASON_CATALOG[code]?.fix),
     detail: `Expected stable, catalogued boundary reasons. Emitted: ${codes.join(", ")}`,
+  };
+});
+
+check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
+  const folder = join(projectRoot, "weak");
+  const mixedCode = await readFile(
+    new URL("stacked-weak-assertions.test.tsx", rubricFixtures),
+    "utf8"
+  );
+  await mkdir(folder);
+  await Promise.all([
+    writeFile(join(folder, "mixed.test.tsx"), mixedCode),
+    writeFile(
+      join(folder, "visibility.test.tsx"),
+      mixedCode.replaceAll("toBeInTheDocument()", "toBeVisible()")
+    ),
+    writeFile(
+      join(folder, "presence.test.tsx"),
+      mixedCode.replaceAll("toBeVisible()", "toBeInTheDocument()")
+    ),
+  ]);
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "weak",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const mixed = files.find(
+    ({ testFile }) => basename(testFile) === "mixed.test.tsx"
+  );
+  const single = files.filter((file) => file !== mixed);
+  const negative =
+    mixed?.reasons.filter(({ impact }) => impact === "negative") ?? [];
+  const codes = negative.map(({ code }) => code).sort();
+  const loss = negative.reduce((sum, { weight }) => sum + weight, 0);
+  const expected = [
+    "presence-only-assertions",
+    "visibility-assertions-only",
+    "weak-assertions-only",
+  ];
+  return {
+    pass:
+      mixed &&
+      single.length === 2 &&
+      mixed.overall >= Math.min(...single.map(({ overall }) => overall)) - 3 &&
+      codes.join() === expected.join() &&
+      negative.every(
+        ({ dimension, weight }) => dimension === "assertions" && weight > 0
+      ) &&
+      Math.abs(loss - 43.75) < 0.001 &&
+      Math.abs(100 - mixed.dimensions.assertions - loss) <= 0.051,
+    detail: `Mixed score ${mixed?.overall}, single-matcher scores ${single.map(({ overall }) => overall).join(", ")}, assertions loss ${loss}, reasons ${codes.join(", ")}`,
   };
 });
 

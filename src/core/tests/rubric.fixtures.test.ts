@@ -3,11 +3,21 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
+import {
+  combineRubricDimensions,
+  scoreRubric,
+  summarizeRubric,
+} from "#core/rubric.ts";
+import { toGrade } from "#core/score-utils.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 
-function evaluate(name: string) {
+function readFixture(name: string) {
   const root = new URL("../../../tests/fixtures/rubric/", import.meta.url);
-  const code = readFileSync(new URL(`${name}.test.tsx`, root), "utf8");
+  return readFileSync(new URL(`${name}.test.tsx`, root), "utf8");
+}
+
+function evaluate(name: string) {
+  const code = readFixture(name);
   const score = scoreTestQuality(code, { queryEvidencePolicy: "code-only" });
   return {
     score,
@@ -21,7 +31,7 @@ function evaluate(name: string) {
 
 const gold = evaluate("gold").score;
 
-describe("rubric v2 golden fixtures", () => {
+describe("rubric golden fixtures", () => {
   it("scores the gold test in A without review", () => {
     expect(gold.overall).toBeGreaterThanOrEqual(93);
     expect(gold.grade).toBe("A");
@@ -50,14 +60,46 @@ describe("rubric v2 golden fixtures", () => {
     );
   });
 
-  it("grades presence-only assertions at C or below", () => {
+  it("keeps a material deduction for presence-only assertions after capping overlap", () => {
     const { score, reasons } = evaluate("presence-only");
-    expect(["C", "D", "F"]).toContain(score.grade);
+    const uncapped = scoreRubric(combineRubricDimensions(score));
+    expect(["C", "D", "F"]).toContain(toGrade(uncapped));
+    expect(score.overall).toBe(87);
+    expect(score.grade).toBe("B");
     expect(
       reasons.some(({ code }) =>
         ["presence-only-assertions", "weak-assertions-only"].includes(code)
       )
     ).toBe(true);
+  });
+
+  it("caps overlapping visibility and presence deductions while keeping each reason", () => {
+    const code = readFixture("stacked-weak-assertions");
+    const score = (text: string) =>
+      scoreTestQuality(text, { queryEvidencePolicy: "code-only" });
+    const mixed = score(code);
+    const visibilityOnly = score(
+      code.replaceAll("toBeInTheDocument()", "toBeVisible()")
+    );
+    const presenceOnly = score(
+      code.replaceAll("toBeVisible()", "toBeInTheDocument()")
+    );
+    const negatives = summarizeRubric(mixed).reasons.filter(
+      ({ impact }) => impact === "negative"
+    );
+    expect(negatives.map(({ code }) => code).sort()).toEqual([
+      "presence-only-assertions",
+      "visibility-assertions-only",
+      "weak-assertions-only",
+    ]);
+    expect(negatives.every(({ weight }) => weight > 0)).toBe(true);
+    expect(negatives.reduce((sum, { weight }) => sum + weight, 0)).toBeCloseTo(
+      43.75
+    );
+    const overallCapMargin = Math.ceil(35 * 0.25 * 0.3);
+    expect(mixed.overall).toBeGreaterThanOrEqual(
+      Math.min(visibilityOnly.overall, presenceOnly.overall) - overallCapMargin
+    );
   });
 
   it("grades a test with no assertions F and requires review", () => {
