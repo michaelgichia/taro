@@ -3,6 +3,7 @@ import * as t from "@babel/types";
 
 import {
   getCalleeName,
+  getExpectMatcherName,
   getJsxName,
   getStringLiteralValue,
   walkBabelAst as walk,
@@ -13,7 +14,10 @@ import {
   getSupportedTestingLibraryQueryFamily,
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
-import { detectRepoContractIssues } from "#core/repo-contracts.ts";
+import {
+  detectRepoContractIssues,
+  formatRepoContractReason,
+} from "#core/repo-contracts.ts";
 import {
   affectedShare,
   applyDeductions,
@@ -74,9 +78,32 @@ const VISIBILITY_ASSERTION_MATCHERS = new Set(["toBeVisible"]);
 const QUERY_CHECKPOINT_REGEX = /taro-query-checkpoint:/g;
 const ROLE_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByRole\s*\(/g;
 const TEST_ID_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByTestId\s*\(/g;
+const RTL_QUERY_REGEX =
+  /\b(?:get|query|find)(?:All)?By(?:Role|LabelText|PlaceholderText|Text|AltText|Title|DisplayValue|TestId)\s*\(/g;
+const LAYOUT_QUERY_REGEX = /\bquerySelector(?:All)?\s*\(|\.closest\s*\(/g;
 const BOUNDARY_WARNING_REGEX = /taro-boundary-warning:/g;
 const TEST_BLOCK_REGEX = /\b(?:it|test)\s*\(/g;
-const FIRE_EVENT_REGEX = /\bfireEvent\b/g;
+const FIRE_EVENT_REGEX = /\bfireEvent(?:\.\w+)?\s*\(/g;
+const USER_EVENT_ACTIONS = new Set([
+  "clear",
+  "click",
+  "copy",
+  "cut",
+  "dblClick",
+  "deselectOptions",
+  "hover",
+  "keyboard",
+  "paste",
+  "pointer",
+  "selectOptions",
+  "tab",
+  "tripleClick",
+  "type",
+  "unhover",
+  "upload",
+]);
+const USER_EVENT_REGEX =
+  /\b(?:user|userEvent)\.(?:clear|click|copy|cut|dblClick|deselectOptions|hover|keyboard|paste|pointer|selectOptions|tab|tripleClick|type|unhover|upload)\s*\(/g;
 const TEST_MODIFIERS = new Set([
   "concurrent",
   "each",
@@ -96,6 +123,7 @@ interface TestBlockMetrics {
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
   implementationDetailAssertionCount: number;
+  inlineRenderSignatures: string[];
 }
 
 interface DescribeBlockMetrics {
@@ -110,18 +138,24 @@ export interface ScenarioAssertions {
   hasRecognizedAssertion: boolean;
 }
 
-interface TestCodeAnalysis extends ScenarioAssertions {
+export interface TestCodeAnalysis extends ScenarioAssertions {
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
   testIdQueryCountFromCode: number;
+  queryCount: number;
+  layoutQueryCount: number;
+  assertionCount: number;
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
+  weakOnlyTestCount: number;
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
   implementationDetailAssertionCount: number;
   fireEventCount: number;
+  interactionCount: number;
+  inlineFixtureBlockCount: number;
   hasBasePropsConstant: boolean;
   hasOverrideRenderHelper: boolean;
   duplicatedInlineRenderCount: number;
@@ -268,33 +302,6 @@ function parseCode(code: string): t.File | null {
   } catch {
     return null;
   }
-}
-
-function extractMatcherName(node: t.CallExpression): string | null {
-  let callee = node.callee;
-  if (!t.isMemberExpression(callee)) {
-    return null;
-  }
-
-  const matcherName =
-    !callee.computed && t.isIdentifier(callee.property)
-      ? callee.property.name
-      : t.isStringLiteral(callee.property)
-        ? callee.property.value
-        : null;
-  if (!matcherName) {
-    return null;
-  }
-
-  let object: t.Expression | t.Super = callee.object;
-  while (t.isMemberExpression(object)) {
-    object = object.object;
-  }
-
-  return t.isCallExpression(object) &&
-    t.isIdentifier(object.callee, { name: "expect" })
-    ? matcherName
-    : null;
 }
 
 function isTestBlockCallee(callee: t.Node): boolean {
@@ -463,7 +470,9 @@ function getInlineRenderPropsSignature(
 }
 
 function collectTestBlockMetrics(
-  callback: t.FunctionExpression | t.ArrowFunctionExpression
+  callback: t.FunctionExpression | t.ArrowFunctionExpression,
+  code: string,
+  componentDisplayName?: string
 ): TestBlockMetrics {
   const metrics: TestBlockMetrics = {
     expectCallCount: 0,
@@ -472,6 +481,7 @@ function collectTestBlockMetrics(
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
     implementationDetailAssertionCount: 0,
+    inlineRenderSignatures: [],
   };
 
   walk(callback.body, (candidate) => {
@@ -482,7 +492,14 @@ function collectTestBlockMetrics(
     if (t.isIdentifier(candidate.callee, { name: "expect" })) {
       metrics.expectCallCount += 1;
     }
-    const matcherName = extractMatcherName(candidate);
+    const signature = getInlineRenderPropsSignature(
+      candidate,
+      code,
+      componentDisplayName
+    );
+    if (signature) metrics.inlineRenderSignatures.push(signature);
+
+    const matcherName = getExpectMatcherName(candidate);
     if (!matcherName) {
       return;
     }
@@ -586,22 +603,29 @@ export function analyzeTestCode(
         implementationDetailAssertionCount >
         0 || /\.toHaveBeenCalled(?:Times|Once)?\s*\(/u.test(code);
     const itCount = countMatches(code, TEST_BLOCK_REGEX);
+    const fireEventCount = countMatches(code, FIRE_EVENT_REGEX);
     return {
       describeCount: countMatches(code, /\bdescribe\s*\(/g),
       itCount,
       roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
       testIdQueryCountFromCode: countMatches(code, TEST_ID_QUERY_REGEX),
+      queryCount: countMatches(code, RTL_QUERY_REGEX),
+      layoutQueryCount: countMatches(code, LAYOUT_QUERY_REGEX),
+      assertionCount: countMatches(code, /\bexpect\s*\(/g),
       strongAssertionCount,
       presenceAssertionCount,
       visibilityAssertionCount,
       implementationDetailAssertionCount,
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
+      weakOnlyTestCount: 0,
       assertionBlockCount: itCount,
       genericMockOnlyTestCount: 0,
       unverifiedScenarioCount: hasRecognizedAssertion ? 0 : itCount,
       hasRecognizedAssertion,
-      fireEventCount: countMatches(code, FIRE_EVENT_REGEX),
+      fireEventCount,
+      interactionCount: fireEventCount + countMatches(code, USER_EVENT_REGEX),
+      inlineFixtureBlockCount: 0,
       hasBasePropsConstant: /\bconst\s+BASE_PROPS\b/u.test(code),
       hasOverrideRenderHelper:
         /Partial\s*</u.test(code) && /\.\.\.overrides/u.test(code),
@@ -614,14 +638,40 @@ export function analyzeTestCode(
   const testBlocks: TestBlockMetrics[] = [];
   const describeBlocks: DescribeBlockMetrics[] = [];
   const mockTargets = new Set<string>();
-  const inlineRenderSignatures = new Set<string>();
+  const userEventImports = new Set(["userEvent"]);
+  const userEventSetups = new Map<string, string>();
+  const potentialUserInteractions = new Map<string, number>();
   let describeCount = 0;
   let itCount = 0;
   let fireEventCount = 0;
+  let queryCount = 0;
+  let layoutQueryCount = 0;
+  let assertionCount = 0;
   let hasBasePropsConstant = false;
   let hasOverrideRenderHelper = false;
 
   walk(ast, (candidate) => {
+    if (
+      t.isImportDeclaration(candidate) &&
+      candidate.source.value === "@testing-library/user-event"
+    ) {
+      for (const specifier of candidate.specifiers)
+        userEventImports.add(specifier.local.name);
+    }
+    if (
+      t.isVariableDeclarator(candidate) &&
+      t.isIdentifier(candidate.id) &&
+      t.isCallExpression(candidate.init)
+    ) {
+      const { callee } = candidate.init;
+      if (
+        t.isMemberExpression(callee) &&
+        t.isIdentifier(callee.object) &&
+        getCalleeName(callee) === "setup"
+      ) {
+        userEventSetups.set(candidate.id.name, callee.object.name);
+      }
+    }
     if (
       t.isVariableDeclarator(candidate) &&
       t.isIdentifier(candidate.id, { name: "BASE_PROPS" })
@@ -659,7 +709,13 @@ export function analyzeTestCode(
       const callback = getCallbackFunction(candidate);
       if (callback) {
         itCount += 1;
-        testBlocks.push(collectTestBlockMetrics(callback));
+        testBlocks.push(
+          collectTestBlockMetrics(
+            callback,
+            code,
+            componentContext.componentDisplayName
+          )
+        );
       }
       return;
     }
@@ -668,20 +724,43 @@ export function analyzeTestCode(
       fireEventCount += 1;
     }
 
+    const name = getCalleeName(candidate.callee) ?? "";
+    if (getSupportedTestingLibraryQueryFamily(name)) queryCount += 1;
+    if (
+      name === "querySelector" ||
+      name === "querySelectorAll" ||
+      (name === "closest" && t.isMemberExpression(candidate.callee))
+    )
+      layoutQueryCount += 1;
+    if (t.isIdentifier(candidate.callee, { name: "expect" }))
+      assertionCount += 1;
+
+    if (
+      USER_EVENT_ACTIONS.has(name) &&
+      t.isMemberExpression(candidate.callee) &&
+      t.isIdentifier(candidate.callee.object)
+    ) {
+      const receiver = candidate.callee.object.name;
+      potentialUserInteractions.set(
+        receiver,
+        (potentialUserInteractions.get(receiver) ?? 0) + 1
+      );
+    }
+
     const mockTarget = getMockTarget(candidate);
     if (mockTarget) {
       mockTargets.add(mockTarget);
     }
-
-    const inlineRenderSignature = getInlineRenderPropsSignature(
-      candidate,
-      code,
-      componentContext.componentDisplayName
-    );
-    if (inlineRenderSignature) {
-      inlineRenderSignatures.add(inlineRenderSignature);
-    }
   });
+
+  const userEventReceivers = new Set([...userEventImports, "user"]);
+  for (const [receiver, factory] of userEventSetups) {
+    if (userEventImports.has(factory)) userEventReceivers.add(receiver);
+  }
+  let interactionCount = fireEventCount;
+  for (const receiver of userEventReceivers) {
+    interactionCount += potentialUserInteractions.get(receiver) ?? 0;
+  }
 
   const strongAssertionCount = testBlocks.reduce(
     (total, block) => total + block.strongAssertionCount,
@@ -701,6 +780,9 @@ export function analyzeTestCode(
   );
   let unverifiedScenarioCount = 0;
   let genericMockOnlyTestCount = 0;
+  let weakOnlyTestCount = 0;
+  let visibilityOnlyTestCount = 0;
+  let presenceOnlyTestCount = 0;
   // A block can contribute to only one of these findings.
   for (const block of testBlocks) {
     const recognized =
@@ -713,6 +795,15 @@ export function analyzeTestCode(
       unverifiedScenarioCount += 1;
     } else if (block.genericMockCallCount === block.expectCallCount) {
       genericMockOnlyTestCount += 1;
+    } else if (
+      block.presenceAssertionCount + block.visibilityAssertionCount ===
+      block.expectCallCount
+    ) {
+      weakOnlyTestCount += 1;
+      if (block.visibilityAssertionCount === block.expectCallCount)
+        visibilityOnlyTestCount += 1;
+      if (block.presenceAssertionCount === block.expectCallCount)
+        presenceOnlyTestCount += 1;
     }
   }
 
@@ -721,34 +812,30 @@ export function analyzeTestCode(
     itCount,
     roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
     testIdQueryCountFromCode: countMatches(code, TEST_ID_QUERY_REGEX),
+    queryCount,
+    layoutQueryCount,
+    assertionCount,
     strongAssertionCount,
     presenceAssertionCount,
     visibilityAssertionCount,
     implementationDetailAssertionCount,
-    visibilityOnlyTestCount: testBlocks.filter((block) => {
-      return (
-        block.visibilityAssertionCount > 0 &&
-        block.strongAssertionCount === 0 &&
-        block.presenceAssertionCount === 0 &&
-        block.implementationDetailAssertionCount === 0
-      );
-    }).length,
-    presenceOnlyTestCount: testBlocks.filter((block) => {
-      return (
-        block.presenceAssertionCount > 0 &&
-        block.strongAssertionCount === 0 &&
-        block.visibilityAssertionCount === 0 &&
-        block.implementationDetailAssertionCount === 0
-      );
-    }).length,
+    visibilityOnlyTestCount,
+    presenceOnlyTestCount,
+    weakOnlyTestCount,
     assertionBlockCount: testBlocks.length,
     unverifiedScenarioCount,
     genericMockOnlyTestCount,
     hasRecognizedAssertion: unverifiedScenarioCount < testBlocks.length,
     fireEventCount,
+    interactionCount,
+    inlineFixtureBlockCount: testBlocks.filter(
+      ({ inlineRenderSignatures }) => inlineRenderSignatures.length > 0
+    ).length,
     hasBasePropsConstant,
     hasOverrideRenderHelper,
-    duplicatedInlineRenderCount: inlineRenderSignatures.size,
+    duplicatedInlineRenderCount: new Set(
+      testBlocks.flatMap(({ inlineRenderSignatures }) => inlineRenderSignatures)
+    ).size,
     mockTargets,
     hasStandaloneUtilityDescribe: collectDescribeBlocks(
       code,
@@ -1069,6 +1156,7 @@ function collectReasons(params: {
   signals: ScoreSignals;
   analysis: TestCodeAnalysis;
   boundaryIssues: BoundaryIssue[];
+  markerCoverage: MarkerCoverageTotals;
   markerQualityGate: MarkerQualityGateState;
   markerDiagnostics: MarkerReviewDiagnostics;
   repoContractIssues: ReturnType<typeof detectRepoContractIssues>;
@@ -1083,6 +1171,7 @@ function collectReasons(params: {
     signals,
     analysis,
     boundaryIssues,
+    markerCoverage,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,
@@ -1122,36 +1211,36 @@ function collectReasons(params: {
   }
 
   if (signals.testIdQueryCount > 0) {
+    const queryCount =
+      analysis.queryCount + analysis.layoutQueryCount + queryResults.length;
     reasons.push(
       createReason(
         "test-id-queries",
         "queryQuality",
         "negative",
-        Math.min(15, signals.testIdQueryCount * 4),
-        `${signals.testIdQueryCount} test-id query(ies) remain in the test.`,
+        15 * affectedShare(signals.testIdQueryCount, queryCount),
+        `${signals.testIdQueryCount} of ${queryCount} queries use test IDs.`,
         "advisory"
       )
     );
   }
 
   if (queryResults.length > 0) {
-    const weight = queryResults.reduce((sum, query) => {
+    const weights = queryResults.map((query) => {
       const family = getSupportedTestingLibraryQueryFamily(query.method);
-      return sum + (family ? (QUERY_WEIGHTS[family] ?? 0.2) : 0.2);
-    }, 0);
-    const deduction = Math.max(
-      0,
-      Math.round((1 - weight / queryResults.length) * 100) -
-        Math.min(15, signals.testIdQueryCount * 4)
-    );
+      return family === "ByTestId" ? 1 : family ? QUERY_WEIGHTS[family] : 0.2;
+    });
+    const weight = weights.reduce((sum, value) => sum + value, 0);
+    const deduction = Math.round((1 - weight / weights.length) * 100);
     if (deduction > 0) {
+      const affected = weights.filter((value) => value < 1).length;
       reasons.push(
         createReason(
           "recorded-query-stability",
           "queryQuality",
           "negative",
           deduction,
-          "Some recorded queries use less stable selectors than queries by accessible role and name.",
+          `${affected} of ${weights.length} recorded queries receive lower stability weights.`,
           "advisory"
         )
       );
@@ -1176,25 +1265,29 @@ function collectReasons(params: {
         "visibility-assertions-only",
         "assertionSpecificity",
         "negative",
-        10,
-        `${signals.visibilityOnlyTestCount} test block(s) rely only on toBeVisible(), which behaves like a presence check for always-rendered elements.`,
+        10 *
+          affectedShare(
+            signals.visibilityOnlyTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${signals.visibilityOnlyTestCount} of ${analysis.assertionBlockCount} test blocks assert only visibility.`,
         "advisory"
       )
     );
   }
 
-  if (
-    signals.strongAssertionCount === 0 &&
-    analysis.implementationDetailAssertionCount === 0 &&
-    (signals.presenceAssertionCount > 0 || signals.visibilityAssertionCount > 0)
-  ) {
+  if (analysis.weakOnlyTestCount > 0) {
     reasons.push(
       createReason(
         "weak-assertions-only",
         "assertionSpecificity",
         "negative",
-        60,
-        "Assertions rely on generic presence or visibility checks instead of stronger user-visible expectations.",
+        60 *
+          affectedShare(
+            analysis.weakOnlyTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.weakOnlyTestCount} of ${analysis.assertionBlockCount} test blocks use only weak presence or visibility checks.`,
         "advisory"
       )
     );
@@ -1235,8 +1328,12 @@ function collectReasons(params: {
         "implementation-detail-assertions",
         "assertionSpecificity",
         "negative",
-        40,
-        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
+        40 *
+          affectedShare(
+            analysis.implementationDetailAssertionCount,
+            analysis.assertionCount
+          ),
+        `${analysis.implementationDetailAssertionCount} of ${analysis.assertionCount} assertions check classes or styles.`,
         "advisory"
       )
     );
@@ -1344,8 +1441,12 @@ function collectReasons(params: {
         "hardcoded-fixture",
         "testStructure",
         "negative",
-        10,
-        "The suite duplicates inline render prop sets instead of reusing BASE_PROPS plus overrides.",
+        10 *
+          affectedShare(
+            analysis.inlineFixtureBlockCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.inlineFixtureBlockCount} of ${analysis.assertionBlockCount} test blocks use inline render props without a shared fixture.`,
         "advisory"
       )
     );
@@ -1357,8 +1458,9 @@ function collectReasons(params: {
         "fire-event-usage",
         "testStructure",
         "negative",
-        componentContext.componentEventHandlerCount > 0 ? 70 : 60,
-        "The suite uses fireEvent where userEvent-level interactions are expected.",
+        (componentContext.componentEventHandlerCount > 0 ? 70 : 60) *
+          affectedShare(signals.fireEventCount, analysis.interactionCount),
+        `fireEvent is used for ${signals.fireEventCount} of ${analysis.interactionCount} interactions.`,
         "advisory"
       )
     );
@@ -1405,8 +1507,11 @@ function collectReasons(params: {
         issue.code,
         config.dimension,
         "negative",
-        config.weight,
-        issue.message,
+        config.weight *
+          (issue.scope
+            ? affectedShare(issue.scope.affected, issue.scope.total)
+            : 1),
+        formatRepoContractReason(issue),
         config.severity
       )
     );
@@ -1446,13 +1551,15 @@ function collectReasons(params: {
   }
 
   if (markerDiagnostics.placementCorrections > 0) {
+    const corrected = markerDiagnostics.placementCorrections;
+    const markers = Math.max(corrected, markerCoverage.detected);
     reasons.push(
       createReason(
         "marker-placement-corrections",
         "boundaryIsolation",
         "negative",
-        14,
-        `${markerDiagnostics.placementCorrections} marker assertion placement correction(s) were needed to align checkpoints with the anchored scenario.`,
+        14 * affectedShare(corrected, markers),
+        `${corrected} of ${markers} assertion markers needed a placement correction.`,
         "advisory"
       )
     );
@@ -1644,6 +1751,7 @@ export function scoreGeneratedTest(
     signals,
     analysis,
     boundaryIssues,
+    markerCoverage,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,

@@ -54,6 +54,7 @@ const stories = [
   ["BETA1-2", "Stable semantic boundary codes", 7],
   ["BETA1-3", "Overlap cap for weak assertions", 7],
   ["BETA1-5", "Scenario assertions and scoped deductions", 7],
+  ["BETA1-6", "Advisory deductions reflect affected share", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -234,7 +235,7 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
   const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      scores.size === 11 &&
+      scores.size === 13 &&
       gold.overall >= 93 &&
       gold.grade === "A" &&
       gold.overall === computed &&
@@ -264,10 +265,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 13)
+  if (files.length !== 15)
     return {
       pass: false,
-      detail: `Expected thirteen graded RTL fixtures, received ${files.length}`,
+      detail: `Expected fifteen graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -305,9 +306,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 14 && tests.numTotalTests === 14,
+    pass: tests.numPassedTests === 16 && tests.numTotalTests === 16,
     detail:
-      "The rubric deduction invariant suite must cover all fourteen test fixtures",
+      "The rubric deduction invariant suite must cover all sixteen test fixtures",
   };
 });
 
@@ -560,6 +561,48 @@ check(
         isOneOfThree(reason(mixed, unverified)),
       detail: `Mock ${mock?.overall}/${mock?.grade}, partial ${partial?.overall}/${partial?.grade}, no assertions ${none?.overall}/${none?.grade}, mixed findings ${JSON.stringify(mixed?.reasons.filter(({ code }) => code === generic || code === unverified))}, conflicts ${conflicts.join(", ") || "none"}`,
     };
+  }
+);
+
+check(
+  "BETA1-6",
+  "Advisory deductions reflect affected share",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const pairs = [
+      [
+        "fire-event",
+        "fire-event-usage",
+        "1 of 6 interactions",
+        "4 of 4 interactions",
+      ],
+      [
+        "dom-traversal",
+        "layout-coupled-selectors",
+        "1 of 7 queries",
+        "3 of 7 queries",
+      ],
+    ];
+    const failures = pairs.flatMap(([name, code, singleShare, suiteShare]) => {
+      const full = scores.get(name);
+      const single = scores.get(`${name}-single`);
+      const find = (file) =>
+        file?.reasons.find(
+          (reason) => reason.code === code && reason.impact === "negative"
+        );
+      const singleReason = find(single);
+      const fullReason = find(full);
+      return single?.overall - full?.overall >= 5 &&
+        singleReason?.message.includes(singleShare) &&
+        fullReason?.message.includes(suiteShare) &&
+        singleReason.weight > 0 &&
+        singleReason.weight < fullReason.weight
+        ? []
+        : [
+            `${name} ${full?.overall} → ${single?.overall}, ${fullReason?.message} ${singleReason?.message}`,
+          ];
+    });
+    return { pass: failures.length === 0, detail: failures.join(" | ") };
   }
 );
 

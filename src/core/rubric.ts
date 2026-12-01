@@ -122,7 +122,12 @@ const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
 };
 
 // These measured findings use their full normalized weight in the hybrid rubric.
-const fullAnalyzerWeights = new Set(["unverified-scenario"]);
+const fullAnalyzerWeights = new Set([
+  "fire-event-usage",
+  "implementation-detail-assertions",
+  "layout-coupled-selectors",
+  "unverified-scenario",
+]);
 
 function collectRubricReasons(
   { families }: Pick<TaroGeneratedTestRecord["quality"], "families">,

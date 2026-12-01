@@ -1,7 +1,11 @@
 import * as babelParser from "@babel/parser";
 import * as t from "@babel/types";
 
-import { walkBabelAst as walk } from "#core/babel-utils.ts";
+import {
+  getCalleeName,
+  getExpectMatcherName,
+  walkBabelAst as walk,
+} from "#core/babel-utils.ts";
 import { analyzeBoundaryIsolation } from "#core/boundary-intelligence.ts";
 
 type RepoContractIssueCode =
@@ -23,6 +27,13 @@ type RepoContractIssueCode =
 interface RepoContractIssue {
   code: RepoContractIssueCode;
   message: string;
+  scope?: { affected: number; total: number; description: string };
+}
+
+export function formatRepoContractReason(issue: RepoContractIssue): string {
+  return issue.scope
+    ? `${issue.scope.description} ${issue.message}`
+    : issue.message;
 }
 
 const ISSUE_MESSAGES: Record<RepoContractIssueCode, string> = {
@@ -62,10 +73,6 @@ const DETECTORS: Array<[RepoContractIssueCode, RegExp]> = [
     /\bexpect\s*\(\s*(?:await\s+)?(?:screen|within\([^)]*\)|[a-zA-Z_$][\w$]*\.(?:getBy|findBy|queryBy))/m,
   ],
   [
-    "loose-payload",
-    /toHaveBeenCalledWith\s*\([\s\S]*expect\.(?:any|anything)\s*\(/,
-  ],
-  [
     "shared-mutable-mock-state",
     /const\s+\w+\s*=\s*\{[\s\S]*?\bbeforeEach\s*\([\s\S]*?\b\w+\.\w+\s*=/,
   ],
@@ -76,10 +83,6 @@ const DETECTORS: Array<[RepoContractIssueCode, RegExp]> = [
   [
     "manual-dom-repair",
     /afterEach\s*\([\s\S]*cleanup\s*\([\s\S]*document\.body\./,
-  ],
-  [
-    "regex-text-matcher",
-    /(?:getByText|findByText|queryByText)\s*\(\s*\/.*\/[gimsuy]*\s*[),]/,
   ],
   [
     "mixed-reset-boundary",
@@ -582,10 +585,97 @@ function hasOverloadedHoistedState(ast: t.File | null): boolean {
   return overloaded;
 }
 
+function hasLoosePayloadMatcher(argument: t.Node): boolean {
+  let loose = false;
+  walk(argument, (node) => {
+    if (!t.isCallExpression(node) || !t.isMemberExpression(node.callee)) return;
+    if (
+      t.isIdentifier(node.callee.object, { name: "expect" }) &&
+      ["any", "anything"].includes(getCalleeName(node.callee) ?? "")
+    )
+      loose = true;
+  });
+  return loose;
+}
+
+function detectMatcherIssues(
+  code: string,
+  ast: t.File | null
+): RepoContractIssue[] {
+  let textQueries = 0;
+  let regexQueries = 0;
+  let payloadAssertions = 0;
+  let loosePayloadAssertions = 0;
+  if (ast) {
+    walk(ast, (node) => {
+      if (!t.isCallExpression(node)) return;
+      if (
+        /^(?:get|find|query)(?:All)?ByText$/u.test(
+          getCalleeName(node.callee) ?? ""
+        )
+      ) {
+        textQueries += 1;
+        if (t.isRegExpLiteral(node.arguments[0])) regexQueries += 1;
+      }
+      if (
+        /^toHaveBeen(?:Nth|Last)?CalledWith$/u.test(
+          getExpectMatcherName(node) ?? ""
+        )
+      ) {
+        payloadAssertions += 1;
+        if (node.arguments.some(hasLoosePayloadMatcher))
+          loosePayloadAssertions += 1;
+      }
+    });
+  } else {
+    textQueries = (code.match(/\b(?:get|find|query)(?:All)?ByText\s*\(/g) ?? [])
+      .length;
+    regexQueries = (
+      code.match(
+        /\b(?:get|find|query)(?:All)?ByText\s*\(\s*\/[^\n]*?\/[dgimsuvy]*\s*[),]/g
+      ) ?? []
+    ).length;
+    payloadAssertions = (
+      code.match(/\.toHaveBeen(?:Nth|Last)?CalledWith\s*\(/g) ?? []
+    ).length;
+    loosePayloadAssertions = (
+      code.match(
+        /\.toHaveBeen(?:Nth|Last)?CalledWith\s*\((?:(?!\.toHaveBeen(?:Nth|Last)?CalledWith)[^;])*?\bexpect\.(?:any|anything)\s*\(/gs
+      ) ?? []
+    ).length;
+  }
+
+  const issues: RepoContractIssue[] = [];
+  if (regexQueries > 0) {
+    issues.push({
+      code: "regex-text-matcher",
+      message: ISSUE_MESSAGES["regex-text-matcher"],
+      scope: {
+        affected: regexQueries,
+        total: textQueries,
+        description: `${regexQueries} of ${textQueries} text queries use a regex.`,
+      },
+    });
+  }
+  if (loosePayloadAssertions > 0) {
+    issues.push({
+      code: "loose-payload",
+      message: ISSUE_MESSAGES["loose-payload"],
+      scope: {
+        affected: loosePayloadAssertions,
+        total: payloadAssertions,
+        description: `${loosePayloadAssertions} of ${payloadAssertions} payload assertions use loose matchers.`,
+      },
+    });
+  }
+  return issues;
+}
+
 export function detectRepoContractIssues(
   code: string,
-  boundaryIssues: ReturnType<typeof analyzeBoundaryIsolation> =
-    analyzeBoundaryIsolation(code)
+  boundaryIssues: ReturnType<
+    typeof analyzeBoundaryIsolation
+  > = analyzeBoundaryIsolation(code)
 ): RepoContractIssue[] {
   const issues: RepoContractIssue[] = [];
   const ast = parseCode(code);
@@ -638,5 +728,5 @@ export function detectRepoContractIssues(
     });
   }
 
-  return issues;
+  return [...issues, ...detectMatcherIssues(code, ast)];
 }

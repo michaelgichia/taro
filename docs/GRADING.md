@@ -17,7 +17,7 @@ Rubric v3 combines generation and existing-test signals. Each scoring dimension 
 
 `overall = round(queries * 0.25 + assertions * 0.30 + structure * 0.20 + boundaries * 0.25)`
 
-The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer contributes half that scale before deduplication. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
+The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer normally contributes half that scale before deduplication. Calibrated findings with a full normalized analyzer weight use that weight directly. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
 ### A. Query Quality
 
@@ -59,6 +59,25 @@ Rewards mock contracts that match the real repo. Penalizes drift.
 - Flags shared mutable state controlling mock behavior (e.g. a `let outcome = ...` toggled in `beforeEach`, or a `vi.hoisted(() => ({...}))` factory carrying state)
 - Flags `afterEach(cleanup)` blocks that also touch `document.body` — that's the test patching over a leak in the component or portal layer
 - Flags component mocks that reimplement behavior instead of asserting the contract shape
+
+## Deductions that scale by share
+
+For the findings below, Taro multiplies the full deduction by `clamp(share * 2, 0.4, 1)`. Share is the number of affected items divided by the total of that kind. A finding costs at least 40% of its full deduction, and affecting half or more of the items costs the full amount. The reason includes both counts.
+
+| Finding | Share unit |
+| --- | --- |
+| `fire-event-usage` | `fireEvent` calls among `fireEvent` and `userEvent` interactions |
+| `regex-text-matcher` | Text queries using a regex among all Testing Library text queries |
+| `loose-payload` | Call-payload assertions using an asymmetric loose matcher among all call-payload assertions |
+| `implementation-detail-assertions` | Class or style assertions among all `expect()` calls |
+| `layout-coupled-selectors` | DOM traversal calls among DOM traversal and Testing Library queries |
+| `test-id-queries`, `placeholder-queries` | Queries of the named kind among DOM traversal and Testing Library queries, with Recorder queries included for recorded test-ID scoring |
+| `presence-only-assertions`, `weak-assertions-only`, `visibility-assertions-only` | Test blocks limited to the named kinds of checks among all test blocks |
+| `hardcoded-fixture` | Test blocks with inline render props among all test blocks, when the file repeats inline fixture setup |
+| `unverified-scenario`, `generic-mock-call-assertions` | Test blocks in the respective assertion category among all test blocks |
+| `marker-placement-corrections` | Corrected assertion markers among detected assertion markers |
+
+`recorded-query-stability` already uses a weighted average across recorded queries. The dedicated test-ID reason accounts for test-ID queries in that average.
 
 ## Grade letter and review gate
 

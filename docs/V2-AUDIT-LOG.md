@@ -33,6 +33,7 @@
 | Beta fix 3 (BETA1-3) | PASS | Disabling the cap restored a 70-point assertions deduction and emitted `FAIL BETA1-3` with exit 1. Restoring the cap reduced the deduction to 43.75 while retaining all three reasons. | Beta fix 3 |
 | Beta fix 4 (BETA1-4) | PASS | Changing the transition label made the browser fail to find the heading after both file counts rendered. The audit emitted `FAIL BETA1-4` with exit 1. | Beta fix 4 |
 | Beta calibration 1 (BETA1-5) | PASS | Removing `toHaveBeenCalled` from recognized mock-call matchers made the negative-path fixture score 89 with `unverified-scenario` and emitted `FAIL BETA1-5`. Restoring the matcher returned the fixture to 92 and kept the unverified-block and no-assertions fixtures at 89 (B) and 54 (F). | Calibration 1 |
+| Beta calibration 2 (BETA1-6) | PASS | Charging the full FireEvent weight for one of six interactions made the single-occurrence and whole-suite fixtures tie at 88 and emitted `FAIL BETA1-6`. Restoring the share produced 95 versus 88 for FireEvent and 92 versus 83 for DOM traversal. | Calibration 2 |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
 

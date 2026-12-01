@@ -29,6 +29,8 @@
 | Beta fix 4 | The weekly overview groups points by rubric version, labels the transition from the first retained grade date, and displays the file count next to each mean. | Scores across rubric versions are incomparable, and the weekly population can differ even within one rubric. |
 | Beta calibration 1 | The scenario and generic mock-call deductions use the amended block-share formula. The full structure deduction for an unverified file is 80 points. The two analyzers publish one `no-assertions` blocker in place of separate file-level absence reasons. | A mock-call contract verifies its scenario. The per-block classification reserves the unverified deduction for blocks with no recognized checks. |
 | Beta calibration 1 audit coverage | Audit 1.1 rubric fixture count 9 → 11. Audit 1.5 graded RTL fixture count 11 → 13 and invariant cases 12 → 14. | Covers the two new scenario fixtures. Existing score expectations are unchanged in Part 1. |
+| Beta calibration 2 | Count-based findings report the affected share. FireEvent, traversal, and implementation-detail findings use their full normalized analyzer weight before applying the share. Regex and loose payload findings keep their existing full hybrid deductions at this step. | Full normalized weights distinguish the whole-suite cases from a single occurrence and maintain the existing minimum gaps until the absolute bands are applied. |
+| Beta calibration 2 audit coverage | Audit 1.1 rubric fixture count 11 → 13. Audit 1.5 graded RTL fixture count 13 → 15 and invariant cases 14 → 16. | Covers the new single-occurrence fixtures. Existing score expectations are unchanged in Part 2. |
 
 ## Duplicate detection pairs
 
