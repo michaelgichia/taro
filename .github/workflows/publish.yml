@@ -58,14 +58,21 @@ jobs:
       # npm 11.5.1. Node 22.14 ships with npm 10.x, which signs provenance
       # but never sends an auth header — npm then returns 404 disguising 403.
       - name: Upgrade npm for Trusted Publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@11
+
 
       # Use `npm publish` (not `pnpm publish`) because npm Trusted Publishing
       # requires the npm CLI to perform the OIDC token exchange with the
       # registry. `pnpm publish` skips that exchange and tries to PUT with no
       # real auth, which npm rejects with a 404 disguising 403.
       - name: Publish package
-        run: npm publish --provenance --access public
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --provenance --access public --tag next
+          else
+            npm publish --provenance --access public
+          fi
 
       - name: Post changelog to release issue
         if: success()
