@@ -56,3 +56,9 @@
 | Same code in both | `component-mock-reimplementation`, `duplicate-const-source`, `dynamic-prop-shape-dispatcher`, `generic-component-contract`, `implementation-detail-assertions`, `incomplete-asset-mock`, `manual-dom-repair`, `mixed-reset-boundary`, `no-assertions`, `overloaded-hoisted-state`, `placeholder-render-target`, `query-to-be-defined`, `shared-mutable-mock-state`, `split-async-mock-assertions`, `unverified-scenario` |
 
 The boundary analyser also finds helper-embedded assertions and positional control selection. These overlap with the repository helper-assertion check and the grading positional-role check, respectively.
+
+## Evidence phases
+
+| Step | Deviation | Reason |
+| --- | --- | --- |
+| UI-0 | The fixture records four CLI invocations plus dated snapshots before the run log is introduced. The Phase 1 audit checks the four persistent run rows. | Phase 0 exercises the unmodified 2.0.0 grade command. |

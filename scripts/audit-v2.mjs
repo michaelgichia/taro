@@ -27,6 +27,11 @@ import { hasTraceableDimensions } from "../dist/core/rubric.js";
 import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
+import {
+  gradeSnapshotRowSchema,
+  manifestSchema,
+  testFileRowSchema,
+} from "../dist/core/store/schemas.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 import { reportDataSchema } from "../dist/report/build-data.js";
 import {
@@ -36,6 +41,7 @@ import {
   measureGradeBenchmark,
   prepareGradeBenchmark,
 } from "./bench-grade.mjs";
+import { makeHistoryFixture } from "./make-history-fixture.mjs";
 
 const completedPhase = 7;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -76,6 +82,7 @@ const stories = [
   ["6.1", "README leads with grading", 7],
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
+  ["UI-0", "Synthetic package with grading history", 7],
 ];
 const checks = new Map();
 
@@ -2245,7 +2252,59 @@ async function runCheck(verify) {
   }
 }
 
+async function checkedJsonl(path, schema) {
+  return (await readFile(path, "utf8"))
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => schema.parse(JSON.parse(line)));
+}
+
+check(
+  "UI-0",
+  "Synthetic package with grading history",
+  async ({ directory }) => {
+    const { root, runs } = await makeHistoryFixture(directory);
+    const store = join(root, ".taro");
+    manifestSchema.parse(
+      JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+    );
+    const files = await checkedJsonl(
+      join(store, "grades/files.jsonl"),
+      testFileRowSchema
+    );
+    const snapshots = await checkedJsonl(
+      join(store, "grades/snapshots.jsonl"),
+      gradeSnapshotRowSchema
+    );
+    const timeline = [
+      ...new Set(snapshots.map(({ createdAt }) => createdAt)),
+    ].sort();
+    const commits = (
+      await run("git", ["rev-list", "--count", "HEAD"], { cwd: root })
+    ).stdout.trim();
+    return {
+      pass:
+        runs.length >= 4 &&
+        Number(commits) === runs.length &&
+        files.length === 12 &&
+        timeline.length === runs.length &&
+        runs.every(
+          ({ at, result }, index) =>
+            timeline[index] === at &&
+            result.files.length === 6 + 2 * index &&
+            result.summary.graded === (index === 0 ? 6 : 2)
+        ),
+      detail: `Expected 12 test files and at least four run dates, saw ${files.length} files, ${runs.length} runs and ${timeline.length} snapshot dates`,
+    };
+  }
+);
+
+const only = process.argv[2];
+if (only && !stories.some(([id]) => id === only))
+  throw new Error(`Unknown audit ID: ${only}`);
 for (const [id, storyName, phase] of stories) {
+  if (only && id !== only) continue;
   const entry = checks.get(id);
   if (!entry) {
     if (phase === null || phase > completedPhase) {
