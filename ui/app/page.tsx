@@ -94,11 +94,11 @@ export default function Page() {
     : [];
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-3">
+    <>
+      <header className="page-gutter flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface py-4 sm:py-5">
         <div>
           <p className="eyebrow text-taro">Taro</p>
-          <h1 className="mt-1 text-4xl sm:text-5xl">Evidence UI</h1>
+          <h1 className="text-2xl sm:text-3xl">Evidence UI</h1>
         </div>
         {ready && (
           <div className="text-sm sm:text-right">
@@ -112,52 +112,57 @@ export default function Page() {
           </div>
         )}
       </header>
-      {ready ? (
-        <Tabs
-          value={screen}
-          onValueChange={(next) => send({ type: "NAVIGATE", screen: next })}
-          loop
-          className="rounded-card border border-line bg-surface"
-        >
-          <TabsList
-            className="no-print flex gap-1 overflow-x-auto border-b border-line px-2 sm:px-5"
-            aria-label="Evidence screens"
+      <main>
+        {ready ? (
+          <Tabs
+            value={screen}
+            onValueChange={(next) => send({ type: "NAVIGATE", screen: next })}
+            loop
           >
-            {panels.map(({ id, label }) => (
-              <TabsTab key={id} value={id} className="tab">
-                {label}
-              </TabsTab>
-            ))}
-          </TabsList>
-          {panels.map(({ id, content }) => (
-            <TabsPanel
-              key={id}
-              value={id}
-              keepMounted
-              className="report-panel p-4 sm:p-6"
-              ref={
-                state.context.focusPanel && id === screen
-                  ? (element) => {
-                      if (element) send({ type: "FOCUS_PANEL", element });
-                    }
-                  : undefined
-              }
+            <TabsList
+              className="page-gutter no-print flex gap-1 overflow-x-auto border-b border-line bg-surface"
+              aria-label="Evidence screens"
             >
-              {content}
-            </TabsPanel>
-          ))}
-        </Tabs>
-      ) : state.matches("failed") ? (
-        <section className="card" role="alert">
-          <h2 className="text-2xl">Could not open the report</h2>
-          <p className="mt-2 text-sm">{state.context.error}</p>
-        </section>
-      ) : (
-        <p role="status" className="card text-muted">
-          Loading package evidence…
-        </p>
-      )}
+              {panels.map(({ id, label }) => (
+                <TabsTab key={id} value={id} className="tab">
+                  {label}
+                </TabsTab>
+              ))}
+            </TabsList>
+            {panels.map(({ id, content }) => (
+              <TabsPanel
+                key={id}
+                value={id}
+                keepMounted
+                className="report-panel page-gutter py-6 sm:py-8"
+                ref={
+                  state.context.focusPanel && id === screen
+                    ? (element) => {
+                        if (element) send({ type: "FOCUS_PANEL", element });
+                      }
+                    : undefined
+                }
+              >
+                {content}
+              </TabsPanel>
+            ))}
+          </Tabs>
+        ) : (
+          <div className="page-gutter py-6 sm:py-8">
+            {state.matches("failed") ? (
+              <section role="alert">
+                <h2 className="text-2xl">Could not open the report</h2>
+                <p className="mt-2 text-sm">{state.context.error}</p>
+              </section>
+            ) : (
+              <p role="status" className="text-muted">
+                Loading package evidence…
+              </p>
+            )}
+          </div>
+        )}
+      </main>
       <CopyNotices />
-    </main>
+    </>
   );
 }
