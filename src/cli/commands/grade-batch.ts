@@ -11,7 +11,11 @@ import {
 } from "#cli/commands/grade-gates.ts";
 import { scoreExistingTest } from "#cli/commands/grade-runner.ts";
 import type { GradeOptions } from "#cli/commands/public-grade.ts";
-import { findGitRoot, listGitChangedPaths } from "#core/git-paths.ts";
+import {
+  findGitRoot,
+  listGitChangedPaths,
+  shortGitCommit,
+} from "#core/git-paths.ts";
 import { resolveTaroPackageScope } from "#core/package-root.ts";
 import { createPathMatcher } from "#core/path-globs.ts";
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
@@ -41,6 +45,7 @@ import { touchManifest } from "#core/store/manifest.ts";
 import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
+import { appendGradeRun } from "#core/store/runs.ts";
 import {
   gradeForSnapshot,
   makeSnapshotRow,
@@ -182,7 +187,11 @@ async function selectCandidates(
       }
     }
   }
-  if (groups.size === 0 && scope.workspacePatterns === null && options.ratchet)
+  if (
+    groups.size === 0 &&
+    scope.workspacePatterns === null &&
+    (options.ratchet || options.write)
+  )
     add(scope.root, []);
   return { outputRoot: gitRoot, groups };
 }
@@ -309,6 +318,7 @@ export async function runGradeBatch(
         byPath,
         latest,
         profiles,
+        commit: options.write ? await shortGitCommit(root) : null,
         baseline: baseline?.rubricVersion === RUBRIC_VERSION ? baseline : null,
         tests: parsed.filter((test): test is ParsedTest => test !== null),
       };
@@ -419,6 +429,14 @@ export async function runGradeBatch(
           force: options.force,
         })
       );
+    }
+    if (options.write) {
+      await serializeStoreWrite(pkg.root, async () => {
+        const at = new Date().toISOString();
+        await ensureStoreGitFiles(pkg.root);
+        await appendGradeRun(pkg.root, options.selection.kind, pkg.commit, at);
+        await touchManifest(pkg.root, at);
+      });
     }
     files.push(...packageFiles);
   }

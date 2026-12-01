@@ -100,7 +100,7 @@ export function createPublicGradeCommand(
       "text"
     )
     .option("--output <file>", "Write the formatted result to this file")
-    .option("--no-write", "Skip writing grade snapshots")
+    .option("--no-write", "Skip writing grade snapshots and run history")
     .option(
       "--concurrency <n>",
       "Maximum concurrent grading tasks",

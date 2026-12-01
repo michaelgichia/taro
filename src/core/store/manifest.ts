@@ -22,6 +22,7 @@ export function createManifest(
     files: {
       [STORE_FILES.testFiles]: { schemaVersion: STORE_FILE_VERSIONS.testFiles },
       [STORE_FILES.snapshots]: { schemaVersion: STORE_FILE_VERSIONS.snapshots },
+      [STORE_FILES.runs]: { schemaVersion: STORE_FILE_VERSIONS.runs },
       [STORE_FILES.baseline]: { schemaVersion: STORE_FILE_VERSIONS.baseline },
       [STORE_FILES.profile]: { schemaVersion: STORE_FILE_VERSIONS.profile },
     },

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
   chmod,
@@ -28,6 +29,7 @@ import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
 import {
+  gradeRunRowSchema,
   gradeSnapshotRowSchema,
   manifestSchema,
   testFileRowSchema,
@@ -83,6 +85,7 @@ const stories = [
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
   ["UI-0", "Synthetic package with grading history", 7],
+  ["UI-1", "Append-only grading runs", 7],
 ];
 const checks = new Map();
 
@@ -2299,6 +2302,102 @@ check(
     };
   }
 );
+
+check("UI-1", "Append-only grading runs", async ({ directory }) => {
+  const { root, runs: history } = await makeHistoryFixture(directory);
+  const store = join(root, ".taro");
+  const path = join(store, "grades/runs.jsonl");
+  const initial = await checkedJsonl(path, gradeRunRowSchema);
+  assert.deepEqual(
+    initial.map(({ createdAt }) => createdAt),
+    history.map(({ at }) => at)
+  );
+  assert.equal(initial.length, 4);
+  const manifest = manifestSchema.parse(
+    JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+  );
+  assert.equal(manifest.files["grades/runs.jsonl"]?.schemaVersion, 1);
+  const attribute = await run(
+    "git",
+    ["check-attr", "merge", ".taro/grades/runs.jsonl"],
+    { cwd: root }
+  );
+  assert.equal(
+    attribute.stdout.trim(),
+    ".taro/grades/runs.jsonl: merge: union"
+  );
+
+  for (let i = 0; i < 2; i += 1) {
+    const { stdout } = await runCli(root, "grade", "--all", "--format", "json");
+    const { summary } = gradeResultSchema.parse(JSON.parse(stdout));
+    assert.equal(summary.unchanged, 12);
+  }
+  const before = await readFile(path, "utf8");
+  await runCli(root, "grade", "--all", "--no-write");
+  assert.equal(await readFile(path, "utf8"), before);
+  const runs = await checkedJsonl(path, gradeRunRowSchema);
+  assert.equal(runs.length, 6);
+  assert.equal(new Set(runs.map(({ runId }) => runId)).size, 6);
+
+  const snapshots = await checkedJsonl(
+    join(store, "grades/snapshots.jsonl"),
+    gradeSnapshotRowSchema
+  );
+  const latest = [
+    ...new Map(
+      snapshots.map((snapshot) => [snapshot.fileId, snapshot])
+    ).values(),
+  ];
+  const scores = latest.map(({ overall }) => overall).sort((a, b) => a - b);
+  const grades = Object.fromEntries(
+    ["A", "B", "C", "D", "F"].map((grade) => [
+      grade,
+      latest.filter((row) => row.grade === grade).length,
+    ])
+  );
+  const reasonFiles = {};
+  for (const row of latest)
+    for (const code of new Set(
+      row.reasons
+        .filter(({ impact }) => impact === "negative")
+        .map(({ code }) => code)
+    ))
+      reasonFiles[code] = (reasonFiles[code] ?? 0) + 1;
+  const commit = (
+    await run("git", ["rev-parse", "--short=7", "HEAD"], { cwd: root })
+  ).stdout.trim();
+  for (const row of runs.slice(-2)) {
+    assert.equal(row.scope, "all");
+    assert.equal(row.commit, commit);
+    assert.equal(row.files, latest.length);
+    assert.equal(
+      row.mean,
+      scores.reduce((sum, score) => sum + score, 0) / latest.length
+    );
+    assert.equal(row.median, (scores[5] + scores[6]) / 2);
+    assert.deepEqual(row.grades, grades);
+    assert.equal(
+      row.cleanFiles,
+      latest.filter(({ reasons }) =>
+        reasons.every(({ impact }) => impact !== "negative")
+      ).length
+    );
+    assert.equal(
+      row.cappedFiles,
+      latest.filter(({ gradeCappedBy }) => gradeCappedBy).length
+    );
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(row.reasons).map(([code, counts]) => [
+          code,
+          counts.files,
+        ])
+      ),
+      reasonFiles
+    );
+  }
+  return { pass: true };
+});
 
 const only = process.argv[2];
 if (only && !stories.some(([id]) => id === only))

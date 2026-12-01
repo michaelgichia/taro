@@ -23,6 +23,15 @@ export async function findGitRoot(directory: string): Promise<string> {
   return (await git(directory, "rev-parse", "--show-toplevel")).trimEnd();
 }
 
+export async function shortGitCommit(
+  directory: string
+): Promise<string | null> {
+  return git(directory, "rev-parse", "--short=7", "HEAD").then(
+    (commit) => commit.trim(),
+    () => null
+  );
+}
+
 export async function listGitChangedPaths(
   gitRoot: string,
   baseRef: string

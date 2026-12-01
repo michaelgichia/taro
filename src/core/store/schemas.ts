@@ -9,6 +9,7 @@ export const STORE_SCHEMA_VERSION = 3;
 export const STORE_FILE_VERSIONS = {
   testFiles: 1,
   snapshots: 1,
+  runs: 1,
   baseline: 1,
   profile: 1,
   scanCache: 1,
@@ -52,6 +53,9 @@ export const manifestSchema = z.object({
     "grades/snapshots.jsonl": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.snapshots),
     }),
+    "grades/runs.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.runs) })
+      .optional(),
     "grades/baseline.json": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.baseline),
     }),
@@ -104,6 +108,32 @@ export const gradeSnapshotRowSchema = z.object({
   dimensions: gradeDimensionsSchema,
   reasons: z.array(snapshotReasonSchema),
 });
+
+const count = z.number().int().nonnegative();
+
+export const gradeRunRowSchema = z.object({
+  schemaVersion: z.literal(STORE_FILE_VERSIONS.runs),
+  runId: z.string().uuid(),
+  createdAt: z.string().datetime(),
+  taroVersion: z.string(),
+  rubricVersion,
+  commit: z
+    .string()
+    .regex(/^[a-f0-9]{7,64}$/u)
+    .nullable(),
+  scope: z.enum(["all", "changed", "paths"]),
+  files: count,
+  mean: score.nullable(),
+  median: score.nullable(),
+  grades: z.object({ A: count, B: count, C: count, D: count, F: count }),
+  cleanFiles: count,
+  cappedFiles: count,
+  reasons: z.record(
+    z.object({ files: count, points: z.number().finite().nonnegative() })
+  ),
+});
+
+export type GradeRunRow = z.infer<typeof gradeRunRowSchema>;
 
 export const baselineSchema = z.object({
   schemaVersion: z.literal(STORE_FILE_VERSIONS.baseline),

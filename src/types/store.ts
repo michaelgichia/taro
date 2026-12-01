@@ -1,20 +1,10 @@
+import type { z } from "zod";
+
+import type { manifestSchema } from "#core/store/schemas.ts";
 import type { ScoreGradeLetter } from "#types/score.ts";
 import type { TaroPackageProfile } from "#types/state.ts";
 
-export interface TaroManifest {
-  schemaVersion: 3;
-  taroVersion: string;
-  rubricVersion: number;
-  createdAt: string;
-  updatedAt: string;
-  files: Record<
-    | "grades/files.jsonl"
-    | "grades/snapshots.jsonl"
-    | "grades/baseline.json"
-    | "profile/packages.json",
-    { schemaVersion: 1 }
-  >;
-}
+export type TaroManifest = z.infer<typeof manifestSchema>;
 
 export type TestFileSource =
   | { kind: "recording" | "component"; path: string }
