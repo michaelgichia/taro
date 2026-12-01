@@ -95,6 +95,8 @@ The `overall` number maps to a letter:
 | D     | 60-69  |
 | F     | 0-59   |
 
+A negative blocker caps the merged rubric letter at B. A blocker can affect a small share of a large file and deduct few points while still requiring review. When the cap changes an A to a B, `gradeCappedBy` names the highest-weight negative blocker and the CLI and report display its catalogue title. The numeric overall, dimension values, and reason weights stay as scored. `--min-score` and `--ratchet` compare numeric scores.
+
 `requiresReview` is set to `true` (regardless of letter) when any of these hold:
 
 - `overall < 60`
@@ -113,6 +115,7 @@ Every command emits the same shape:
 {
   "overall": 0, // 0-100 weighted aggregate
   "grade": "F|D|C|B|A",
+  // gradeCappedBy is present only when a blocker changed the letter
   "evidence": "code-only",
   "rubricDimensions": {
     "queries": 0,

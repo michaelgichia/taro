@@ -81,6 +81,7 @@ import { loadInput } from "#core/input-loader.ts";
 import { parseJsRecording } from "#core/js-parser.ts";
 import { resolveTaroPackageRoot } from "#core/package-root.ts";
 import { analyzeRecording } from "#core/recording-intelligence.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import {
   appendGeneratedTestRecord,
   detectPackageProfileStaleness,
@@ -133,6 +134,7 @@ interface DirectoryLoopComponentParams {
 
 interface LatestGeneratedOutputStatus {
   grade: ScoreResult["grade"];
+  gradeCappedBy?: string;
   overall: number;
   requiresReview: boolean;
 }
@@ -217,9 +219,13 @@ function buildTargetTrackerFollowUpComments(params: {
   }
 
   if (params.latestOutputStatus && params.outputExists) {
+    const grade = formatGradeLabel(
+      params.latestOutputStatus.grade,
+      params.latestOutputStatus.gradeCappedBy
+    );
     if (params.latestOutputStatus.overall < params.scoreGate.minScore) {
       comments.push(
-        `Generated output did not clear the target gate (${formatScore(params.latestOutputStatus.overall)}/100, ${params.latestOutputStatus.grade}).`
+        `Generated output did not clear the target gate (${formatScore(params.latestOutputStatus.overall)}/100, ${grade}).`
       );
     }
 
@@ -228,7 +234,7 @@ function buildTargetTrackerFollowUpComments(params: {
       params.scoreGate.enforceRequiresReview
     ) {
       comments.push(
-        `Manual review required (${formatScore(params.latestOutputStatus.overall)}/100, ${params.latestOutputStatus.grade}).`
+        `Manual review required (${formatScore(params.latestOutputStatus.overall)}/100, ${grade}).`
       );
     }
 
@@ -754,7 +760,7 @@ function buildPostWriteGateFindings(params: {
       category: "follow-up",
       message:
         `Generated test still requires manual review (${params.scoreResult.total}/100, ` +
-        `${params.scoreResult.grade}): ${params.outputPath}`,
+        `${formatGradeLabel(params.scoreResult.grade, params.scoreResult.gradeCappedBy)}): ${params.outputPath}`,
     });
   }
 
@@ -799,6 +805,7 @@ async function readLatestGeneratedOutputStatuses(
       latestStatuses.set(normalizedPath, {
         createdAtMs,
         grade: record.quality.grade,
+        gradeCappedBy: record.quality.gradeCappedBy,
         overall: record.quality.overall,
         requiresReview: record.requiresReview,
       });
@@ -810,6 +817,7 @@ async function readLatestGeneratedOutputStatuses(
       path,
       {
         grade: status.grade,
+        gradeCappedBy: status.gradeCappedBy,
         overall: status.overall,
         requiresReview: status.requiresReview,
       },

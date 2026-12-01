@@ -37,6 +37,7 @@
 | Beta calibration 3 (1.1, BETA1-3) | PASS | Restoring the 35-point full presence-only deduction returned presence-only and stacked weak assertions to 87 (B) and emitted `FAIL 1.1` and `FAIL BETA1-3`. Restoring 56 points brought both scores to 79 (C) with the 125% cap. | Calibration 3 |
 | Beta calibration amendment (BETA1-7) | PASS | Removing exact-text and negated-call specificity, restoring the 40% floor, and halving the normalized generic mock deduction made `BETA1-7` fail. It reported weak exact-text outcomes, a 40-point deduction for single traversal, mock-call-only at 88, and realistic mixed at 57. Restoring the amendment returned the audit to PASS. | Calibration amendment |
 | Beta calibration render-only checks (BETA1-7) | PASS | Counting render-only blocks as weak as well as static made `BETA1-7` fail. Exact-text presence fell to 70 and the single static fixture to 76. The mixed probe reported two weak blocks where only one was weak. Restoring the exclusive classification passed the audit. | Render-only amendment |
+| Beta calibration blocker grade cap (BETA1-8) | PASS | Disabling the letter cap kept single DOM traversal at 93 but returned A. `BETA1-8` reported the grade-A blocker and failed. Restoring the cap returned 93 B with the same numeric score. | Blocker grade cap |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
 

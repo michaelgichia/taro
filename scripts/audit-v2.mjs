@@ -57,6 +57,7 @@ const stories = [
   ["BETA1-5", "Scenario assertions and scoped deductions", 7],
   ["BETA1-6", "Advisory deductions reflect affected share", 7],
   ["BETA1-7", "Specific outcomes and mixed-file calibration", 7],
+  ["BETA1-8", "Blockers cap the letter without changing scores", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -198,7 +199,7 @@ const calibrationBands = {
   "stacked-weak-assertions": { max: 79 },
   "no-assertions": { grades: ["F"] },
   "fire-event-single": { min: 90, grades: ["A"] },
-  "dom-traversal-single": { min: 90, blocker: true },
+  "dom-traversal-single": { min: 90, grades: ["B"], blocker: true },
   "negative-path-mock": { min: 95 },
   "unverified-block": { min: 86, max: 90, grades: ["B"] },
   "multi-issue": { grades: ["D", "F"] },
@@ -768,6 +769,145 @@ check(
         `Realistic mixed ${mixed?.overall}, no assertions ${noAssertions?.overall}`
       );
     return { pass: failures.length === 0, detail: failures.join(" | ") };
+  }
+);
+
+// CLI JSON fixture grades from 95fc13c, before blockers could cap the letter.
+const blockerCapBaseline = [
+  ["absence-assertion", 100, "A"],
+  ["class-assertions", 87, "B"],
+  ["dom-traversal-single", 93, "A"],
+  ["dom-traversal", 79, "C"],
+  ["exact-text-presence", 85, "B"],
+  ["fire-event-single", 96, "A"],
+  ["fire-event", 88, "B"],
+  ["gold", 100, "A"],
+  ["loose-payload", 88, "B"],
+  ["mock-call-only", 76, "C"],
+  ["multi-issue", 44, "F"],
+  ["negative-path-mock", 100, "A"],
+  ["no-assertions", 54, "F"],
+  ["presence-only", 79, "C"],
+  ["realistic-mixed", 74, "C"],
+  ["regex-matchers", 88, "B"],
+  ["stacked-weak-assertions", 79, "C"],
+  ["static-render-single", 90, "A"],
+  ["unverified-block", 89, "B"],
+  ["Form", 76, "C"],
+  ["Greeting", 100, "A"],
+];
+
+check(
+  "BETA1-8",
+  "Blockers cap the letter without changing scores",
+  async ({ projectRoot, directory }) => {
+    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      "--all",
+      "--no-write",
+      "--format",
+      "json"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const scores = new Map(
+      files.map((file) => [basename(file.testFile, ".test.tsx"), file])
+    );
+    const cappedFixture = "dom-traversal-single";
+    const capCode = "layout-coupled-selectors";
+    const failures = blockerCapBaseline.flatMap(
+      ([name, overall, previousGrade]) => {
+        const result = scores.get(name);
+        const grade = name === cappedFixture ? "B" : previousGrade;
+        const gradeCappedBy = name === cappedFixture ? capCode : undefined;
+        return result?.overall === overall &&
+          result.grade === grade &&
+          result.gradeCappedBy === gradeCappedBy
+          ? []
+          : [
+              `${name} expected ${overall}/${grade} ${gradeCappedBy ?? ""}, received ${result?.overall}/${result?.grade} ${result?.gradeCappedBy ?? ""}`,
+            ];
+      }
+    );
+    const uncapped = files.filter(
+      (file) =>
+        file.grade === "A" &&
+        file.reasons.some(
+          ({ impact, severity }) =>
+            impact === "negative" && severity === "blocker"
+        )
+    );
+    if (uncapped.length)
+      failures.push(
+        `Grade A with blockers in ${uncapped.map(({ testFile }) => testFile).join(", ")}`
+      );
+    if (
+      files.length !== blockerCapBaseline.length ||
+      scores.size !== files.length
+    )
+      failures.push(
+        `Expected ${blockerCapBaseline.length} distinct fixture results, got ${scores.size}`
+      );
+    if (failures.length) return { pass: false, detail: failures.join(" | ") };
+
+    const file = scores.get(cappedFixture);
+    const testFile = `rubric/${cappedFixture}.test.tsx`;
+    const gradeLabel = `B (capped: ${REASON_CATALOG[capCode].title})`;
+    const scoreLabel = `${file.overall} ${gradeLabel}`;
+    const text = await runCli(
+      projectRoot,
+      "grade",
+      testFile,
+      "--min-score",
+      String(file.overall)
+    );
+    const markdown = await runCli(
+      projectRoot,
+      "grade",
+      testFile,
+      "--no-write",
+      "--format",
+      "markdown"
+    );
+    const snapshot = JSON.parse(
+      (
+        await readFile(
+          join(projectRoot, ".taro", "grades", "snapshots.jsonl"),
+          "utf8"
+        )
+      ).trim()
+    );
+    const { path, data } = await exportReport(projectRoot, directory);
+    if (
+      !text.stdout.includes(scoreLabel) ||
+      !markdown.stdout.includes(`| ${scoreLabel} |`) ||
+      snapshot.grade !== "B" ||
+      snapshot.gradeCappedBy !== capCode ||
+      data.files[0]?.grade !== "B" ||
+      data.files[0]?.gradeCappedBy !== capCode ||
+      data.summary.gradeCounts.A !== 0 ||
+      data.summary.gradeCounts.B !== 1
+    )
+      return {
+        pass: false,
+        detail:
+          "The cap was missing from text, the PR comment, snapshots, or the report",
+      };
+
+    await visitReport(path, async (page) => {
+      await page.getByRole("link", { name: "Files", exact: true }).click();
+      await page.getByRole("cell", { name: gradeLabel, exact: true }).waitFor();
+      await page.getByRole("button", { name: testFile, exact: true }).click();
+      await page
+        .getByRole("region", { name: "File details" })
+        .getByText(scoreLabel, { exact: true })
+        .waitFor();
+    });
+    return {
+      pass: true,
+      detail: `All ${files.length} scores unchanged. ${scoreLabel}`,
+    };
   }
 );
 

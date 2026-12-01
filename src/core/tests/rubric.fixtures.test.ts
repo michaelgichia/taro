@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { hasTraceableDimensions, summarizeRubric } from "#core/rubric.ts";
+import {
+  gradeRubric,
+  hasTraceableDimensions,
+  summarizeRubric,
+} from "#core/rubric.ts";
 import { analyzeTestCode } from "#core/scorer.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
+import type { SnapshotReason } from "#types/store.ts";
 
 function readFixture(name: string) {
   const root = new URL("../../../tests/fixtures/rubric/", import.meta.url);
@@ -71,6 +76,13 @@ describe("rubric golden fixtures", () => {
         }),
       ])
     );
+  });
+
+  it("caps the single DOM traversal fixture at B while keeping its numeric score", () => {
+    const { score } = evaluate("dom-traversal-single");
+    expect(score.overall).toBeGreaterThanOrEqual(90);
+    expect(score.grade).toBe("B");
+    expect(score.gradeCappedBy).toBe("layout-coupled-selectors");
   });
 
   it.each([
@@ -291,4 +303,43 @@ describe("rubric golden fixtures", () => {
       expect(analysis.unverifiedScenarioCount).toBe(0);
     }
   );
+});
+
+describe("merged rubric letter grade", () => {
+  const blocker: SnapshotReason = {
+    code: "layout-coupled-selectors",
+    dimension: "queries",
+    impact: "negative",
+    severity: "blocker",
+    weight: 20,
+  };
+  const advisory: SnapshotReason = {
+    ...blocker,
+    code: "test-id-queries",
+    severity: "advisory",
+    weight: 40,
+  };
+
+  it("gives 95 a B when a negative blocker applies", () => {
+    expect(gradeRubric(95, [blocker])).toStrictEqual({
+      grade: "B",
+      gradeCappedBy: blocker.code,
+    });
+  });
+
+  it("uses the highest-weight negative blocker for the cap explanation", () => {
+    const highest = { ...blocker, code: "missing-dynamic-mock", weight: 30 };
+    expect(gradeRubric(95, [blocker, advisory, highest])).toStrictEqual({
+      grade: "B",
+      gradeCappedBy: highest.code,
+    });
+  });
+
+  it("gives 95 an A when the findings are advisory only", () => {
+    expect(gradeRubric(95, [advisory])).toStrictEqual({ grade: "A" });
+  });
+
+  it("gives 72 a C when a negative blocker applies", () => {
+    expect(gradeRubric(72, [blocker])).toStrictEqual({ grade: "C" });
+  });
 });

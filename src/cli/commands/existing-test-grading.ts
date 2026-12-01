@@ -1,6 +1,7 @@
 import pc from "picocolors";
 
 import { RUBRIC_VERSION } from "#core/rubric.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import type { ScoreResult } from "#types/score.ts";
 import type { TaroState } from "#types/state.ts";
 
@@ -42,8 +43,14 @@ export function buildSingleFileExistingTestSummaryLines(params: {
   const verb = params.mode === "grade" ? "Grade" : "Regrade";
   const pastTenseVerb = params.mode === "grade" ? "Graded" : "Regraded";
   const { result } = params;
-  const previousScore = result.matchedHistoryRecord?.quality.overall ?? null;
-  const previousGrade = result.matchedHistoryRecord?.quality.grade ?? null;
+  const previous = result.matchedHistoryRecord?.quality;
+  const previousScore = previous?.overall ?? null;
+  const previousGrade = previous
+    ? formatGradeLabel(
+        previous.grade,
+        "gradeCappedBy" in previous ? previous.gradeCappedBy : undefined
+      )
+    : null;
   const delta =
     previousScore === null ? null : result.scoreResult.overall - previousScore;
   const lines = [
@@ -60,7 +67,7 @@ export function buildSingleFileExistingTestSummaryLines(params: {
   }
 
   lines.push(
-    `${pc.dim("[taro]")} Score: ${result.scoreResult.overall}/100 (${result.scoreResult.grade}) — ` +
+    `${pc.dim("[taro]")} Score: ${result.scoreResult.overall}/100 (${formatGradeLabel(result.scoreResult.grade, result.scoreResult.gradeCappedBy)}) — ` +
       `generation ${result.scoreResult.families.generation.total}, ` +
       `grading ${result.scoreResult.families.grading.total}`
   );

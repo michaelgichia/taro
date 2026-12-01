@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { RUBRIC_VERSION } from "#core/rubric.ts";
 import { safeParseTaroState } from "#core/state.validation.ts";
 import { raiseBaseline, readBaseline } from "#core/store/baseline.ts";
 import { readGradeDetails, writeGradeDetails } from "#core/store/details.ts";
@@ -29,6 +30,8 @@ import {
   writePackageProfiles,
 } from "#core/store/profile.ts";
 import { readScanCache, writeScanCache } from "#core/store/scan-cache.ts";
+import { gradeSnapshotRowSchema } from "#core/store/schemas.ts";
+import { gradeForSnapshot } from "#core/store/snapshot.ts";
 import type { GradeSnapshotRow, TestFileRow } from "#types/store.ts";
 
 let root: string;
@@ -122,6 +125,34 @@ describe("grade rows and details", () => {
       reasons: [],
     };
   }
+
+  it("parses a snapshot that predates the optional grade cap", () => {
+    const row = snapshot(1);
+    const parsed = gradeSnapshotRowSchema.parse(row);
+    expect(parsed).toStrictEqual(row);
+    expect(parsed).not.toHaveProperty("gradeCappedBy");
+  });
+
+  it("projects a reused current snapshot's cap without changing older rubric grades", () => {
+    const row: GradeSnapshotRow = {
+      ...snapshot(1),
+      overall: 95,
+      grade: "A",
+      reasons: [
+        {
+          code: "layout-coupled-selectors",
+          dimension: "queries",
+          impact: "negative",
+          severity: "blocker",
+          weight: 20,
+        },
+      ],
+    };
+    expect(gradeForSnapshot(row)).toStrictEqual({ grade: "A" });
+    expect(
+      gradeForSnapshot({ ...row, rubricVersion: RUBRIC_VERSION })
+    ).toStrictEqual({ grade: "B", gradeCappedBy: "layout-coupled-selectors" });
+  });
 
   it("updates a source, preserves the first grade date, and keeps five unique snapshots", async () => {
     await upsertTestFile(root, file);

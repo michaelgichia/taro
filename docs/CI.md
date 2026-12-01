@@ -27,6 +27,8 @@ The comment command uses the repository and pull request from the GitHub Actions
 
 `files` is ordered by package and test path. `testFile` and `packagePath` are relative to the Git root when available. `.` identifies the Git root package. Grade history on disk uses paths relative to each package.
 
+`gradeCappedBy` is an optional, additive field on each file. It contains the highest-weight negative blocker reason code when that blocker changes the letter from A to B. Numeric scores and gate comparisons use `overall`.
+
 ```json
 {
   "rubricVersion": 3,
@@ -47,7 +49,8 @@ The comment command uses the repository and pull request from the GitHub Actions
       "packagePath": "packages/app",
       "status": "graded",
       "overall": 95,
-      "grade": "A",
+      "grade": "B",
+      "gradeCappedBy": "layout-coupled-selectors",
       "requiresReview": true,
       "evidence": "code-only",
       "dimensions": {

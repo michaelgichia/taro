@@ -5,6 +5,7 @@ import { logToStderr as log } from "#cli/commands/log.ts";
 import { analyzeBoundaryIsolation } from "#core/boundary-intelligence.ts";
 import type { MockAnalysis } from "#core/mock-intelligence.ts";
 import { isTestIdQueryMethod } from "#core/query-policy.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import type { JsSuitePlan } from "#core/suite-planner.ts";
 import type {
   QueryResult,
@@ -50,7 +51,7 @@ export function logScore(scoreResult: ScoreResult): void {
     `unresolved=${generation.markerCoverage.unresolved}`;
   log(
     pc.dim("[taro]") +
-      ` Score: ${scoreResult.overall}/100 (${scoreResult.grade}) — ` +
+      ` Score: ${scoreResult.overall}/100 (${formatGradeLabel(scoreResult.grade, scoreResult.gradeCappedBy)}) — ` +
       `generation: ${generation.total}, grading: ${grading.total}`
   );
   log(
@@ -215,7 +216,7 @@ export function emitLowConfidenceBanner(scoreResult: ScoreResult): void {
 
   console.warn(
     pc.yellow(
-      `[taro] Manual review required — this generated test is still a draft (${scoreResult.overall}/100, ${scoreResult.grade}).`
+      `[taro] Manual review required — this generated test is still a draft (${scoreResult.overall}/100, ${formatGradeLabel(scoreResult.grade, scoreResult.gradeCappedBy)}).`
     )
   );
 

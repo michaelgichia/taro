@@ -21,6 +21,7 @@ import {
   gradeSnapshotRowSchema,
   packageRelativePathSchema,
 } from "#core/store/schemas.ts";
+import { gradeForSnapshot } from "#core/store/snapshot.ts";
 import { readHistoryDetails } from "#core/store/state-compatibility.ts";
 import { findTestFiles, readRtlTest } from "#core/test-discovery.ts";
 import type { GradeSnapshotRow } from "#types/store.ts";
@@ -42,6 +43,7 @@ const reportFile = gradeFileSchema
     fileId: true,
     overall: true,
     grade: true,
+    gradeCappedBy: true,
     delta: true,
     baseline: true,
     requiresReview: true,
@@ -219,7 +221,7 @@ export async function buildReportData(
       testFile,
       folder: posix.dirname(testFile),
       overall: latest.overall,
-      grade: latest.grade,
+      ...gradeForSnapshot(latest),
       delta:
         previous?.rubricVersion === latest.rubricVersion
           ? latest.overall - previous.overall

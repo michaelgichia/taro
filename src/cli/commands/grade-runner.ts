@@ -5,6 +5,7 @@ import { toImportPath } from "#cli/commands/generate-paths.ts";
 import { logToStderr } from "#cli/commands/log.ts";
 import { loadComponentScoreContext } from "#core/component-score-context.ts";
 import { resolveOwnedPath } from "#core/package-root.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import { appendGeneratedTestRecord } from "#core/state.ts";
 import {
   findBestPackageProfile,
@@ -103,7 +104,7 @@ export function buildGradeFollowUpComments(gradeResult: ScoreResult): string[] {
 
   if (gradeResult.requiresReview && comments.length === 0) {
     return [
-      `Manual review required (${gradeResult.total}/100, ${gradeResult.grade}).`,
+      `Manual review required (${gradeResult.total}/100, ${formatGradeLabel(gradeResult.grade, gradeResult.gradeCappedBy)}).`,
     ];
   }
 

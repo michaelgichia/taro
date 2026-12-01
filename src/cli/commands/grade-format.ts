@@ -4,6 +4,7 @@ import type {
 } from "#cli/commands/grade-batch.ts";
 import { topNegativeIssues } from "#cli/commands/grade-gates.ts";
 import type { GradeOptions } from "#cli/commands/public-grade.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import {
   gradeSnapshotRowSchema,
   packageRelativePathSchema,
@@ -20,6 +21,7 @@ export const gradeFileSchema = gradeSnapshotRowSchema
     fileId: true,
     overall: true,
     grade: true,
+    gradeCappedBy: true,
     requiresReview: true,
     dimensions: true,
     evidence: true,
@@ -83,6 +85,10 @@ function formatGradedCount(count: number): string {
   return `${count} ${count === 1 ? "file" : "files"} graded`;
 }
 
+function cappedScore(file: GradedFile): string {
+  return `${file.overall} ${formatGradeLabel(file.grade, file.gradeCappedBy)}`;
+}
+
 function markdownCell(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -115,7 +121,7 @@ function formatMarkdown(result: GradeBatchResult): string {
         `| ${[
           file.testFile,
           String(file.overall),
-          file.grade,
+          file.gradeCappedBy ? cappedScore(file) : file.grade,
           [
             formatDelta(file, result.rubricVersion),
             ...(summary.new && file.baseline === null
@@ -149,8 +155,11 @@ function formatText(result: GradeBatchResult): string {
       const detail = delta === "—" ? "" : ` · ${delta}`;
       const newFile =
         summary.new && file.baseline === null ? " · new, no baseline" : "";
+      const score = file.gradeCappedBy
+        ? cappedScore(file)
+        : `${file.overall}/100 (${file.grade})`;
       lines.push(
-        `${file.testFile}  ${file.overall}/100 (${file.grade})  ${file.status}${detail}${newFile}`
+        `${file.testFile}  ${score}  ${file.status}${detail}${newFile}`
       );
     }
   }

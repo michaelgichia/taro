@@ -99,6 +99,7 @@ export const gradeSnapshotRowSchema = z.object({
   evidence: z.enum(["recording", "code-only"]),
   overall: score,
   grade: z.enum(["A", "B", "C", "D", "F"]),
+  gradeCappedBy: snapshotReasonSchema.shape.code.optional(),
   requiresReview: z.boolean(),
   dimensions: gradeDimensionsSchema,
   reasons: z.array(snapshotReasonSchema),

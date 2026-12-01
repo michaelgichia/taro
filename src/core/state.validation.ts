@@ -417,6 +417,7 @@ const generatedTestRecordSchema = z.object({
   quality: z.object({
     overall: z.number(),
     grade: z.enum(["A", "B", "C", "D", "F"]),
+    gradeCappedBy: z.string().optional(),
     overallSource: z.enum(["hybrid", "legacy-generated", "legacy-graded"]),
     blockers: z.array(z.string()).default([]),
     families: z.object({

@@ -1,6 +1,7 @@
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
+import { toGrade } from "#core/score-utils.ts";
 import type { ExistingTestGradeDimensions } from "#types/existing-test-grade.ts";
-import type { ScoreDimensions } from "#types/score.ts";
+import type { ScoreDimensions, ScoreResult } from "#types/score.ts";
 import type { TaroGeneratedTestRecord } from "#types/state.ts";
 import type { GradeDimensions, SnapshotReason } from "#types/store.ts";
 
@@ -266,4 +267,25 @@ export function scoreRubric(dimensions: GradeDimensions): number {
       dimensions.structure * RUBRIC_WEIGHTS.structure +
       dimensions.boundaries * RUBRIC_WEIGHTS.boundaries
   );
+}
+
+export function gradeRubric(
+  overall: number,
+  reasons: readonly SnapshotReason[]
+): Pick<ScoreResult, "grade" | "gradeCappedBy"> {
+  const uncapped = toGrade(overall);
+  if (uncapped !== "A") return { grade: uncapped };
+
+  let highest: SnapshotReason | undefined;
+  for (const reason of reasons) {
+    if (
+      reason.impact === "negative" &&
+      reason.severity === "blocker" &&
+      (!highest || reason.weight > highest.weight)
+    )
+      highest = reason;
+  }
+  return highest
+    ? { grade: toGrade(overall, true), gradeCappedBy: highest.code }
+    : { grade: uncapped };
 }
