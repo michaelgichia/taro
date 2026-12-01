@@ -33,6 +33,10 @@ it.each(files.map((file) => [relative(fixtures, file), file]))(
     const negative = summarizeRubric(result).reasons.filter(
       (reason) => reason.impact === "negative"
     );
+    if (result.grade === "A")
+      expect(negative.some(({ severity }) => severity === "blocker")).toBe(
+        false
+      );
     expect(
       negative.every(({ code }) => Boolean(REASON_CATALOG[code]?.fix))
     ).toBe(true);

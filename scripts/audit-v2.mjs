@@ -23,6 +23,8 @@ import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
+import { hasTraceableDimensions } from "../dist/core/rubric.js";
+import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
@@ -52,6 +54,10 @@ const stories = [
   ["BETA1-1", "One deduction per canonical finding", 7],
   ["BETA1-2", "Stable semantic boundary codes", 7],
   ["BETA1-3", "Overlap cap for weak assertions", 7],
+  ["BETA1-5", "Scenario assertions and scoped deductions", 7],
+  ["BETA1-6", "Advisory deductions reflect affected share", 7],
+  ["BETA1-7", "Specific outcomes and mixed-file calibration", 7],
+  ["BETA1-8", "Blockers cap the letter without changing scores", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -167,7 +173,7 @@ async function* runtimeSourceFiles(directory) {
   }
 }
 
-check("1.1", "Single overall score", async ({ projectRoot }) => {
+async function gradeRubricFixtures(projectRoot) {
   await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
   const { stdout } = await runCli(
     projectRoot,
@@ -178,9 +184,56 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
     "--no-write"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  const scores = new Map(
+  return new Map(
     files.map((file) => [basename(file.testFile, ".test.tsx"), file])
   );
+}
+
+const calibrationBands = {
+  gold: { min: 100, grades: ["A"] },
+  "fire-event": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "regex-matchers": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "loose-payload": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "class-assertions": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "dom-traversal": { max: 79, grades: ["C", "D", "F"], blocker: true },
+  "stacked-weak-assertions": { max: 79 },
+  "no-assertions": { grades: ["F"] },
+  "fire-event-single": { min: 90, grades: ["A"] },
+  "dom-traversal-single": { min: 90, grades: ["B"], blocker: true },
+  "negative-path-mock": { min: 95 },
+  "unverified-block": { min: 86, max: 90, grades: ["B"] },
+  "multi-issue": { grades: ["D", "F"] },
+  "absence-assertion": { min: 95 },
+  "exact-text-presence": { min: 82, max: 88, grades: ["B"] },
+  "static-render-single": { min: 90 },
+  "mock-call-only": { max: 79 },
+  "realistic-mixed": { min: 60, max: 78 },
+};
+
+function checkCalibrationBand(scores, name) {
+  const { min = 0, max = 100, grades, blocker } = calibrationBands[name];
+  const fixture = scores.get(name);
+  if (!fixture) return [`${name} missing`];
+  const { overall, grade, reasons } = fixture;
+  const blockers = reasons.filter(
+    ({ impact, severity }) => impact === "negative" && severity === "blocker"
+  );
+  if (
+    overall < min ||
+    overall > max ||
+    (grades && !grades.includes(grade)) ||
+    (blocker === false && blockers.length > 0) ||
+    (blocker === true &&
+      !blockers.some(({ code }) => code === "layout-coupled-selectors"))
+  )
+    return [
+      `${name} ${overall}/${grade} outside ${min}–${max} ${grades?.join("/") ?? ""} (blockers: ${blockers.map(({ code }) => code).join(", ") || "none"})`,
+    ];
+  return [];
+}
+
+check("1.1", "Single overall score", async ({ projectRoot }) => {
+  const scores = await gradeRubricFixtures(projectRoot);
   const gold = scores.get("gold");
   if (!gold)
     return { pass: false, detail: "The golden fixture was unavailable" };
@@ -203,33 +256,12 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
     gradeDefinitions += (source.match(/\bfunction toGrade\(/gu) ?? []).length;
     if (/\btotal >= (?:90|80|70|60)\b/u.test(source)) gradeLadders.push(file);
   }
-  const minimumGaps = {
-    "fire-event": 6,
-    "regex-matchers": 6,
-    "loose-payload": 6,
-    "class-assertions": 6,
-    "dom-traversal": 10,
-  };
-  const gapFailures = Object.entries(minimumGaps).flatMap(
-    ([name, required]) => {
-      const fixture = scores.get(name);
-      if (!fixture) return [`${name} missing`];
-      const gap = gold.overall - fixture.overall;
-      const hasBlocker = fixture.reasons.some(
-        ({ impact, severity }) =>
-          impact === "negative" && severity === "blocker"
-      );
-      return gap < required || hasBlocker !== (name === "dom-traversal")
-        ? [`${name} gap ${gap}/${required}, blocker ${hasBlocker}`]
-        : [];
-    }
+  const bandFailures = Object.keys(calibrationBands).flatMap((name) =>
+    checkCalibrationBand(scores, name)
   );
-  const presence = scores.get("presence-only");
-  const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      files.length === 9 &&
-      gold.overall >= 93 &&
+      scores.size === 19 &&
       gold.grade === "A" &&
       gold.overall === computed &&
       internalGold.overall === computed &&
@@ -239,11 +271,8 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
-      presence?.overall === 87 &&
-      presence.grade === "B" &&
-      noAssertionsGrade === "F" &&
-      gapFailures.length === 0,
-    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presence?.overall}/${presence?.grade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
+      bandFailures.length === 0,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, band failures ${bandFailures.join(", ") || "none"}`,
   };
 });
 
@@ -258,10 +287,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 11)
+  if (files.length !== 21)
     return {
       pass: false,
-      detail: `Expected eleven graded RTL fixtures, received ${files.length}`,
+      detail: `Expected twenty-one graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -299,9 +328,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 12 && tests.numTotalTests === 12,
+    pass: tests.numPassedTests === 22 && tests.numTotalTests === 22,
     detail:
-      "The rubric deduction invariant suite must cover all twelve test fixtures",
+      "The rubric deduction invariant suite must cover all twenty-two test fixtures",
   };
 });
 
@@ -340,16 +369,8 @@ check(
   "BETA1-1",
   "One deduction per canonical finding",
   async ({ projectRoot }) => {
-    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
-    const { stdout } = await runCli(
-      projectRoot,
-      "grade",
-      "rubric",
-      "--format",
-      "json",
-      "--no-write"
-    );
-    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const scores = await gradeRubricFixtures(projectRoot);
+    const files = [...scores.values()];
     const titles = Object.values(REASON_CATALOG).map(({ title }) => title);
     const repeated = files.filter(({ reasons }) => {
       const negative = reasons.filter(({ impact }) => impact === "negative");
@@ -368,7 +389,7 @@ check(
         repeated.length === 0 &&
         regexDeductions?.length === 1 &&
         regexDeductions[0].code === "regex-text-matcher" &&
-        regexDeductions[0].weight === 23,
+        checkCalibrationBand(scores, "regex-matchers").length === 0,
       detail: `Regex deductions: ${JSON.stringify(regexDeductions)}. Files with repeated titles: ${repeated.map(({ testFile }) => testFile).join(", ")}`,
     };
   }
@@ -421,36 +442,8 @@ check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
 });
 
 check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
-  const folder = join(projectRoot, "weak");
-  const mixedCode = await readFile(
-    new URL("stacked-weak-assertions.test.tsx", rubricFixtures),
-    "utf8"
-  );
-  await mkdir(folder);
-  await Promise.all([
-    writeFile(join(folder, "mixed.test.tsx"), mixedCode),
-    writeFile(
-      join(folder, "visibility.test.tsx"),
-      mixedCode.replaceAll("toBeInTheDocument()", "toBeVisible()")
-    ),
-    writeFile(
-      join(folder, "presence.test.tsx"),
-      mixedCode.replaceAll("toBeVisible()", "toBeInTheDocument()")
-    ),
-  ]);
-  const { stdout } = await runCli(
-    projectRoot,
-    "grade",
-    "weak",
-    "--format",
-    "json",
-    "--no-write"
-  );
-  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  const mixed = files.find(
-    ({ testFile }) => basename(testFile) === "mixed.test.tsx"
-  );
-  const single = files.filter((file) => file !== mixed);
+  const scores = await gradeRubricFixtures(projectRoot);
+  const mixed = scores.get("stacked-weak-assertions");
   const negative =
     mixed?.reasons.filter(({ impact }) => impact === "negative") ?? [];
   const codes = negative.map(({ code }) => code).sort();
@@ -460,20 +453,463 @@ check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
     "visibility-assertions-only",
     "weak-assertions-only",
   ];
+  const bandFailures = checkCalibrationBand(scores, "stacked-weak-assertions");
   return {
     pass:
       mixed &&
-      single.length === 2 &&
-      mixed.overall >= Math.min(...single.map(({ overall }) => overall)) - 3 &&
+      bandFailures.length === 0 &&
       codes.join() === expected.join() &&
       negative.every(
         ({ dimension, weight }) => dimension === "assertions" && weight > 0
       ) &&
-      Math.abs(loss - 43.75) < 0.001 &&
+      Math.abs(loss - 56 * 1.25) < 0.001 &&
       Math.abs(100 - mixed.dimensions.assertions - loss) <= 0.051,
-    detail: `Mixed score ${mixed?.overall}, single-matcher scores ${single.map(({ overall }) => overall).join(", ")}, assertions loss ${loss}, reasons ${codes.join(", ")}`,
+    detail: `Mixed score ${mixed?.overall}/${mixed?.grade}, assertions loss ${loss}, reasons ${codes.join(", ")}, band failures ${bandFailures.join(", ") || "none"}`,
   };
 });
+
+check(
+  "BETA1-5",
+  "Scenario assertions and scoped deductions",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const reason = (file, code) =>
+      file?.reasons.find(
+        (finding) => finding.code === code && finding.impact === "negative"
+      );
+    const unverified = "unverified-scenario";
+    const generic = "generic-mock-call-assertions";
+    const mock = scores.get("negative-path-mock");
+    const partial = scores.get("unverified-block");
+    const none = scores.get("no-assertions");
+    const conflicts = [];
+    for (const [name, file] of scores) {
+      if (!reason(file, unverified) || !reason(file, generic)) continue;
+      const code = await readFile(
+        new URL(`${name}.test.tsx`, rubricFixtures),
+        "utf8"
+      );
+      const blocks = analyzeTestCode(code);
+      if (
+        blocks.genericMockOnlyTestCount === 0 ||
+        blocks.unverifiedScenarioCount === 0
+      )
+        conflicts.push(name);
+    }
+
+    const probe = join(projectRoot, "mixed-scenarios.test.tsx");
+    await writeFile(
+      probe,
+      `
+    import { render } from "@testing-library/react";
+    import { expect, it } from "vitest";
+    it("checks a collaborator", () => {
+      render(<Form />);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    it("uses an unclassified matcher", () => {
+      render(<Form />);
+      expect(status).toMatchCustomState();
+    });
+    it("checks the outcome", () => {
+      render(<Form />);
+      expect(status).toHaveTextContent("Saved");
+    });
+  `
+    );
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      basename(probe),
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const [mixed] = gradeResultSchema.parse(JSON.parse(stdout)).files;
+    const isOneOfThree = (finding) =>
+      finding?.message.includes("1 of 3 test blocks");
+
+    return {
+      pass:
+        mock?.overall >= 95 &&
+        !reason(mock, unverified) &&
+        !mock.reasons.some(
+          ({ dimension, impact }) =>
+            dimension === "assertions" && impact === "negative"
+        ) &&
+        partial?.overall >= 86 &&
+        partial.overall <= 90 &&
+        partial.grade === "B" &&
+        isOneOfThree(reason(partial, unverified)) &&
+        Math.abs(reason(partial, unverified)?.weight - 160 / 3) < 0.001 &&
+        !reason(partial, generic) &&
+        none?.grade === "F" &&
+        partial.overall > none.overall &&
+        conflicts.length === 0 &&
+        isOneOfThree(reason(mixed, generic)) &&
+        isOneOfThree(reason(mixed, unverified)),
+      detail: `Mock ${mock?.overall}/${mock?.grade}, partial ${partial?.overall}/${partial?.grade}, no assertions ${none?.overall}/${none?.grade}, mixed findings ${JSON.stringify(mixed?.reasons.filter(({ code }) => code === generic || code === unverified))}, conflicts ${conflicts.join(", ") || "none"}`,
+    };
+  }
+);
+
+check(
+  "BETA1-6",
+  "Advisory deductions reflect affected share",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const pairs = [
+      [
+        "fire-event",
+        "fire-event-usage",
+        "1 of 6 interactions",
+        "4 of 4 interactions",
+      ],
+      [
+        "dom-traversal",
+        "layout-coupled-selectors",
+        "1 of 7 queries",
+        "3 of 7 queries",
+      ],
+    ];
+    const failures = pairs.flatMap(([name, code, singleShare, suiteShare]) => {
+      const full = scores.get(name);
+      const single = scores.get(`${name}-single`);
+      const find = (file) =>
+        file?.reasons.find(
+          (reason) => reason.code === code && reason.impact === "negative"
+        );
+      const singleReason = find(single);
+      const fullReason = find(full);
+      return single?.overall - full?.overall >= 5 &&
+        singleReason?.message.includes(singleShare) &&
+        fullReason?.message.includes(suiteShare) &&
+        singleReason.weight > 0 &&
+        singleReason.weight < fullReason.weight
+        ? []
+        : [
+            `${name} ${full?.overall} → ${single?.overall}, ${fullReason?.message} ${singleReason?.message}`,
+          ];
+    });
+    return { pass: failures.length === 0, detail: failures.join(" | ") };
+  }
+);
+
+check(
+  "BETA1-7",
+  "Specific outcomes and mixed-file calibration",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const failures = [
+      "absence-assertion",
+      "exact-text-presence",
+      "static-render-single",
+      "mock-call-only",
+      "realistic-mixed",
+      "dom-traversal-single",
+      "negative-path-mock",
+    ].flatMap((name) => checkCalibrationBand(scores, name));
+    const negatives = (name) =>
+      scores.get(name)?.reasons.filter(({ impact }) => impact === "negative") ??
+      [];
+    const weakCodes = new Set([
+      "weak-assertions-only",
+      "presence-only-assertions",
+      "visibility-assertions-only",
+    ]);
+    const weakReasons = (name) =>
+      negatives(name).filter(({ code }) => weakCodes.has(code));
+    const reasonsFor = (name, code) =>
+      negatives(name).find((reason) => reason.code === code);
+    if (
+      weakReasons("absence-assertion").length ||
+      weakReasons("exact-text-presence").length ||
+      weakReasons("static-render-single").length
+    )
+      failures.push("An exact-text outcome was counted as weak");
+    if (
+      negatives("absence-assertion").some(
+        ({ dimension }) => dimension === "assertions"
+      )
+    )
+      failures.push("The exact absence fixture lost assertion points");
+
+    const staticCode = "static-render-assertions";
+    const exactStatic = scores.get("exact-text-presence");
+    const singleStatic = scores.get("static-render-single");
+    const exactStaticReason = reasonsFor("exact-text-presence", staticCode);
+    const singleStaticReason = reasonsFor("static-render-single", staticCode);
+    if (
+      !exactStatic ||
+      !singleStatic ||
+      singleStatic.overall - exactStatic.overall < 5 ||
+      exactStaticReason?.dimension !== "assertions" ||
+      exactStaticReason.severity !== "advisory" ||
+      exactStaticReason.weight !== 50 ||
+      !exactStaticReason.message.includes("2 of 2 test blocks") ||
+      singleStaticReason?.dimension !== "assertions" ||
+      Math.abs(singleStaticReason.weight - 100 / 3) > 0.001 ||
+      !singleStaticReason.message.includes("1 of 3 test blocks")
+    )
+      failures.push(
+        `Static-only score ${exactStatic?.overall}, static single ${singleStatic?.overall}, deductions ${exactStaticReason?.weight} and ${singleStaticReason?.weight}`
+      );
+
+    const probe = "static-and-weak.test.tsx";
+    await writeFile(
+      join(projectRoot, probe),
+      `
+      import { render, screen, waitFor } from "@testing-library/react";
+      import { expect, it } from "vitest";
+      it("checks only the first render", () => {
+        render(<Notice />);
+        expect(screen.getByText("Saved")).toBeVisible();
+      });
+      it("checks an unnamed role", () => {
+        render(<Notice />);
+        expect(screen.getByRole("status")).toBeInTheDocument();
+      });
+      it("waits for the saved notice", async () => {
+        render(<Notice />);
+        await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+      });
+    `
+    );
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      probe,
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const [separateBlocks] = gradeResultSchema.parse(JSON.parse(stdout)).files;
+    const probeReasons =
+      separateBlocks?.reasons.filter(
+        ({ code, impact }) =>
+          impact === "negative" && (code === staticCode || weakCodes.has(code))
+      ) ?? [];
+    if (
+      probeReasons.length !== 3 ||
+      [staticCode, "weak-assertions-only", "presence-only-assertions"].some(
+        (code) =>
+          !probeReasons.some(
+            (finding) =>
+              finding.code === code &&
+              finding.message.includes("1 of 3 test blocks")
+          )
+      )
+    )
+      failures.push(
+        `Static and weak deductions must count different blocks. Emitted ${JSON.stringify(probeReasons)}`
+      );
+
+    if (
+      negatives("negative-path-mock").some(
+        ({ dimension }) => dimension === "assertions"
+      )
+    )
+      failures.push("The negative mock-path fixture lost assertion points");
+
+    const singleDom = scores.get("dom-traversal-single");
+    const fullDom = scores.get("dom-traversal");
+    const singleDomReason = reasonsFor(
+      "dom-traversal-single",
+      "layout-coupled-selectors"
+    );
+    const fullDomReason = reasonsFor(
+      "dom-traversal",
+      "layout-coupled-selectors"
+    );
+    if (
+      !singleDom?.requiresReview ||
+      !fullDom ||
+      singleDom.overall - fullDom.overall < 5 ||
+      !singleDomReason ||
+      !fullDomReason ||
+      Math.abs(singleDomReason.weight - fullDomReason.weight / 3) > 0.001
+    )
+      failures.push(
+        `Traversal single ${singleDom?.overall}, all ${fullDom?.overall}, single weight ${singleDomReason?.weight}, review ${singleDom?.requiresReview}`
+      );
+
+    const presence = scores.get("presence-only");
+    const stacked = scores.get("stacked-weak-assertions");
+    const presenceWeakReasons = weakReasons("presence-only");
+    if (
+      !presence ||
+      !stacked ||
+      presence.overall < stacked.overall ||
+      !hasTraceableDimensions(presence.dimensions, presence.reasons) ||
+      presenceWeakReasons.length !== weakCodes.size ||
+      presenceWeakReasons.some(
+        ({ message }) => !message.includes("1 of 2 test blocks")
+      )
+    )
+      failures.push(
+        `Presence ${presence?.overall}, stacked ${stacked?.overall}, weak scope ${presenceWeakReasons.map(({ message }) => message).join(" ")}`
+      );
+
+    const mockOnlyReason = reasonsFor(
+      "mock-call-only",
+      "generic-mock-call-assertions"
+    );
+    if (
+      !mockOnlyReason ||
+      mockOnlyReason.weight < 70 ||
+      negatives("mock-call-only").length !== 1
+    )
+      failures.push(
+        `Mock-call-only generic deduction ${mockOnlyReason?.weight}`
+      );
+    const mixed = scores.get("realistic-mixed");
+    const noAssertions = scores.get("no-assertions");
+    if (!mixed || !noAssertions || mixed.overall - noAssertions.overall < 8)
+      failures.push(
+        `Realistic mixed ${mixed?.overall}, no assertions ${noAssertions?.overall}`
+      );
+    return { pass: failures.length === 0, detail: failures.join(" | ") };
+  }
+);
+
+// CLI JSON fixture grades from 95fc13c, before blockers could cap the letter.
+const blockerCapBaseline = [
+  ["absence-assertion", 100, "A"],
+  ["class-assertions", 87, "B"],
+  ["dom-traversal-single", 93, "A"],
+  ["dom-traversal", 79, "C"],
+  ["exact-text-presence", 85, "B"],
+  ["fire-event-single", 96, "A"],
+  ["fire-event", 88, "B"],
+  ["gold", 100, "A"],
+  ["loose-payload", 88, "B"],
+  ["mock-call-only", 76, "C"],
+  ["multi-issue", 44, "F"],
+  ["negative-path-mock", 100, "A"],
+  ["no-assertions", 54, "F"],
+  ["presence-only", 79, "C"],
+  ["realistic-mixed", 74, "C"],
+  ["regex-matchers", 88, "B"],
+  ["stacked-weak-assertions", 79, "C"],
+  ["static-render-single", 90, "A"],
+  ["unverified-block", 89, "B"],
+  ["Form", 76, "C"],
+  ["Greeting", 100, "A"],
+];
+
+check(
+  "BETA1-8",
+  "Blockers cap the letter without changing scores",
+  async ({ projectRoot, directory }) => {
+    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      "--all",
+      "--no-write",
+      "--format",
+      "json"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const scores = new Map(
+      files.map((file) => [basename(file.testFile, ".test.tsx"), file])
+    );
+    const cappedFixture = "dom-traversal-single";
+    const capCode = "layout-coupled-selectors";
+    const failures = blockerCapBaseline.flatMap(
+      ([name, overall, previousGrade]) => {
+        const result = scores.get(name);
+        const grade = name === cappedFixture ? "B" : previousGrade;
+        const gradeCappedBy = name === cappedFixture ? capCode : undefined;
+        return result?.overall === overall &&
+          result.grade === grade &&
+          result.gradeCappedBy === gradeCappedBy
+          ? []
+          : [
+              `${name} expected ${overall}/${grade} ${gradeCappedBy ?? ""}, received ${result?.overall}/${result?.grade} ${result?.gradeCappedBy ?? ""}`,
+            ];
+      }
+    );
+    const uncapped = files.filter(
+      (file) =>
+        file.grade === "A" &&
+        file.reasons.some(
+          ({ impact, severity }) =>
+            impact === "negative" && severity === "blocker"
+        )
+    );
+    if (uncapped.length)
+      failures.push(
+        `Grade A with blockers in ${uncapped.map(({ testFile }) => testFile).join(", ")}`
+      );
+    if (
+      files.length !== blockerCapBaseline.length ||
+      scores.size !== files.length
+    )
+      failures.push(
+        `Expected ${blockerCapBaseline.length} distinct fixture results, got ${scores.size}`
+      );
+    if (failures.length) return { pass: false, detail: failures.join(" | ") };
+
+    const file = scores.get(cappedFixture);
+    const testFile = `rubric/${cappedFixture}.test.tsx`;
+    const gradeLabel = `B (capped: ${REASON_CATALOG[capCode].title})`;
+    const scoreLabel = `${file.overall} ${gradeLabel}`;
+    const text = await runCli(
+      projectRoot,
+      "grade",
+      testFile,
+      "--min-score",
+      String(file.overall)
+    );
+    const markdown = await runCli(
+      projectRoot,
+      "grade",
+      testFile,
+      "--no-write",
+      "--format",
+      "markdown"
+    );
+    const snapshot = JSON.parse(
+      (
+        await readFile(
+          join(projectRoot, ".taro", "grades", "snapshots.jsonl"),
+          "utf8"
+        )
+      ).trim()
+    );
+    const { path, data } = await exportReport(projectRoot, directory);
+    if (
+      !text.stdout.includes(scoreLabel) ||
+      !markdown.stdout.includes(`| ${scoreLabel} |`) ||
+      snapshot.grade !== "B" ||
+      snapshot.gradeCappedBy !== capCode ||
+      data.files[0]?.grade !== "B" ||
+      data.files[0]?.gradeCappedBy !== capCode ||
+      data.summary.gradeCounts.A !== 0 ||
+      data.summary.gradeCounts.B !== 1
+    )
+      return {
+        pass: false,
+        detail:
+          "The cap was missing from text, the PR comment, snapshots, or the report",
+      };
+
+    await visitReport(path, async (page) => {
+      await page.getByRole("link", { name: "Files", exact: true }).click();
+      await page.getByRole("cell", { name: gradeLabel, exact: true }).waitFor();
+      await page.getByRole("button", { name: testFile, exact: true }).click();
+      await page
+        .getByRole("region", { name: "File details" })
+        .getByText(scoreLabel, { exact: true })
+        .waitFor();
+    });
+    return {
+      pass: true,
+      detail: `All ${files.length} scores unchanged. ${scoreLabel}`,
+    };
+  }
+);
 
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;

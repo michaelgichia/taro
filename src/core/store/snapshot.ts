@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { summarizeRubric } from "#core/rubric.ts";
+import { gradeRubric, RUBRIC_VERSION, summarizeRubric } from "#core/rubric.ts";
 import {
   normalizeGeneratedTestHistoryPath,
   toRepoPath,
@@ -43,6 +43,9 @@ export function qualityFromScore(
   return {
     overall: scoreResult.overall,
     grade: scoreResult.grade,
+    ...(scoreResult.gradeCappedBy !== undefined && {
+      gradeCappedBy: scoreResult.gradeCappedBy,
+    }),
     overallSource: "hybrid",
     blockers: scoreResult.blockers,
     families: scoreResult.families,
@@ -129,10 +132,25 @@ export function makeSnapshotRow(
         : "code-only"),
     overall: record.quality.overall,
     grade: record.quality.grade,
+    ...(record.quality.gradeCappedBy !== undefined && {
+      gradeCappedBy: record.quality.gradeCappedBy,
+    }),
     requiresReview: record.requiresReview,
     dimensions,
     reasons,
   };
+}
+
+export function gradeForSnapshot(
+  snapshot: GradeSnapshotRow
+): Pick<GradeSnapshotRow, "grade" | "gradeCappedBy"> {
+  // Snapshots from before the cap can still be reused when their rubric version matches.
+  if (snapshot.rubricVersion === RUBRIC_VERSION && snapshot.grade === "A") {
+    const grade = gradeRubric(snapshot.overall, snapshot.reasons);
+    if (grade.gradeCappedBy !== undefined) return grade;
+  }
+  const { grade, gradeCappedBy } = snapshot;
+  return gradeCappedBy === undefined ? { grade } : { grade, gradeCappedBy };
 }
 
 export function makeHistoryRecord(
@@ -145,14 +163,16 @@ export function makeHistoryRecord(
     packagePath: file.packagePath,
     recordingFile: file.source.path,
     testFile: file.testFile,
-    quality: detail ?? {
-      overall: snapshot.overall,
-      grade: snapshot.grade,
-      overallSource: "hybrid",
-      blockers: snapshot.reasons
-        .filter((reason) => reason.severity === "blocker")
-        .map((reason) => reason.code),
-      families: { generation: null, grading: null },
+    quality: {
+      ...(detail ?? {
+        overall: snapshot.overall,
+        overallSource: "hybrid",
+        blockers: snapshot.reasons
+          .filter((reason) => reason.severity === "blocker")
+          .map((reason) => reason.code),
+        families: { generation: null, grading: null },
+      }),
+      ...gradeForSnapshot(snapshot),
     },
     requiresReview: snapshot.requiresReview,
   };

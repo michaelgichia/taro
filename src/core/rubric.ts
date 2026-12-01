@@ -1,6 +1,7 @@
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
+import { toGrade } from "#core/score-utils.ts";
 import type { ExistingTestGradeDimensions } from "#types/existing-test-grade.ts";
-import type { ScoreDimensions } from "#types/score.ts";
+import type { ScoreDimensions, ScoreResult } from "#types/score.ts";
 import type { TaroGeneratedTestRecord } from "#types/state.ts";
 import type { GradeDimensions, SnapshotReason } from "#types/store.ts";
 
@@ -25,6 +26,15 @@ export const GRADING_CAPS: Record<keyof ExistingTestGradeDimensions, number> = {
   mockFidelity: 20,
   maintainability: 20,
 };
+
+export function affectedShare(
+  affected: number,
+  total: number,
+  floor = 0
+): number {
+  if (affected === 0 || total === 0) return 0;
+  return Math.min(1, Math.max(floor, (2 * affected) / total));
+}
 
 export function applyDeductions<
   Reason extends { dimension: string; impact: string; weight: number },
@@ -109,13 +119,23 @@ const gradingDimensions = {
   mockFidelity: "boundaries",
 } as const;
 
-// Keep the existing minimum fixture gaps and the no-assertion grade when
-// replacing two contributions with one deduction.
+// These findings share a single deduction across the two analyzer budgets.
 const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
-  "regex-text-matcher": 23,
-  "loose-payload": 20,
-  "unverified-scenario": 55,
+  "regex-text-matcher": 48,
+  "loose-payload": 40,
+  "no-assertions": 100,
 };
+
+// These measured findings use their full normalized weight in the hybrid rubric.
+const fullAnalyzerWeights = new Set([
+  "fire-event-usage",
+  "generic-mock-call-assertions",
+  "implementation-detail-assertions",
+  "layout-coupled-selectors",
+  "presence-only-assertions",
+  "static-render-assertions",
+  "unverified-scenario",
+]);
 
 function collectRubricReasons(
   { families }: Pick<TaroGeneratedTestRecord["quality"], "families">,
@@ -132,7 +152,12 @@ function collectRubricReasons(
     const negative = reason.impact === "negative";
     const key = `${reason.code}:${reason.impact}`;
     const current = combined.get(key);
-    const contribution = negative ? reason.weight * scale : reason.weight;
+    const analyzerScale = fullAnalyzerWeights.has(reason.code)
+      ? scale / share
+      : scale;
+    const contribution = negative
+      ? reason.weight * analyzerScale
+      : reason.weight;
     const sharedWeight =
       negative && current && sharedReasonWeights[reason.code];
     const weight =
@@ -242,4 +267,25 @@ export function scoreRubric(dimensions: GradeDimensions): number {
       dimensions.structure * RUBRIC_WEIGHTS.structure +
       dimensions.boundaries * RUBRIC_WEIGHTS.boundaries
   );
+}
+
+export function gradeRubric(
+  overall: number,
+  reasons: readonly SnapshotReason[]
+): Pick<ScoreResult, "grade" | "gradeCappedBy"> {
+  const uncapped = toGrade(overall);
+  if (uncapped !== "A") return { grade: uncapped };
+
+  let highest: SnapshotReason | undefined;
+  for (const reason of reasons) {
+    if (
+      reason.impact === "negative" &&
+      reason.severity === "blocker" &&
+      (!highest || reason.weight > highest.weight)
+    )
+      highest = reason;
+  }
+  return highest
+    ? { grade: toGrade(overall, true), gradeCappedBy: highest.code }
+    : { grade: uncapped };
 }

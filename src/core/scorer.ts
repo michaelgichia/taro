@@ -3,6 +3,7 @@ import * as t from "@babel/types";
 
 import {
   getCalleeName,
+  getExpectMatcher,
   getJsxName,
   getStringLiteralValue,
   walkBabelAst as walk,
@@ -13,8 +14,15 @@ import {
   getSupportedTestingLibraryQueryFamily,
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
-import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { applyDeductions, GENERATION_CAPS } from "#core/rubric.ts";
+import {
+  detectRepoContractIssues,
+  formatRepoContractReason,
+} from "#core/repo-contracts.ts";
+import {
+  affectedShare,
+  applyDeductions,
+  GENERATION_CAPS,
+} from "#core/rubric.ts";
 import {
   clampScore,
   IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
@@ -22,6 +30,7 @@ import {
 } from "#core/score-utils.ts";
 import type { QueryResult } from "#types/recording.ts";
 import type {
+  ComponentScoreContext,
   GenerationScoreResult,
   HighSignalBranchHint,
   MarkerCoverageTotals,
@@ -50,6 +59,8 @@ const STRONG_ASSERTION_MATCHERS = new Set([
   "toBeChecked",
   "toHaveTextContent",
   "toHaveAttribute",
+  "toHaveAccessibleName",
+  "toHaveDisplayValue",
   "toBe",
   "toEqual",
   "toStrictEqual",
@@ -57,20 +68,64 @@ const STRONG_ASSERTION_MATCHERS = new Set([
   "toHaveBeenLastCalledWith",
   "toHaveBeenNthCalledWith",
 ]);
+const MOCK_CALL_COUNT_MATCHERS = new Set([
+  "toHaveBeenCalled",
+  "toHaveBeenCalledTimes",
+  "toHaveBeenCalledOnce",
+]);
 const PRESENCE_ASSERTION_MATCHERS = new Set(["toBeInTheDocument"]);
 const VISIBILITY_ASSERTION_MATCHERS = new Set(["toBeVisible"]);
 const QUERY_CHECKPOINT_REGEX = /taro-query-checkpoint:/g;
 const ROLE_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByRole\s*\(/g;
 const TEST_ID_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByTestId\s*\(/g;
+const RTL_QUERY_REGEX =
+  /\b(?:get|query|find)(?:All)?By(?:Role|LabelText|PlaceholderText|Text|AltText|Title|DisplayValue|TestId)\s*\(/g;
+const LAYOUT_QUERY_REGEX = /\bquerySelector(?:All)?\s*\(|\.closest\s*\(/g;
 const BOUNDARY_WARNING_REGEX = /taro-boundary-warning:/g;
 const TEST_BLOCK_REGEX = /\b(?:it|test)\s*\(/g;
-const FIRE_EVENT_REGEX = /\bfireEvent\b/g;
+const FIRE_EVENT_REGEX = /\bfireEvent(?:\.\w+)?\s*\(/g;
+const USER_EVENT_ACTIONS = new Set([
+  "clear",
+  "click",
+  "copy",
+  "cut",
+  "dblClick",
+  "deselectOptions",
+  "hover",
+  "keyboard",
+  "paste",
+  "pointer",
+  "selectOptions",
+  "tab",
+  "tripleClick",
+  "type",
+  "unhover",
+  "upload",
+]);
+const USER_EVENT_REGEX =
+  /\b(?:user|userEvent)\.(?:clear|click|copy|cut|dblClick|deselectOptions|hover|keyboard|paste|pointer|selectOptions|tab|tripleClick|type|unhover|upload)\s*\(/g;
+const TEST_MODIFIERS = new Set([
+  "concurrent",
+  "each",
+  "fails",
+  "only",
+  "runIf",
+  "sequential",
+  "skip",
+  "skipIf",
+  "todo",
+]);
 
 interface TestBlockMetrics {
+  expectCallCount: number;
+  genericMockCallCount: number;
+  positiveMockCallCount: number;
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
+  staticRenderAssertionCount: number;
   implementationDetailAssertionCount: number;
+  inlineRenderSignatures: string[];
 }
 
 interface DescribeBlockMetrics {
@@ -78,15 +133,32 @@ interface DescribeBlockMetrics {
   bodyText: string;
 }
 
-interface TestCodeAnalysis extends TestBlockMetrics {
+export interface ScenarioAssertions {
+  assertionBlockCount: number;
+  genericMockOnlyTestCount: number;
+  unverifiedScenarioCount: number;
+  hasRecognizedAssertion: boolean;
+}
+
+export interface TestCodeAnalysis extends ScenarioAssertions {
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
   testIdQueryCountFromCode: number;
+  queryCount: number;
+  layoutQueryCount: number;
+  assertionCount: number;
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
-  unverifiedScenarioCount: number;
+  weakOnlyTestCount: number;
+  staticRenderTestCount: number;
+  strongAssertionCount: number;
+  presenceAssertionCount: number;
+  visibilityAssertionCount: number;
+  implementationDetailAssertionCount: number;
   fireEventCount: number;
+  interactionCount: number;
+  inlineFixtureBlockCount: number;
   hasBasePropsConstant: boolean;
   hasOverrideRenderHelper: boolean;
   duplicatedInlineRenderCount: number;
@@ -145,7 +217,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   },
   "loose-payload": {
     dimension: "assertionSpecificity",
-    weight: 14,
+    weight: 40,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
@@ -165,7 +237,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   },
   "regex-text-matcher": {
     dimension: "queryQuality",
-    weight: 32,
+    weight: 64,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -235,35 +307,17 @@ function parseCode(code: string): t.File | null {
   }
 }
 
-function extractMatcherName(node: t.CallExpression): string | null {
-  let callee = node.callee;
-  if (!t.isMemberExpression(callee)) {
-    return null;
-  }
-
-  const matcherName =
-    !callee.computed && t.isIdentifier(callee.property)
-      ? callee.property.name
-      : t.isStringLiteral(callee.property)
-        ? callee.property.value
-        : null;
-  if (!matcherName) {
-    return null;
-  }
-
-  let object: t.Expression | t.Super = callee.object;
-  while (t.isMemberExpression(object)) {
-    object = object.object;
-  }
-
-  return t.isCallExpression(object) &&
-    t.isIdentifier(object.callee, { name: "expect" })
-    ? matcherName
-    : null;
-}
-
-function isTestBlockCall(node: t.CallExpression): boolean {
-  return ["it", "test"].includes(getCalleeName(node.callee) ?? "");
+function isTestBlockCallee(callee: t.Node): boolean {
+  const name = getCalleeName(callee) ?? "";
+  if (name === "it" || name === "test") return true;
+  if (t.isCallExpression(callee)) return isTestBlockCallee(callee.callee);
+  if (t.isTaggedTemplateExpression(callee))
+    return isTestBlockCallee(callee.tag);
+  return (
+    t.isMemberExpression(callee) &&
+    TEST_MODIFIERS.has(name) &&
+    isTestBlockCallee(callee.object)
+  );
 }
 
 function isDescribeCall(node: t.CallExpression): boolean {
@@ -418,54 +472,251 @@ function getInlineRenderPropsSignature(
   return fragments.length > 0 ? fragments.sort().join(" ") : null;
 }
 
+function unwrapAssertionSubject(node: t.Node | undefined): t.Node | undefined {
+  if (t.isAwaitExpression(node)) return unwrapAssertionSubject(node.argument);
+  if (
+    t.isTSNonNullExpression(node) ||
+    t.isTSAsExpression(node) ||
+    t.isTSTypeAssertion(node) ||
+    t.isTSSatisfiesExpression(node)
+  )
+    return unwrapAssertionSubject(node.expression);
+  if (
+    t.isMemberExpression(node) &&
+    node.computed &&
+    t.isNumericLiteral(node.property)
+  )
+    return unwrapAssertionSubject(node.object);
+  return node;
+}
+
+function usesDomTraversal(node: t.Node | undefined): boolean {
+  if (t.isIdentifier(node))
+    return node.name === "container" || node.name === "baseElement";
+  if (t.isMemberExpression(node)) {
+    const property = getCalleeName(node);
+    return (
+      property === "container" ||
+      property === "baseElement" ||
+      usesDomTraversal(node.object)
+    );
+  }
+  if (!t.isCallExpression(node)) return false;
+  const method = getCalleeName(node.callee);
+  return (
+    method === "closest" ||
+    method === "querySelector" ||
+    method === "querySelectorAll" ||
+    (method === "within" && usesDomTraversal(node.arguments[0])) ||
+    (t.isMemberExpression(node.callee) && usesDomTraversal(node.callee.object))
+  );
+}
+
+function getQueryOption(options: t.Node | undefined, key: string) {
+  if (!t.isObjectExpression(options)) return undefined;
+  const option = options.properties.find(
+    (property) =>
+      t.isObjectProperty(property) &&
+      !property.computed &&
+      (t.isIdentifier(property.key, { name: key }) ||
+        t.isStringLiteral(property.key, { value: key }))
+  );
+  return t.isObjectProperty(option) ? option.value : undefined;
+}
+
+function assertsExactQueryContent(subject: t.Node | undefined): boolean {
+  const query = unwrapAssertionSubject(subject);
+  if (!t.isCallExpression(query) || usesDomTraversal(query)) return false;
+  const family = getSupportedTestingLibraryQueryFamily(
+    getCalleeName(query.callee)
+  );
+  const [content, options] = query.arguments;
+  if (family === "ByRole")
+    return t.isStringLiteral(getQueryOption(options, "name"));
+  if (t.isBooleanLiteral(getQueryOption(options, "exact"), { value: false }))
+    return false;
+  if (family === "ByText")
+    return t.isStringLiteral(content) || t.isTemplateLiteral(content);
+  return (
+    (family === "ByLabelText" ||
+      family === "ByDisplayValue" ||
+      family === "ByTitle" ||
+      family === "ByAltText") &&
+    t.isStringLiteral(content)
+  );
+}
+
+type TestCallback = t.FunctionExpression | t.ArrowFunctionExpression;
+type DeclaredHelper = t.FunctionDeclaration | TestCallback;
+
+function getDeclaredHelper(node: t.Node): [string, DeclaredHelper] | undefined {
+  if (t.isFunctionDeclaration(node) && node.id) return [node.id.name, node];
+  if (
+    t.isVariableDeclarator(node) &&
+    t.isIdentifier(node.id) &&
+    (t.isFunctionExpression(node.init) ||
+      t.isArrowFunctionExpression(node.init))
+  )
+    return [node.id.name, node.init];
+  return undefined;
+}
+
+function createAwaitedStepDetector(
+  waitMethods: ReadonlySet<string>,
+  helpers: ReadonlyMap<string, DeclaredHelper | null>
+): (node: t.Node | undefined) => boolean {
+  const cache = new Map<string, boolean>();
+  const activeHelpers = new Set<string>();
+
+  function isAwaitedStep(node: t.Node | undefined): boolean {
+    const call = unwrapAssertionSubject(node);
+    if (!t.isCallExpression(call)) return false;
+    const name = getCalleeName(call.callee) ?? "";
+    if (
+      waitMethods.has(name) ||
+      (name.startsWith("find") && getSupportedTestingLibraryQueryFamily(name))
+    )
+      return true;
+    if (
+      t.isMemberExpression(call.callee) &&
+      t.isIdentifier(call.callee.object, { name: "Promise" }) &&
+      ["all", "allSettled", "race", "any"].includes(name)
+    ) {
+      return call.arguments.some(
+        (argument) =>
+          t.isArrayExpression(argument) &&
+          argument.elements.some((item) => isAwaitedStep(item ?? undefined))
+      );
+    }
+    if (!t.isIdentifier(call.callee) || activeHelpers.has(name)) return false;
+    const saved = cache.get(name);
+    if (saved !== undefined) return saved;
+    const helper = helpers.get(name);
+    if (!helper) return false;
+
+    activeHelpers.add(name);
+    let hasStep = isAwaitedStep(helper.body);
+    let deferredUntil = -1;
+    walk(helper.body, (candidate) => {
+      if (hasStep || (candidate.start ?? 0) < deferredUntil) return;
+      const nested = getDeclaredHelper(candidate);
+      if (nested) {
+        deferredUntil = nested[1].end ?? deferredUntil;
+        return;
+      }
+      if (t.isAwaitExpression(candidate) || t.isReturnStatement(candidate))
+        hasStep = isAwaitedStep(candidate.argument ?? undefined);
+    });
+    activeHelpers.delete(name);
+    cache.set(name, hasStep);
+    return hasStep;
+  }
+
+  return isAwaitedStep;
+}
+
+interface OutcomeSteps {
+  isAwaitedStep: (node: t.Node | undefined) => boolean;
+  isInteraction: (call: t.CallExpression) => boolean;
+}
+
 function collectTestBlockMetrics(
-  callback: t.FunctionExpression | t.ArrowFunctionExpression
+  callback: TestCallback,
+  code: string,
+  steps: OutcomeSteps,
+  componentDisplayName?: string
 ): TestBlockMetrics {
   const metrics: TestBlockMetrics = {
+    expectCallCount: 0,
+    genericMockCallCount: 0,
+    positiveMockCallCount: 0,
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
+    staticRenderAssertionCount: 0,
     implementationDetailAssertionCount: 0,
+    inlineRenderSignatures: [],
   };
+  const exactPresencePositions: number[] = [];
+  let firstOutcomeStep = Infinity;
+  let deferredUntil = -1;
 
-  walk(
-    t.isBlockStatement(callback.body) ? callback.body : callback.body,
-    (candidate) => {
-      if (!t.isCallExpression(candidate)) {
-        return;
-      }
+  walk(callback.body, (candidate) => {
+    const position = candidate.start ?? Infinity;
+    const declaration = getDeclaredHelper(candidate);
+    if (declaration)
+      deferredUntil = Math.max(deferredUntil, declaration[1].end ?? -1);
+    if (
+      position >= deferredUntil &&
+      position < firstOutcomeStep &&
+      ((t.isAwaitExpression(candidate) &&
+        steps.isAwaitedStep(candidate.argument)) ||
+        (t.isCallExpression(candidate) && steps.isInteraction(candidate)))
+    ) {
+      firstOutcomeStep = position;
+    }
+    if (!t.isCallExpression(candidate)) {
+      return;
+    }
 
-      const matcherName = extractMatcherName(candidate);
-      if (!matcherName) {
-        return;
-      }
+    if (t.isIdentifier(candidate.callee, { name: "expect" })) {
+      metrics.expectCallCount += 1;
+    }
+    const signature = getInlineRenderPropsSignature(
+      candidate,
+      code,
+      componentDisplayName
+    );
+    if (signature) metrics.inlineRenderSignatures.push(signature);
 
-      if (
-        matcherName === "toHaveClass" ||
-        matcherName === "toHaveStyle" ||
-        (matcherName === "toHaveAttribute" &&
-          getStringLiteralValue(candidate.arguments[0]) === "class")
-      ) {
-        metrics.implementationDetailAssertionCount += 1;
-        return;
-      }
+    const matcher = getExpectMatcher(candidate);
+    if (!matcher) {
+      return;
+    }
+    const { name: matcherName, negated, subject } = matcher;
 
-      if (STRONG_ASSERTION_MATCHERS.has(matcherName)) {
+    if (
+      matcherName === "toHaveClass" ||
+      matcherName === "toHaveStyle" ||
+      (matcherName === "toHaveAttribute" &&
+        getStringLiteralValue(candidate.arguments[0]) === "class")
+    ) {
+      metrics.implementationDetailAssertionCount += 1;
+      return;
+    }
+
+    if (STRONG_ASSERTION_MATCHERS.has(matcherName)) {
+      metrics.strongAssertionCount += 1;
+      return;
+    }
+
+    if (MOCK_CALL_COUNT_MATCHERS.has(matcherName)) {
+      if (negated) {
         metrics.strongAssertionCount += 1;
-        return;
+      } else {
+        metrics.positiveMockCallCount += 1;
+        if (matcherName !== "toHaveBeenCalledOnce")
+          metrics.genericMockCallCount += 1;
       }
+      return;
+    }
 
-      if (PRESENCE_ASSERTION_MATCHERS.has(matcherName)) {
-        metrics.presenceAssertionCount += 1;
-        return;
-      }
-
-      if (VISIBILITY_ASSERTION_MATCHERS.has(matcherName)) {
-        metrics.visibilityAssertionCount += 1;
+    const presence = PRESENCE_ASSERTION_MATCHERS.has(matcherName);
+    const visibility = VISIBILITY_ASSERTION_MATCHERS.has(matcherName);
+    if (presence || visibility) {
+      if (presence) metrics.presenceAssertionCount += 1;
+      if (visibility) metrics.visibilityAssertionCount += 1;
+      if (assertsExactQueryContent(subject)) {
+        if (negated) metrics.strongAssertionCount += 1;
+        else exactPresencePositions.push(candidate.end ?? position);
       }
     }
-  );
+  });
 
+  for (const position of exactPresencePositions) {
+    if (firstOutcomeStep < position) metrics.strongAssertionCount += 1;
+    else metrics.staticRenderAssertionCount += 1;
+  }
   return metrics;
 }
 
@@ -509,34 +760,56 @@ function collectDescribeBlocks(
   });
 }
 
-function analyzeTestCode(
+export function analyzeTestCode(
   code: string,
-  componentContext: NormalizedComponentScoreContext
+  componentContext: Pick<
+    ComponentScoreContext,
+    "componentDisplayName" | "exportedUtilityNames"
+  > = {}
 ): TestCodeAnalysis {
   const ast = parseCode(code);
   if (!ast) {
     const strongAssertionCount = countMatches(
       code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
-      /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
+      /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
     );
     const presenceAssertionCount = countMatches(code, /\.toBeInTheDocument\(/g);
     const visibilityAssertionCount = countMatches(code, /\.toBeVisible\(/g);
+    const implementationDetailAssertionCount = countMatches(
+      code,
+      IMPLEMENTATION_DETAIL_ASSERTION_REGEX
+    );
+    const hasRecognizedAssertion =
+      strongAssertionCount +
+        presenceAssertionCount +
+        visibilityAssertionCount +
+        implementationDetailAssertionCount >
+        0 || /\.toHaveBeenCalled(?:Times|Once)?\s*\(/u.test(code);
+    const itCount = countMatches(code, TEST_BLOCK_REGEX);
+    const fireEventCount = countMatches(code, FIRE_EVENT_REGEX);
     return {
       describeCount: countMatches(code, /\bdescribe\s*\(/g),
-      itCount: countMatches(code, TEST_BLOCK_REGEX),
+      itCount,
       roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
       testIdQueryCountFromCode: countMatches(code, TEST_ID_QUERY_REGEX),
+      queryCount: countMatches(code, RTL_QUERY_REGEX),
+      layoutQueryCount: countMatches(code, LAYOUT_QUERY_REGEX),
+      assertionCount: countMatches(code, /\bexpect\s*\(/g),
       strongAssertionCount,
       presenceAssertionCount,
       visibilityAssertionCount,
-      implementationDetailAssertionCount: countMatches(
-        code,
-        IMPLEMENTATION_DETAIL_ASSERTION_REGEX
-      ),
+      implementationDetailAssertionCount,
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
-      unverifiedScenarioCount: 0,
-      fireEventCount: countMatches(code, FIRE_EVENT_REGEX),
+      weakOnlyTestCount: 0,
+      staticRenderTestCount: 0,
+      assertionBlockCount: itCount,
+      genericMockOnlyTestCount: 0,
+      unverifiedScenarioCount: hasRecognizedAssertion ? 0 : itCount,
+      hasRecognizedAssertion,
+      fireEventCount,
+      interactionCount: fireEventCount + countMatches(code, USER_EVENT_REGEX),
+      inlineFixtureBlockCount: 0,
       hasBasePropsConstant: /\bconst\s+BASE_PROPS\b/u.test(code),
       hasOverrideRenderHelper:
         /Partial\s*</u.test(code) && /\.\.\.overrides/u.test(code),
@@ -546,17 +819,62 @@ function analyzeTestCode(
     };
   }
 
-  const testBlocks: TestBlockMetrics[] = [];
+  const testCallbacks: TestCallback[] = [];
   const describeBlocks: DescribeBlockMetrics[] = [];
   const mockTargets = new Set<string>();
-  const inlineRenderSignatures = new Set<string>();
+  const userEventImports = new Set(["userEvent"]);
+  const fireEventImports = new Set(["fireEvent"]);
+  const waitMethods = new Set(["waitFor", "waitForElementToBeRemoved"]);
+  const localHelpers = new Map<string, DeclaredHelper | null>();
+  const userEventSetups = new Map<string, string>();
+  const potentialUserInteractions = new Map<string, number>();
   let describeCount = 0;
   let itCount = 0;
   let fireEventCount = 0;
+  let queryCount = 0;
+  let layoutQueryCount = 0;
+  let assertionCount = 0;
   let hasBasePropsConstant = false;
   let hasOverrideRenderHelper = false;
 
   walk(ast, (candidate) => {
+    if (
+      t.isImportDeclaration(candidate) &&
+      candidate.source.value.startsWith("@testing-library/")
+    ) {
+      for (const specifier of candidate.specifiers) {
+        if (candidate.source.value === "@testing-library/user-event")
+          userEventImports.add(specifier.local.name);
+        if (!t.isImportSpecifier(specifier)) continue;
+        const imported = t.isIdentifier(specifier.imported)
+          ? specifier.imported.name
+          : specifier.imported.value;
+        if (imported === "fireEvent")
+          fireEventImports.add(specifier.local.name);
+        if (imported === "waitFor" || imported === "waitForElementToBeRemoved")
+          waitMethods.add(specifier.local.name);
+      }
+    }
+    const helper = getDeclaredHelper(candidate);
+    if (helper)
+      localHelpers.set(
+        helper[0],
+        localHelpers.has(helper[0]) ? null : helper[1]
+      );
+    if (
+      t.isVariableDeclarator(candidate) &&
+      t.isIdentifier(candidate.id) &&
+      t.isCallExpression(candidate.init)
+    ) {
+      const { callee } = candidate.init;
+      if (
+        t.isMemberExpression(callee) &&
+        t.isIdentifier(callee.object) &&
+        getCalleeName(callee) === "setup"
+      ) {
+        userEventSetups.set(candidate.id.name, callee.object.name);
+      }
+    }
     if (
       t.isVariableDeclarator(candidate) &&
       t.isIdentifier(candidate.id, { name: "BASE_PROPS" })
@@ -590,11 +908,11 @@ function analyzeTestCode(
       return;
     }
 
-    if (isTestBlockCall(candidate)) {
-      itCount += 1;
+    if (isTestBlockCallee(candidate.callee)) {
       const callback = getCallbackFunction(candidate);
       if (callback) {
-        testBlocks.push(collectTestBlockMetrics(callback));
+        itCount += 1;
+        testCallbacks.push(callback);
       }
       return;
     }
@@ -603,20 +921,66 @@ function analyzeTestCode(
       fireEventCount += 1;
     }
 
+    const name = getCalleeName(candidate.callee) ?? "";
+    if (getSupportedTestingLibraryQueryFamily(name)) queryCount += 1;
+    if (
+      name === "querySelector" ||
+      name === "querySelectorAll" ||
+      (name === "closest" && t.isMemberExpression(candidate.callee))
+    )
+      layoutQueryCount += 1;
+    if (t.isIdentifier(candidate.callee, { name: "expect" }))
+      assertionCount += 1;
+
+    if (
+      USER_EVENT_ACTIONS.has(name) &&
+      t.isMemberExpression(candidate.callee) &&
+      t.isIdentifier(candidate.callee.object)
+    ) {
+      const receiver = candidate.callee.object.name;
+      potentialUserInteractions.set(
+        receiver,
+        (potentialUserInteractions.get(receiver) ?? 0) + 1
+      );
+    }
+
     const mockTarget = getMockTarget(candidate);
     if (mockTarget) {
       mockTargets.add(mockTarget);
     }
-
-    const inlineRenderSignature = getInlineRenderPropsSignature(
-      candidate,
-      code,
-      componentContext.componentDisplayName
-    );
-    if (inlineRenderSignature) {
-      inlineRenderSignatures.add(inlineRenderSignature);
-    }
   });
+
+  const userEventReceivers = new Set([...userEventImports, "user"]);
+  for (const [receiver, factory] of userEventSetups) {
+    if (userEventImports.has(factory)) userEventReceivers.add(receiver);
+  }
+  let interactionCount = fireEventCount;
+  for (const receiver of userEventReceivers) {
+    interactionCount += potentialUserInteractions.get(receiver) ?? 0;
+  }
+
+  const outcomeSteps: OutcomeSteps = {
+    isAwaitedStep: createAwaitedStepDetector(waitMethods, localHelpers),
+    isInteraction({ callee }) {
+      if (t.isIdentifier(callee)) return fireEventImports.has(callee.name);
+      if (!t.isMemberExpression(callee) || !t.isIdentifier(callee.object))
+        return false;
+      const receiver = callee.object.name;
+      return (
+        fireEventImports.has(receiver) ||
+        (userEventReceivers.has(receiver) &&
+          USER_EVENT_ACTIONS.has(getCalleeName(callee) ?? ""))
+      );
+    },
+  };
+  const testBlocks = testCallbacks.map((callback) =>
+    collectTestBlockMetrics(
+      callback,
+      code,
+      outcomeSteps,
+      componentContext.componentDisplayName
+    )
+  );
 
   const strongAssertionCount = testBlocks.reduce(
     (total, block) => total + block.strongAssertionCount,
@@ -634,49 +998,74 @@ function analyzeTestCode(
     (total, block) => total + block.implementationDetailAssertionCount,
     0
   );
+  let unverifiedScenarioCount = 0;
+  let genericMockOnlyTestCount = 0;
+  let weakOnlyTestCount = 0;
+  let staticRenderTestCount = 0;
+  let visibilityOnlyTestCount = 0;
+  let presenceOnlyTestCount = 0;
+  // A block can contribute to only one of these findings.
+  for (const block of testBlocks) {
+    const recognized =
+      block.strongAssertionCount +
+      block.presenceAssertionCount +
+      block.visibilityAssertionCount +
+      block.implementationDetailAssertionCount +
+      block.positiveMockCallCount;
+    if (recognized === 0) {
+      unverifiedScenarioCount += 1;
+    } else if (block.genericMockCallCount === block.expectCallCount) {
+      genericMockOnlyTestCount += 1;
+    } else if (block.staticRenderAssertionCount === block.expectCallCount) {
+      staticRenderTestCount += 1;
+    } else if (
+      block.strongAssertionCount === 0 &&
+      block.presenceAssertionCount + block.visibilityAssertionCount ===
+        block.expectCallCount
+    ) {
+      weakOnlyTestCount += 1;
+      if (block.visibilityAssertionCount === block.expectCallCount)
+        visibilityOnlyTestCount += 1;
+      if (block.presenceAssertionCount === block.expectCallCount)
+        presenceOnlyTestCount += 1;
+    }
+  }
 
   return {
     describeCount,
     itCount,
     roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
     testIdQueryCountFromCode: countMatches(code, TEST_ID_QUERY_REGEX),
+    queryCount,
+    layoutQueryCount,
+    assertionCount,
     strongAssertionCount,
     presenceAssertionCount,
     visibilityAssertionCount,
     implementationDetailAssertionCount,
-    visibilityOnlyTestCount: testBlocks.filter((block) => {
-      return (
-        block.visibilityAssertionCount > 0 &&
-        block.strongAssertionCount === 0 &&
-        block.presenceAssertionCount === 0 &&
-        block.implementationDetailAssertionCount === 0
-      );
-    }).length,
-    presenceOnlyTestCount: testBlocks.filter((block) => {
-      return (
-        block.presenceAssertionCount > 0 &&
-        block.strongAssertionCount === 0 &&
-        block.visibilityAssertionCount === 0 &&
-        block.implementationDetailAssertionCount === 0
-      );
-    }).length,
-    unverifiedScenarioCount: testBlocks.filter(
-      (block) =>
-        block.strongAssertionCount +
-          block.presenceAssertionCount +
-          block.visibilityAssertionCount +
-          block.implementationDetailAssertionCount ===
-        0
-    ).length,
+    visibilityOnlyTestCount,
+    presenceOnlyTestCount,
+    weakOnlyTestCount,
+    staticRenderTestCount,
+    assertionBlockCount: testBlocks.length,
+    unverifiedScenarioCount,
+    genericMockOnlyTestCount,
+    hasRecognizedAssertion: unverifiedScenarioCount < testBlocks.length,
     fireEventCount,
+    interactionCount,
+    inlineFixtureBlockCount: testBlocks.filter(
+      ({ inlineRenderSignatures }) => inlineRenderSignatures.length > 0
+    ).length,
     hasBasePropsConstant,
     hasOverrideRenderHelper,
-    duplicatedInlineRenderCount: inlineRenderSignatures.size,
+    duplicatedInlineRenderCount: new Set(
+      testBlocks.flatMap(({ inlineRenderSignatures }) => inlineRenderSignatures)
+    ).size,
     mockTargets,
     hasStandaloneUtilityDescribe: collectDescribeBlocks(
       code,
       describeBlocks,
-      componentContext.exportedUtilityNames,
+      componentContext.exportedUtilityNames ?? [],
       componentContext.componentDisplayName
     ),
   };
@@ -992,6 +1381,7 @@ function collectReasons(params: {
   signals: ScoreSignals;
   analysis: TestCodeAnalysis;
   boundaryIssues: BoundaryIssue[];
+  markerCoverage: MarkerCoverageTotals;
   markerQualityGate: MarkerQualityGateState;
   markerDiagnostics: MarkerReviewDiagnostics;
   repoContractIssues: ReturnType<typeof detectRepoContractIssues>;
@@ -1006,6 +1396,7 @@ function collectReasons(params: {
     signals,
     analysis,
     boundaryIssues,
+    markerCoverage,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,
@@ -1045,36 +1436,36 @@ function collectReasons(params: {
   }
 
   if (signals.testIdQueryCount > 0) {
+    const queryCount =
+      analysis.queryCount + analysis.layoutQueryCount + queryResults.length;
     reasons.push(
       createReason(
         "test-id-queries",
         "queryQuality",
         "negative",
-        Math.min(15, signals.testIdQueryCount * 4),
-        `${signals.testIdQueryCount} test-id query(ies) remain in the test.`,
+        15 * affectedShare(signals.testIdQueryCount, queryCount),
+        `${signals.testIdQueryCount} of ${queryCount} queries use test IDs.`,
         "advisory"
       )
     );
   }
 
   if (queryResults.length > 0) {
-    const weight = queryResults.reduce((sum, query) => {
+    const weights = queryResults.map((query) => {
       const family = getSupportedTestingLibraryQueryFamily(query.method);
-      return sum + (family ? (QUERY_WEIGHTS[family] ?? 0.2) : 0.2);
-    }, 0);
-    const deduction = Math.max(
-      0,
-      Math.round((1 - weight / queryResults.length) * 100) -
-        Math.min(15, signals.testIdQueryCount * 4)
-    );
+      return family === "ByTestId" ? 1 : family ? QUERY_WEIGHTS[family] : 0.2;
+    });
+    const weight = weights.reduce((sum, value) => sum + value, 0);
+    const deduction = Math.round((1 - weight / weights.length) * 100);
     if (deduction > 0) {
+      const affected = weights.filter((value) => value < 1).length;
       reasons.push(
         createReason(
           "recorded-query-stability",
           "queryQuality",
           "negative",
           deduction,
-          "Some recorded queries use less stable selectors than queries by accessible role and name.",
+          `${affected} of ${weights.length} recorded queries receive lower stability weights.`,
           "advisory"
         )
       );
@@ -1099,37 +1490,52 @@ function collectReasons(params: {
         "visibility-assertions-only",
         "assertionSpecificity",
         "negative",
-        10,
-        `${signals.visibilityOnlyTestCount} test block(s) rely only on toBeVisible(), which behaves like a presence check for always-rendered elements.`,
+        10 *
+          affectedShare(
+            signals.visibilityOnlyTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${signals.visibilityOnlyTestCount} of ${analysis.assertionBlockCount} test blocks assert only visibility.`,
         "advisory"
       )
     );
   }
 
-  if (
-    signals.strongAssertionCount === 0 &&
-    analysis.implementationDetailAssertionCount === 0 &&
-    (signals.presenceAssertionCount > 0 || signals.visibilityAssertionCount > 0)
-  ) {
+  if (analysis.weakOnlyTestCount > 0) {
     reasons.push(
       createReason(
         "weak-assertions-only",
         "assertionSpecificity",
         "negative",
-        60,
-        "Assertions rely on generic presence or visibility checks instead of stronger user-visible expectations.",
+        60 *
+          affectedShare(
+            analysis.weakOnlyTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.weakOnlyTestCount} of ${analysis.assertionBlockCount} test blocks use only weak presence or visibility checks.`,
         "advisory"
       )
     );
   }
 
-  const hasNoRecognizedAssertion =
-    signals.strongAssertionCount +
-      signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      analysis.implementationDetailAssertionCount ===
-    0;
-  if (hasNoRecognizedAssertion) {
+  if (analysis.staticRenderTestCount > 0) {
+    reasons.push(
+      createReason(
+        "static-render-assertions",
+        "assertionSpecificity",
+        "negative",
+        50 *
+          affectedShare(
+            analysis.staticRenderTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.staticRenderTestCount} of ${analysis.assertionBlockCount} test blocks only check what is visible or present on render.`,
+        "advisory"
+      )
+    );
+  }
+
+  if (!analysis.hasRecognizedAssertion) {
     reasons.push(
       createReason(
         "no-assertions",
@@ -1141,14 +1547,19 @@ function collectReasons(params: {
       )
     );
   }
-  if (hasNoRecognizedAssertion || analysis.unverifiedScenarioCount > 0) {
+  if (analysis.unverifiedScenarioCount > 0) {
     reasons.push(
       createReason(
         "unverified-scenario",
         "testStructure",
         "negative",
-        75,
-        "A scenario needs a verifiable outcome for the behavior it describes.",
+        80 *
+          affectedShare(
+            analysis.unverifiedScenarioCount,
+            analysis.assertionBlockCount,
+            0.4
+          ),
+        `Taro recognizes no assertion in ${analysis.unverifiedScenarioCount} of ${analysis.assertionBlockCount} test blocks.`,
         "advisory"
       )
     );
@@ -1160,8 +1571,12 @@ function collectReasons(params: {
         "implementation-detail-assertions",
         "assertionSpecificity",
         "negative",
-        40,
-        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
+        64 *
+          affectedShare(
+            analysis.implementationDetailAssertionCount,
+            analysis.assertionCount
+          ),
+        `${analysis.implementationDetailAssertionCount} of ${analysis.assertionCount} assertions check classes or styles.`,
         "advisory"
       )
     );
@@ -1269,8 +1684,12 @@ function collectReasons(params: {
         "hardcoded-fixture",
         "testStructure",
         "negative",
-        10,
-        "The suite duplicates inline render prop sets instead of reusing BASE_PROPS plus overrides.",
+        10 *
+          affectedShare(
+            analysis.inlineFixtureBlockCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.inlineFixtureBlockCount} of ${analysis.assertionBlockCount} test blocks use inline render props without a shared fixture.`,
         "advisory"
       )
     );
@@ -1282,8 +1701,9 @@ function collectReasons(params: {
         "fire-event-usage",
         "testStructure",
         "negative",
-        componentContext.componentEventHandlerCount > 0 ? 70 : 60,
-        "The suite uses fireEvent where userEvent-level interactions are expected.",
+        (componentContext.componentEventHandlerCount > 0 ? 70 : 60) *
+          affectedShare(signals.fireEventCount, analysis.interactionCount),
+        `fireEvent is used for ${signals.fireEventCount} of ${analysis.interactionCount} interactions.`,
         "advisory"
       )
     );
@@ -1330,8 +1750,11 @@ function collectReasons(params: {
         issue.code,
         config.dimension,
         "negative",
-        config.weight,
-        issue.message,
+        config.weight *
+          (issue.scope
+            ? affectedShare(issue.scope.affected, issue.scope.total)
+            : 1),
+        formatRepoContractReason(issue),
         config.severity
       )
     );
@@ -1371,13 +1794,15 @@ function collectReasons(params: {
   }
 
   if (markerDiagnostics.placementCorrections > 0) {
+    const corrected = markerDiagnostics.placementCorrections;
+    const markers = Math.max(corrected, markerCoverage.detected);
     reasons.push(
       createReason(
         "marker-placement-corrections",
         "boundaryIsolation",
         "negative",
-        14,
-        `${markerDiagnostics.placementCorrections} marker assertion placement correction(s) were needed to align checkpoints with the anchored scenario.`,
+        14 * affectedShare(corrected, markers),
+        `${corrected} of ${markers} assertion markers needed a placement correction.`,
         "advisory"
       )
     );
@@ -1533,7 +1958,8 @@ function resolveScoreGeneratedTestOptions(
 
 export function scoreGeneratedTest(
   code: string,
-  input: QueryResult[] | ScoreGeneratedTestOptions = []
+  input: QueryResult[] | ScoreGeneratedTestOptions = [],
+  analyzedCode?: TestCodeAnalysis
 ): GenerationScoreResult {
   const {
     queryResults,
@@ -1545,7 +1971,7 @@ export function scoreGeneratedTest(
   const markerQualityGate = deriveMarkerQualityGate(markerCoverage);
   const boundaryIssues = analyzeBoundaryIsolation(code);
   const repoContractIssues = detectRepoContractIssues(code, boundaryIssues);
-  const analysis = analyzeTestCode(code, componentContext);
+  const analysis = analyzedCode ?? analyzeTestCode(code, componentContext);
   const branchCoverage = buildBranchCoverageSignal(
     analysis.itCount,
     componentContext
@@ -1568,6 +1994,7 @@ export function scoreGeneratedTest(
     signals,
     analysis,
     boundaryIssues,
+    markerCoverage,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,

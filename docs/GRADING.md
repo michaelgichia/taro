@@ -17,7 +17,7 @@ Rubric v3 combines generation and existing-test signals. Each scoring dimension 
 
 `overall = round(queries * 0.25 + assertions * 0.30 + structure * 0.20 + boundaries * 0.25)`
 
-The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer contributes half that scale before deduplication. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
+The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer normally contributes half that scale before deduplication. Calibrated findings with a full normalized analyzer weight use that weight directly. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
 ### A. Query Quality
 
@@ -34,12 +34,15 @@ Rewards strong, exact matchers. Penalizes vague ones.
 
 - Exact matchers include `toHaveTextContent`, `toHaveValue`, and payload-exact `toHaveBeenCalledWith(...)`.
 - Presence and visibility matchers verify whether an element exists or appears. An exact expectation can also verify the resulting content, value, state, or payload.
+- Exact-content presence and visibility checks are specific after a user interaction or an awaited Testing Library query or wait in the same block. An awaited local helper that performs one of those steps also qualifies. Exact-content absence checks are specific even before any action. Exact content includes string or template literals for text queries, a string `name` for role queries, and string literals for label, display value, title, or alt text queries. Test IDs, unnamed roles, regexes, and DOM traversal leave these assertions weak. A block with a specific assertion contributes to none of the three weak-assertion findings.
+- A block that only checks exact-content presence or visibility on render contributes to `static-render-assertions`. Its full deduction is 50 assertion points, scaled by the share of affected test blocks. It is outside the weak-assertion overlap cap, and each render-only block is excluded from the weak findings.
+- Negated mock-call expectations are specific. The generic mock-call finding applies to blocks that assert only positive call presence or count using `toHaveBeenCalled` or `toHaveBeenCalledTimes`. Its full deduction is 80 assertion points.
 - Anti-patterns (deduct from matcher count):
   - `expect(screen.getBy*(...)).toBeDefined()` — the query already throws, so `.toBeDefined()` adds no information
   - `toHaveBeenCalledWith(expect.any(...))` or `expect.anything()` for payloads the test explicitly typed
   - `toHaveBeenCalledTimes(...)` and `toHaveBeenCalledWith(...)` split across a `waitFor` boundary instead of co-located inside one callback
 
-Rubric v3 caps the combined deduction for `visibility-assertions-only`, `weak-assertions-only`, and `presence-only-assertions` at 125% of their largest individual deduction. When the cap applies, Taro scales the three weights proportionally and keeps every applicable reason visible. For example, deductions of 5, 30, and 35 assertion points lose 43.75 assertion points in total.
+Rubric v3 caps the combined deduction for `visibility-assertions-only`, `weak-assertions-only`, and `presence-only-assertions` at 125% of their largest individual deduction. When the cap applies, Taro scales the three weights proportionally and keeps every applicable reason visible. The full presence-only deduction is 56 assertion points. Deductions of 5, 30, and 56 assertion points therefore lose 70 assertion points in total.
 
 ### C. Test Structure
 
@@ -49,6 +52,7 @@ Rewards readable, behavior-focused organization. Penalizes generic or hidden str
 - Penalizes setup helpers that hide `expect()` calls — failures should point at the broken contract, not at a helper
 - Penalizes single-test files when component complexity (branches, branch hints) suggests multiple focused cases
 - Penalizes duplicated inline renders that should share a `renderWithOverrides` helper or a base-props constant
+- A test block is unverified when Taro recognizes no assertion in it. Mock-call matchers verify the block, including negations. The unverified-block deduction scales by `clamp(share * 2, 0.4, 1)`.
 
 ### D. Boundary Isolation
 
@@ -58,6 +62,26 @@ Rewards mock contracts that match the real repo. Penalizes drift.
 - Flags shared mutable state controlling mock behavior (e.g. a `let outcome = ...` toggled in `beforeEach`, or a `vi.hoisted(() => ({...}))` factory carrying state)
 - Flags `afterEach(cleanup)` blocks that also touch `document.body` — that's the test patching over a leak in the component or portal layer
 - Flags component mocks that reimplement behavior instead of asserting the contract shape
+
+## Deductions that scale by share
+
+For the findings below, Taro multiplies the full deduction by `min(share * 2, 1)`. Share is the number of affected items divided by the total of that kind. Affecting half or more of the items costs the full amount. `unverified-scenario` retains a 40% minimum when it applies. The reason includes both counts.
+
+| Finding | Share unit |
+| --- | --- |
+| `fire-event-usage` | `fireEvent` calls among `fireEvent` and `userEvent` interactions |
+| `regex-text-matcher` | Text queries using a regex among all Testing Library text queries |
+| `loose-payload` | Call-payload assertions using an asymmetric loose matcher among all call-payload assertions |
+| `implementation-detail-assertions` | Class or style assertions among all `expect()` calls |
+| `layout-coupled-selectors` | DOM traversal calls among DOM traversal and Testing Library queries |
+| `test-id-queries`, `placeholder-queries` | Queries of the named kind among DOM traversal and Testing Library queries, with Recorder queries included for recorded test-ID scoring |
+| `presence-only-assertions`, `weak-assertions-only`, `visibility-assertions-only` | Test blocks limited to the named kinds of checks among all test blocks |
+| `static-render-assertions` | Blocks checking only exact-content presence or visibility before an action or awaited outcome among all test blocks |
+| `hardcoded-fixture` | Test blocks with inline render props among all test blocks, when the file repeats inline fixture setup |
+| `unverified-scenario`, `generic-mock-call-assertions` | Test blocks in the respective assertion category among all test blocks |
+| `marker-placement-corrections` | Corrected assertion markers among detected assertion markers |
+
+`recorded-query-stability` already uses a weighted average across recorded queries. The dedicated test-ID reason accounts for test-ID queries in that average.
 
 ## Grade letter and review gate
 
@@ -70,6 +94,8 @@ The `overall` number maps to a letter:
 | C     | 70-79  |
 | D     | 60-69  |
 | F     | 0-59   |
+
+A negative blocker caps the merged rubric letter at B. A blocker can affect a small share of a large file and deduct few points while still requiring review. When the cap changes an A to a B, `gradeCappedBy` names the highest-weight negative blocker and the CLI and report display its catalogue title. The numeric overall, dimension values, and reason weights stay as scored. `--min-score` and `--ratchet` compare numeric scores.
 
 `requiresReview` is set to `true` (regardless of letter) when any of these hold:
 
@@ -89,6 +115,7 @@ Every command emits the same shape:
 {
   "overall": 0, // 0-100 weighted aggregate
   "grade": "F|D|C|B|A",
+  // gradeCappedBy is present only when a blocker changed the letter
   "evidence": "code-only",
   "rubricDimensions": {
     "queries": 0,
@@ -220,7 +247,9 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `source-branch-family-gap` | structure | blocker | Add a focused test for the missing branch listed in the score details. |
 | `split-async-mock-assertions` | assertions | advisory | Keep call count and payload checks in the same waitFor callback. |
 | `strong-assertions` | assertions | info | Keep exact expectations for important visible and collaborator outcomes. |
+| `static-render-assertions` | assertions | advisory | Assert the result of a user action or a state change, not only what is present on first render. |
 | `test-id-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
 | `untested-exports` | structure | advisory | Add a focused case for each exported utility named in the score. |
+| `unverified-scenario` | structure | advisory | Add a recognized assertion in each affected test block. |
 | `visibility-assertions-only` | assertions | advisory | Check the text, value, or state that changes as part of the behavior. |
 | `weak-assertions-only` | assertions | advisory | Use a specific matcher that proves the user-visible outcome. |

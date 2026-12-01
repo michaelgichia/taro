@@ -10,6 +10,9 @@ export function mountReport(): void {
   const packageLabel = document.getElementById("package")!;
   const links = document.querySelectorAll<HTMLAnchorElement>("nav a");
   const names = new Map(data.files.map((file) => [file.fileId, file.testFile]));
+  const reasonTitles = new Map(
+    data.blockers.map(({ code, title }) => [code, title])
+  );
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   const dimensions = {
     queries: "Queries",
@@ -47,6 +50,12 @@ export function mountReport(): void {
 
   function textScore(value: number | null): string {
     return value === null ? "—" : number.format(value);
+  }
+
+  function gradeLabel(file: ReportData["files"][number]): string {
+    const { grade, gradeCappedBy } = file;
+    if (!gradeCappedBy) return grade;
+    return `${grade} (capped: ${reasonTitles.get(gradeCappedBy) ?? gradeCappedBy})`;
   }
 
   function bar(
@@ -172,6 +181,7 @@ export function mountReport(): void {
   ): void {
     panel.hidden = false;
     panel.replaceChildren(node("h3", file.testFile));
+    panel.append(node("p", `${textScore(file.overall)} ${gradeLabel(file)}`));
     if (file.requiresReview)
       panel.append(node("p", "Requires review", "review"));
     if (file.baseline !== null)
@@ -335,7 +345,7 @@ export function mountReport(): void {
         row.insertCell().append(open);
         for (const value of [
           textScore(file.overall),
-          file.grade,
+          gradeLabel(file),
           signed(file.delta),
           file.lastGradedAt,
         ]) {

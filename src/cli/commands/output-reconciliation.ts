@@ -15,6 +15,7 @@ import type {
 import { logToStderr as log } from "#cli/commands/log.ts";
 import { looksLikeSelectorLikeString } from "#cli/commands/selector-string-utils.ts";
 import { type JsParseResult, parseJsRecording } from "#core/js-parser.ts";
+import { formatGradeLabel } from "#core/score-utils.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 import type {
   AnalyzedRecording,
@@ -303,8 +304,8 @@ export function logExistingOutputDecision(params: {
   );
   log(
     pc.dim("[taro]") +
-      ` Quality — existing ${existing.scoreResult.total}/100 (${existing.scoreResult.grade}), ` +
-      `candidate ${candidate.scoreResult.total}/100 (${candidate.scoreResult.grade})`
+      ` Quality — existing ${existing.scoreResult.total}/100 (${formatGradeLabel(existing.scoreResult.grade, existing.scoreResult.gradeCappedBy)}), ` +
+      `candidate ${candidate.scoreResult.total}/100 (${formatGradeLabel(candidate.scoreResult.grade, candidate.scoreResult.gradeCappedBy)})`
   );
 
   if (resolution?.mergeApplied) {
@@ -1010,8 +1011,7 @@ export async function reconcileExistingOutput(params: {
       : { code: preferredCode, mergedTestCount: 0 };
   const mergeWouldChange =
     normalizeCodeFragment(merged.code) !== normalizeCodeFragment(preferredCode);
-  let mergeApplied =
-    mergeWouldChange && parseTestModule(merged.code) !== null;
+  let mergeApplied = mergeWouldChange && parseTestModule(merged.code) !== null;
   let outputCode = mergeApplied ? merged.code : preferredCode;
   let outputAssessment: OutputAssessment;
 

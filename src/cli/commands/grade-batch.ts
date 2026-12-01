@@ -42,6 +42,7 @@ import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
 import {
+  gradeForSnapshot,
   makeSnapshotRow,
   makeTestFileRow,
   qualityFromScore,
@@ -63,7 +64,13 @@ import { TARO_VERSION } from "#version.ts";
 
 export type GradedFile = Pick<
   GradeSnapshotRow,
-  "fileId" | "overall" | "grade" | "requiresReview" | "dimensions" | "evidence"
+  | "fileId"
+  | "overall"
+  | "grade"
+  | "gradeCappedBy"
+  | "requiresReview"
+  | "dimensions"
+  | "evidence"
 > & {
   testFile: string;
   packagePath: string;
@@ -200,7 +207,7 @@ function outputFile(params: {
     testFile,
     packagePath,
     overall: row.overall,
-    grade: row.grade,
+    ...gradeForSnapshot(row),
     requiresReview: row.requiresReview,
     dimensions: roundRubricDimensions(row.dimensions),
     evidence: row.evidence,

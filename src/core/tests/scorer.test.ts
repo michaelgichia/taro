@@ -107,7 +107,7 @@ describe('example flow', () => {
   it('completes an example flow', async () => {
     render(<App />)
     // taro-query-checkpoint: click step requires manual RTL query recovery
-    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved', { exact: false })).toBeInTheDocument()
   })
 })
 `;
@@ -115,7 +115,7 @@ describe('example flow', () => {
     const score = scoreGeneratedTest(draft, [
       {
         method: "getByText",
-        query: "screen.getByText('Saved')",
+        query: "screen.getByText('Saved', { exact: false })",
         quality: "good",
       },
     ]);
@@ -148,7 +148,7 @@ describe('example flow', () => {
 describe('example flow', () => {
   it('renders the heading', () => {
     render(<FeatureModule />)
-    expect(screen.getByRole('heading', { name: 'Review Example' })).toBeVisible()
+    expect(screen.getByRole('heading')).toBeVisible()
   })
 })
 `;
@@ -156,7 +156,7 @@ describe('example flow', () => {
     const score = scoreGeneratedTest(visibleOnly, [
       {
         method: "getByRole",
-        query: "screen.getByRole('heading', { name: 'Review Example' })",
+        query: "screen.getByRole('heading')",
         quality: "excellent",
       },
     ]);
@@ -893,7 +893,10 @@ describe('formatCurrency', () => {
 
     expect(withTestId.reasons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: "test-id-queries", impact: "negative" }),
+        expect.objectContaining({
+          code: "test-id-queries",
+          impact: "negative",
+        }),
       ])
     );
   });

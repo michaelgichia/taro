@@ -55,6 +55,7 @@ export interface GradeSnapshotRow {
   evidence: "recording" | "code-only";
   overall: number;
   grade: ScoreGradeLetter;
+  gradeCappedBy?: string;
   requiresReview: boolean;
   dimensions: GradeDimensions;
   reasons: SnapshotReason[];

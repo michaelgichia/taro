@@ -1,9 +1,14 @@
-import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
 import {
-  IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
-  toGrade,
-} from "#core/score-utils.ts";
+  detectRepoContractIssues,
+  formatRepoContractReason,
+} from "#core/repo-contracts.ts";
+import { affectedShare, applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
+import { toGrade } from "#core/score-utils.ts";
+import {
+  analyzeTestCode,
+  type ScenarioAssertions,
+  type TestCodeAnalysis,
+} from "#core/scorer.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -11,8 +16,6 @@ import type {
   ExistingTestGradeSignals,
 } from "#types/existing-test-grade.ts";
 
-const STRONG_ASSERTION_REGEX =
-  /\b(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue|toBe|toEqual|toStrictEqual)\s*\(/g;
 const PRESENCE_ASSERTION_REGEX = /\btoBeInTheDocument\s*\(/g;
 const VISIBILITY_ASSERTION_REGEX = /\btoBeVisible\s*\(/g;
 const PAYLOAD_ASSERTION_REGEX = /\btoHaveBeen(?:Nth|Last)?CalledWith\s*\(/g;
@@ -22,9 +25,6 @@ const LABEL_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByLabelText\s*\(/g;
 const PLACEHOLDER_QUERY_REGEX =
   /\b(?:get|query|find)(?:All)?ByPlaceholderText\s*\(/g;
 const TEXT_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByText\s*\(/g;
-const TEST_ID_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByTestId\s*\(/g;
-const QUERY_SELECTOR_REGEX =
-  /\b(?:container\.)?querySelector(?:All)?\s*\(|\.closest\s*\(/g;
 const POSITIONAL_ROLE_QUERY_REGEX =
   /\b(?:getAllByRole|queryAllByRole|findAllByRole)\s*\([^\n]*\)\s*\[\s*\d+\s*\]/g;
 const SHARED_MOCK_IMPORT_REGEX =
@@ -62,7 +62,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "loose-payload": {
     dimension: "assertionStrength",
-    weight: 6,
+    weight: 8,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
@@ -82,7 +82,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "regex-text-matcher": {
     dimension: "robustness",
-    weight: 4,
+    weight: 8,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -134,20 +134,20 @@ function clamp(value: number, max: number): number {
   return Math.max(0, Math.min(max, Math.round(value)));
 }
 
-function collectSignals(code: string): ExistingTestGradeSignals {
+function collectSignals(
+  code: string,
+  analysis: TestCodeAnalysis
+): ExistingTestGradeSignals {
   return {
     roleQueryCount: countMatches(code, ROLE_QUERY_REGEX),
     labelQueryCount: countMatches(code, LABEL_QUERY_REGEX),
     placeholderQueryCount: countMatches(code, PLACEHOLDER_QUERY_REGEX),
     textQueryCount: countMatches(code, TEXT_QUERY_REGEX),
-    testIdQueryCount: countMatches(code, TEST_ID_QUERY_REGEX),
-    querySelectorCount: countMatches(code, QUERY_SELECTOR_REGEX),
+    testIdQueryCount: analysis.testIdQueryCountFromCode,
+    querySelectorCount: analysis.layoutQueryCount,
     positionalRoleQueryCount: countMatches(code, POSITIONAL_ROLE_QUERY_REGEX),
     payloadAssertionCount: countMatches(code, PAYLOAD_ASSERTION_REGEX),
-    strongAssertionCount: countMatches(
-      code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
-      STRONG_ASSERTION_REGEX
-    ),
+    strongAssertionCount: analysis.strongAssertionCount,
     presenceAssertionCount: countMatches(code, PRESENCE_ASSERTION_REGEX),
     visibilityAssertionCount: countMatches(code, VISIBILITY_ASSERTION_REGEX),
     mockCallAssertionCount: countMatches(code, MOCK_CALL_ASSERTION_REGEX),
@@ -177,6 +177,7 @@ function pushReason(
 function collectRobustnessReasons(
   code: string,
   signals: ExistingTestGradeSignals,
+  queryCount: number,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.roleQueryCount > 0) {
@@ -195,9 +196,8 @@ function collectRobustnessReasons(
       code: "test-id-queries",
       dimension: "robustness",
       impact: "negative",
-      weight: Math.min(3, signals.testIdQueryCount),
-      message:
-        "The suite relies on test-id queries, which are less robust than accessible queries when labels or roles exist.",
+      weight: 3 * affectedShare(signals.testIdQueryCount, queryCount),
+      message: `${signals.testIdQueryCount} of ${queryCount} queries use test IDs.`,
       severity: "advisory",
     });
   }
@@ -211,9 +211,8 @@ function collectRobustnessReasons(
       code: "placeholder-queries",
       dimension: "robustness",
       impact: "negative",
-      weight: 4,
-      message:
-        "The main form interactions rely on placeholder queries instead of accessible labels or roles.",
+      weight: 4 * affectedShare(signals.placeholderQueryCount, queryCount),
+      message: `${signals.placeholderQueryCount} of ${queryCount} queries use placeholders without a role or label query in the suite.`,
       severity: "advisory",
     });
   }
@@ -223,9 +222,8 @@ function collectRobustnessReasons(
       code: "layout-coupled-selectors",
       dimension: "robustness",
       impact: "negative",
-      weight: 20,
-      message:
-        "The suite uses DOM traversal selectors such as querySelector() or closest(), which couple the test to layout details.",
+      weight: 25 * affectedShare(signals.querySelectorCount, queryCount),
+      message: `${signals.querySelectorCount} of ${queryCount} queries use DOM traversal selectors such as querySelector() or closest().`,
       severity: "blocker",
     });
   }
@@ -285,15 +283,9 @@ function collectReadabilityReasons(
 
 function collectAssertionReasons(
   signals: ExistingTestGradeSignals,
-  hasImplementationDetailAssertions: boolean,
+  scenarios: TestCodeAnalysis,
   reasons: ExistingTestGradeReason[]
 ): void {
-  const hasVisibleOutcome =
-    signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      signals.strongAssertionCount >
-    0;
-
   if (signals.payloadAssertionCount > 0) {
     pushReason(reasons, {
       code: "exact-payload-assertions",
@@ -305,63 +297,61 @@ function collectAssertionReasons(
     });
   }
 
-  if (
-    signals.mockCallAssertionCount > 0 &&
-    signals.payloadAssertionCount === 0
-  ) {
+  if (scenarios.genericMockOnlyTestCount > 0) {
     pushReason(reasons, {
       code: "generic-mock-call-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 5,
-      message:
-        "The suite asserts that mocks were called but does not pin the exact payload for the user-driven values under test.",
+      weight:
+        16 *
+        affectedShare(
+          scenarios.genericMockOnlyTestCount,
+          scenarios.assertionBlockCount
+        ),
+      message: `${scenarios.genericMockOnlyTestCount} of ${scenarios.assertionBlockCount} test blocks assert only mock call presence or count.`,
       severity: "advisory",
     });
   }
 
-  if (hasImplementationDetailAssertions) {
+  if (scenarios.implementationDetailAssertionCount > 0) {
     pushReason(reasons, {
       code: "implementation-detail-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 4,
-      message:
-        "Class and style assertions can break on a restyle and cannot verify layout in jsdom.",
+      weight:
+        4 *
+        affectedShare(
+          scenarios.implementationDetailAssertionCount,
+          scenarios.assertionCount
+        ),
+      message: `${scenarios.implementationDetailAssertionCount} of ${scenarios.assertionCount} assertions check classes or styles.`,
       severity: "advisory",
     });
   }
 
-  if (
-    !hasVisibleOutcome &&
-    !hasImplementationDetailAssertions &&
-    signals.payloadAssertionCount === 0
-  ) {
+  if (!scenarios.hasRecognizedAssertion) {
     pushReason(reasons, {
-      code: "missing-visible-outcome",
+      code: "no-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: signals.mockCallAssertionCount > 0 ? 15 : 20,
-      message:
-        "The suite needs an exact assertion for a visible outcome or collaborator payload.",
-      severity: "advisory",
+      weight: 20,
+      message: "The test has no load-bearing assertions.",
+      severity: "blocker",
     });
   }
 
-  if (
-    (signals.presenceAssertionCount > 0 ||
-      signals.visibilityAssertionCount > 0) &&
-    !hasImplementationDetailAssertions &&
-    signals.strongAssertionCount === 0 &&
-    signals.payloadAssertionCount === 0
-  ) {
+  if (scenarios.weakOnlyTestCount > 0) {
     pushReason(reasons, {
       code: "presence-only-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 14,
-      message:
-        "The suite leans on presence checks without adding exact content, value, or payload assertions.",
+      weight:
+        11.2 *
+        affectedShare(
+          scenarios.weakOnlyTestCount,
+          scenarios.assertionBlockCount
+        ),
+      message: `${scenarios.weakOnlyTestCount} of ${scenarios.assertionBlockCount} test blocks assert only presence or visibility.`,
       severity: "advisory",
     });
   }
@@ -412,7 +402,7 @@ function collectMockReasons(
 
 function collectMaintainabilityReasons(
   signals: ExistingTestGradeSignals,
-  hasImplementationDetailAssertions: boolean,
+  scenarios: ScenarioAssertions,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {
@@ -426,21 +416,19 @@ function collectMaintainabilityReasons(
     });
   }
 
-  if (
-    !hasImplementationDetailAssertions &&
-    signals.strongAssertionCount +
-      signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      signals.payloadAssertionCount ===
-      0
-  ) {
+  if (scenarios.unverifiedScenarioCount > 0) {
     pushReason(reasons, {
       code: "unverified-scenario",
       dimension: "maintainability",
       impact: "negative",
-      weight: 16,
-      message:
-        "The scenario needs a verifiable outcome for the behavior it describes.",
+      weight:
+        16 *
+        affectedShare(
+          scenarios.unverifiedScenarioCount,
+          scenarios.assertionBlockCount,
+          0.4
+        ),
+      message: `Taro recognizes no assertion in ${scenarios.unverifiedScenarioCount} of ${scenarios.assertionBlockCount} test blocks.`,
       severity: "advisory",
     });
   }
@@ -476,29 +464,36 @@ function deriveBlockers(reasons: ExistingTestGradeReason[]): string[] {
   return [...new Set(blockers)].slice(0, 3);
 }
 
-export function gradeExistingTest(code: string): ExistingTestGradeResult {
-  const signals = collectSignals(code);
-  const hasImplementationDetailAssertions =
-    countMatches(code, IMPLEMENTATION_DETAIL_ASSERTION_REGEX) > 0;
+export function gradeExistingTest(
+  code: string,
+  analysis: TestCodeAnalysis = analyzeTestCode(code)
+): ExistingTestGradeResult {
+  const signals = collectSignals(code, analysis);
   const repoIssues = detectRepoContractIssues(code);
   const reasons: ExistingTestGradeReason[] = [];
-  collectRobustnessReasons(code, signals, reasons);
-  collectReadabilityReasons(signals, reasons);
-  collectAssertionReasons(signals, hasImplementationDetailAssertions, reasons);
-  collectMockReasons(code, signals, reasons);
-  collectMaintainabilityReasons(
+  collectRobustnessReasons(
+    code,
     signals,
-    hasImplementationDetailAssertions,
+    analysis.queryCount + analysis.layoutQueryCount,
     reasons
   );
+  collectReadabilityReasons(signals, reasons);
+  collectAssertionReasons(signals, analysis, reasons);
+  collectMockReasons(code, signals, reasons);
+  collectMaintainabilityReasons(signals, analysis, reasons);
   for (const issue of repoIssues) {
     const config = ISSUE_REASON_CONFIG[issue.code];
     if (config) {
       pushReason(reasons, {
         ...config,
+        weight:
+          config.weight *
+          (issue.scope
+            ? affectedShare(issue.scope.affected, issue.scope.total)
+            : 1),
         code: issue.code,
         impact: "negative",
-        message: issue.message,
+        message: formatRepoContractReason(issue),
       });
     }
   }

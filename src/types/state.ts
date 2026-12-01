@@ -238,6 +238,7 @@ export interface TaroGeneratedTestRecord {
   quality: {
     overall: number;
     grade: "A" | "B" | "C" | "D" | "F";
+    gradeCappedBy?: string;
     overallSource: ScoreOverallSource;
     blockers: string[];
     families: {

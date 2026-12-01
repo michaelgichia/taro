@@ -132,6 +132,7 @@ export interface ScoreResult {
   overall: number;
   total: number;
   grade: ScoreGradeLetter;
+  gradeCappedBy?: string;
   requiresReview: boolean;
   blockers: string[];
   families: ScoreFamilies;
