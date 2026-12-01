@@ -175,23 +175,17 @@ function collectRubricReasons(
     });
   }
   for (const reason of generation?.reasons ?? []) {
-    const { code, dimension, impact, weight, severity } = reason;
+    const { dimension, message: _message, ...reasonDetails } = reason;
     add(
-      {
-        code,
-        dimension: generationDimensions[dimension],
-        impact,
-        weight,
-        severity,
-      },
+      { ...reasonDetails, dimension: generationDimensions[dimension] },
       share
     );
   }
   for (const reason of grading?.reasons ?? []) {
-    const { code, dimension, impact, weight, severity } = reason;
+    const { dimension, message: _message, ...reasonDetails } = reason;
     const target = gradingDimensions[dimension];
     const scale = (target === "structure" ? 50 : 100) / GRADING_CAPS[dimension];
-    add({ code, dimension: target, impact, weight, severity }, scale * share);
+    add({ ...reasonDetails, dimension: target }, scale * share);
   }
   return [...combined.values()];
 }

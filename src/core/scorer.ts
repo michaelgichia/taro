@@ -9,6 +9,12 @@ import {
   walkBabelAst as walk,
 } from "#core/babel-utils.ts";
 import { analyzeBoundaryIsolation } from "#core/boundary-intelligence.ts";
+import {
+  addLine,
+  type FindingScope,
+  findingScope,
+  matchingLines,
+} from "#core/finding-scope.ts";
 import { isRepoOwnedImportPath } from "#core/import-path-utils.ts";
 import {
   getSupportedTestingLibraryQueryFamily,
@@ -117,6 +123,8 @@ const TEST_MODIFIERS = new Set([
 ]);
 
 interface TestBlockMetrics {
+  line?: number;
+  implementationDetailLines: number[];
   expectCallCount: number;
   genericMockCallCount: number;
   positiveMockCallCount: number;
@@ -141,6 +149,19 @@ export interface ScenarioAssertions {
 }
 
 export interface TestCodeAnalysis extends ScenarioAssertions {
+  lines: Record<
+    | "layoutQueries"
+    | "testIdQueries"
+    | "fireEvents"
+    | "implementationAssertions"
+    | "weakBlocks"
+    | "visibilityBlocks"
+    | "staticRenderBlocks"
+    | "unverifiedBlocks"
+    | "genericMockBlocks"
+    | "inlineFixtureBlocks",
+    number[]
+  >;
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
@@ -624,9 +645,12 @@ function collectTestBlockMetrics(
   callback: TestCallback,
   code: string,
   steps: OutcomeSteps,
-  componentDisplayName?: string
+  componentDisplayName?: string,
+  line?: number
 ): TestBlockMetrics {
   const metrics: TestBlockMetrics = {
+    line,
+    implementationDetailLines: [],
     expectCallCount: 0,
     genericMockCallCount: 0,
     positiveMockCallCount: 0,
@@ -682,6 +706,7 @@ function collectTestBlockMetrics(
         getStringLiteralValue(candidate.arguments[0]) === "class")
     ) {
       metrics.implementationDetailAssertionCount += 1;
+      addLine(metrics.implementationDetailLines, candidate.loc?.start.line);
       return;
     }
 
@@ -768,6 +793,18 @@ export function analyzeTestCode(
   > = {}
 ): TestCodeAnalysis {
   const ast = parseCode(code);
+  const lines: TestCodeAnalysis["lines"] = {
+    layoutQueries: [],
+    testIdQueries: matchingLines(code, TEST_ID_QUERY_REGEX),
+    fireEvents: [],
+    implementationAssertions: [],
+    weakBlocks: [],
+    visibilityBlocks: [],
+    staticRenderBlocks: [],
+    unverifiedBlocks: [],
+    genericMockBlocks: [],
+    inlineFixtureBlocks: [],
+  };
   if (!ast) {
     const strongAssertionCount = countMatches(
       code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
@@ -787,7 +824,16 @@ export function analyzeTestCode(
         0 || /\.toHaveBeenCalled(?:Times|Once)?\s*\(/u.test(code);
     const itCount = countMatches(code, TEST_BLOCK_REGEX);
     const fireEventCount = countMatches(code, FIRE_EVENT_REGEX);
+    lines.fireEvents = matchingLines(code, FIRE_EVENT_REGEX);
+    lines.layoutQueries = matchingLines(code, LAYOUT_QUERY_REGEX);
+    lines.implementationAssertions = matchingLines(
+      code,
+      IMPLEMENTATION_DETAIL_ASSERTION_REGEX
+    );
+    if (!hasRecognizedAssertion)
+      lines.unverifiedBlocks = matchingLines(code, TEST_BLOCK_REGEX);
     return {
+      lines,
       describeCount: countMatches(code, /\bdescribe\s*\(/g),
       itCount,
       roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
@@ -819,7 +865,7 @@ export function analyzeTestCode(
     };
   }
 
-  const testCallbacks: TestCallback[] = [];
+  const testCallbacks: { callback: TestCallback; line?: number }[] = [];
   const describeBlocks: DescribeBlockMetrics[] = [];
   const mockTargets = new Set<string>();
   const userEventImports = new Set(["userEvent"]);
@@ -912,13 +958,14 @@ export function analyzeTestCode(
       const callback = getCallbackFunction(candidate);
       if (callback) {
         itCount += 1;
-        testCallbacks.push(callback);
+        testCallbacks.push({ callback, line: candidate.loc?.start.line });
       }
       return;
     }
 
     if (isFireEventCall(candidate)) {
       fireEventCount += 1;
+      addLine(lines.fireEvents, candidate.loc?.start.line);
     }
 
     const name = getCalleeName(candidate.callee) ?? "";
@@ -927,8 +974,10 @@ export function analyzeTestCode(
       name === "querySelector" ||
       name === "querySelectorAll" ||
       (name === "closest" && t.isMemberExpression(candidate.callee))
-    )
+    ) {
       layoutQueryCount += 1;
+      addLine(lines.layoutQueries, candidate.loc?.start.line);
+    }
     if (t.isIdentifier(candidate.callee, { name: "expect" }))
       assertionCount += 1;
 
@@ -973,12 +1022,13 @@ export function analyzeTestCode(
       );
     },
   };
-  const testBlocks = testCallbacks.map((callback) =>
+  const testBlocks = testCallbacks.map(({ callback, line }) =>
     collectTestBlockMetrics(
       callback,
       code,
       outcomeSteps,
-      componentContext.componentDisplayName
+      componentContext.componentDisplayName,
+      line
     )
   );
 
@@ -1006,6 +1056,9 @@ export function analyzeTestCode(
   let presenceOnlyTestCount = 0;
   // A block can contribute to only one of these findings.
   for (const block of testBlocks) {
+    lines.implementationAssertions.push(...block.implementationDetailLines);
+    if (block.inlineRenderSignatures.length)
+      addLine(lines.inlineFixtureBlocks, block.line);
     const recognized =
       block.strongAssertionCount +
       block.presenceAssertionCount +
@@ -1014,24 +1067,31 @@ export function analyzeTestCode(
       block.positiveMockCallCount;
     if (recognized === 0) {
       unverifiedScenarioCount += 1;
+      addLine(lines.unverifiedBlocks, block.line);
     } else if (block.genericMockCallCount === block.expectCallCount) {
       genericMockOnlyTestCount += 1;
+      addLine(lines.genericMockBlocks, block.line);
     } else if (block.staticRenderAssertionCount === block.expectCallCount) {
       staticRenderTestCount += 1;
+      addLine(lines.staticRenderBlocks, block.line);
     } else if (
       block.strongAssertionCount === 0 &&
       block.presenceAssertionCount + block.visibilityAssertionCount ===
         block.expectCallCount
     ) {
       weakOnlyTestCount += 1;
-      if (block.visibilityAssertionCount === block.expectCallCount)
+      addLine(lines.weakBlocks, block.line);
+      if (block.visibilityAssertionCount === block.expectCallCount) {
         visibilityOnlyTestCount += 1;
+        addLine(lines.visibilityBlocks, block.line);
+      }
       if (block.presenceAssertionCount === block.expectCallCount)
         presenceOnlyTestCount += 1;
     }
   }
 
   return {
+    lines,
     describeCount,
     itCount,
     roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
@@ -1147,9 +1207,10 @@ function createReason(
   impact: ScoreReason["impact"],
   weight: number,
   message: string,
-  severity?: ScoreReason["severity"]
+  severity?: ScoreReason["severity"],
+  scope?: FindingScope
 ): ScoreReason {
-  return { code, dimension, impact, weight, message, severity };
+  return { code, dimension, impact, weight, message, severity, ...scope };
 }
 
 function reasonPriority(reason: ScoreReason): number {
@@ -1445,7 +1506,13 @@ function collectReasons(params: {
         "negative",
         15 * affectedShare(signals.testIdQueryCount, queryCount),
         `${signals.testIdQueryCount} of ${queryCount} queries use test IDs.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          signals.testIdQueryCount,
+          queryCount,
+          "queries",
+          analysis.lines.testIdQueries
+        )
       )
     );
   }
@@ -1466,7 +1533,8 @@ function collectReasons(params: {
           "negative",
           deduction,
           `${affected} of ${weights.length} recorded queries receive lower stability weights.`,
-          "advisory"
+          "advisory",
+          findingScope(affected, weights.length, "queries")
         )
       );
     }
@@ -1496,7 +1564,13 @@ function collectReasons(params: {
             analysis.assertionBlockCount
           ),
         `${signals.visibilityOnlyTestCount} of ${analysis.assertionBlockCount} test blocks assert only visibility.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          signals.visibilityOnlyTestCount,
+          analysis.assertionBlockCount,
+          "blocks",
+          analysis.lines.visibilityBlocks
+        )
       )
     );
   }
@@ -1513,7 +1587,13 @@ function collectReasons(params: {
             analysis.assertionBlockCount
           ),
         `${analysis.weakOnlyTestCount} of ${analysis.assertionBlockCount} test blocks use only weak presence or visibility checks.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          analysis.weakOnlyTestCount,
+          analysis.assertionBlockCount,
+          "blocks",
+          analysis.lines.weakBlocks
+        )
       )
     );
   }
@@ -1530,7 +1610,13 @@ function collectReasons(params: {
             analysis.assertionBlockCount
           ),
         `${analysis.staticRenderTestCount} of ${analysis.assertionBlockCount} test blocks only check what is visible or present on render.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          analysis.staticRenderTestCount,
+          analysis.assertionBlockCount,
+          "blocks",
+          analysis.lines.staticRenderBlocks
+        )
       )
     );
   }
@@ -1560,7 +1646,13 @@ function collectReasons(params: {
             0.4
           ),
         `Taro recognizes no assertion in ${analysis.unverifiedScenarioCount} of ${analysis.assertionBlockCount} test blocks.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          analysis.unverifiedScenarioCount,
+          analysis.assertionBlockCount,
+          "blocks",
+          analysis.lines.unverifiedBlocks
+        )
       )
     );
   }
@@ -1577,7 +1669,13 @@ function collectReasons(params: {
             analysis.assertionCount
           ),
         `${analysis.implementationDetailAssertionCount} of ${analysis.assertionCount} assertions check classes or styles.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          analysis.implementationDetailAssertionCount,
+          analysis.assertionCount,
+          "assertions",
+          analysis.lines.implementationAssertions
+        )
       )
     );
   }
@@ -1690,7 +1788,13 @@ function collectReasons(params: {
             analysis.assertionBlockCount
           ),
         `${analysis.inlineFixtureBlockCount} of ${analysis.assertionBlockCount} test blocks use inline render props without a shared fixture.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          analysis.inlineFixtureBlockCount,
+          analysis.assertionBlockCount,
+          "blocks",
+          analysis.lines.inlineFixtureBlocks
+        )
       )
     );
   }
@@ -1704,7 +1808,13 @@ function collectReasons(params: {
         (componentContext.componentEventHandlerCount > 0 ? 70 : 60) *
           affectedShare(signals.fireEventCount, analysis.interactionCount),
         `fireEvent is used for ${signals.fireEventCount} of ${analysis.interactionCount} interactions.`,
-        "advisory"
+        "advisory",
+        findingScope(
+          signals.fireEventCount,
+          analysis.interactionCount,
+          "interactions",
+          analysis.lines.fireEvents
+        )
       )
     );
   }
@@ -1755,7 +1865,8 @@ function collectReasons(params: {
             ? affectedShare(issue.scope.affected, issue.scope.total)
             : 1),
         formatRepoContractReason(issue),
-        config.severity
+        config.severity,
+        issue.scope
       )
     );
   }
@@ -1803,7 +1914,8 @@ function collectReasons(params: {
         "negative",
         14 * affectedShare(corrected, markers),
         `${corrected} of ${markers} assertion markers needed a placement correction.`,
-        "advisory"
+        "advisory",
+        findingScope(corrected, markers, "assertions")
       )
     );
   }

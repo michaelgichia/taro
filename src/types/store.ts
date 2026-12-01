@@ -1,6 +1,9 @@
 import type { z } from "zod";
 
-import type { manifestSchema } from "#core/store/schemas.ts";
+import type {
+  manifestSchema,
+  snapshotReasonSchema,
+} from "#core/store/schemas.ts";
 import type { ScoreGradeLetter } from "#types/score.ts";
 import type { TaroPackageProfile } from "#types/state.ts";
 
@@ -26,13 +29,7 @@ export interface GradeDimensions {
   boundaries: number;
 }
 
-export interface SnapshotReason {
-  code: string;
-  dimension: keyof GradeDimensions;
-  impact: "positive" | "negative" | "neutral";
-  weight: number;
-  severity?: "info" | "advisory" | "blocker";
-}
+export type SnapshotReason = z.infer<typeof snapshotReasonSchema>;
 
 export interface GradeSnapshotRow {
   schemaVersion: 1;

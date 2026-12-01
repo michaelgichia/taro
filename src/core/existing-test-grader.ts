@@ -1,3 +1,4 @@
+import { findingScope, matchingLines } from "#core/finding-scope.ts";
 import {
   detectRepoContractIssues,
   formatRepoContractReason,
@@ -6,7 +7,6 @@ import { affectedShare, applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
 import {
   analyzeTestCode,
-  type ScenarioAssertions,
   type TestCodeAnalysis,
 } from "#core/scorer.ts";
 import type {
@@ -177,9 +177,10 @@ function pushReason(
 function collectRobustnessReasons(
   code: string,
   signals: ExistingTestGradeSignals,
-  queryCount: number,
+  analysis: TestCodeAnalysis,
   reasons: ExistingTestGradeReason[]
 ): void {
+  const queryCount = analysis.queryCount + analysis.layoutQueryCount;
   if (signals.roleQueryCount > 0) {
     pushReason(reasons, {
       code: "role-queries",
@@ -197,6 +198,12 @@ function collectRobustnessReasons(
       dimension: "robustness",
       impact: "negative",
       weight: 3 * affectedShare(signals.testIdQueryCount, queryCount),
+      ...findingScope(
+        signals.testIdQueryCount,
+        queryCount,
+        "queries",
+        analysis.lines.testIdQueries
+      ),
       message: `${signals.testIdQueryCount} of ${queryCount} queries use test IDs.`,
       severity: "advisory",
     });
@@ -212,6 +219,12 @@ function collectRobustnessReasons(
       dimension: "robustness",
       impact: "negative",
       weight: 4 * affectedShare(signals.placeholderQueryCount, queryCount),
+      ...findingScope(
+        signals.placeholderQueryCount,
+        queryCount,
+        "queries",
+        matchingLines(code, PLACEHOLDER_QUERY_REGEX)
+      ),
       message: `${signals.placeholderQueryCount} of ${queryCount} queries use placeholders without a role or label query in the suite.`,
       severity: "advisory",
     });
@@ -223,6 +236,12 @@ function collectRobustnessReasons(
       dimension: "robustness",
       impact: "negative",
       weight: 25 * affectedShare(signals.querySelectorCount, queryCount),
+      ...findingScope(
+        signals.querySelectorCount,
+        queryCount,
+        "queries",
+        analysis.lines.layoutQueries
+      ),
       message: `${signals.querySelectorCount} of ${queryCount} queries use DOM traversal selectors such as querySelector() or closest().`,
       severity: "blocker",
     });
@@ -308,6 +327,12 @@ function collectAssertionReasons(
           scenarios.genericMockOnlyTestCount,
           scenarios.assertionBlockCount
         ),
+      ...findingScope(
+        scenarios.genericMockOnlyTestCount,
+        scenarios.assertionBlockCount,
+        "blocks",
+        scenarios.lines.genericMockBlocks
+      ),
       message: `${scenarios.genericMockOnlyTestCount} of ${scenarios.assertionBlockCount} test blocks assert only mock call presence or count.`,
       severity: "advisory",
     });
@@ -324,6 +349,12 @@ function collectAssertionReasons(
           scenarios.implementationDetailAssertionCount,
           scenarios.assertionCount
         ),
+      ...findingScope(
+        scenarios.implementationDetailAssertionCount,
+        scenarios.assertionCount,
+        "assertions",
+        scenarios.lines.implementationAssertions
+      ),
       message: `${scenarios.implementationDetailAssertionCount} of ${scenarios.assertionCount} assertions check classes or styles.`,
       severity: "advisory",
     });
@@ -351,6 +382,12 @@ function collectAssertionReasons(
           scenarios.weakOnlyTestCount,
           scenarios.assertionBlockCount
         ),
+      ...findingScope(
+        scenarios.weakOnlyTestCount,
+        scenarios.assertionBlockCount,
+        "blocks",
+        scenarios.lines.weakBlocks
+      ),
       message: `${scenarios.weakOnlyTestCount} of ${scenarios.assertionBlockCount} test blocks assert only presence or visibility.`,
       severity: "advisory",
     });
@@ -402,7 +439,7 @@ function collectMockReasons(
 
 function collectMaintainabilityReasons(
   signals: ExistingTestGradeSignals,
-  scenarios: ScenarioAssertions,
+  scenarios: TestCodeAnalysis,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {
@@ -428,6 +465,12 @@ function collectMaintainabilityReasons(
           scenarios.assertionBlockCount,
           0.4
         ),
+      ...findingScope(
+        scenarios.unverifiedScenarioCount,
+        scenarios.assertionBlockCount,
+        "blocks",
+        scenarios.lines.unverifiedBlocks
+      ),
       message: `Taro recognizes no assertion in ${scenarios.unverifiedScenarioCount} of ${scenarios.assertionBlockCount} test blocks.`,
       severity: "advisory",
     });
@@ -471,12 +514,7 @@ export function gradeExistingTest(
   const signals = collectSignals(code, analysis);
   const repoIssues = detectRepoContractIssues(code);
   const reasons: ExistingTestGradeReason[] = [];
-  collectRobustnessReasons(
-    code,
-    signals,
-    analysis.queryCount + analysis.layoutQueryCount,
-    reasons
-  );
+  collectRobustnessReasons(code, signals, analysis, reasons);
   collectReadabilityReasons(signals, reasons);
   collectAssertionReasons(signals, analysis, reasons);
   collectMockReasons(code, signals, reasons);
@@ -486,6 +524,7 @@ export function gradeExistingTest(
     if (config) {
       pushReason(reasons, {
         ...config,
+        ...issue.scope,
         weight:
           config.weight *
           (issue.scope

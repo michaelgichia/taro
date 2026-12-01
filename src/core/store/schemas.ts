@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { findingScopeSchema } from "#core/finding-scope.ts";
 import {
   packageProfileSchema,
   taroStateSchema,
@@ -82,6 +83,7 @@ export const gradeDimensionsSchema = z.object({
 });
 
 export const snapshotReasonSchema = z.object({
+  ...findingScopeSchema.partial().shape,
   code: z.string(),
   dimension: gradeDimensionsSchema.keyof(),
   impact: z.enum(["positive", "negative", "neutral"]),

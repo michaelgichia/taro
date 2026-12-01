@@ -51,3 +51,4 @@ The locally packed candidate passed `npm install --engine-strict` with an empty 
 | --- | --- | --- |
 | UI-0 | PASS | Limiting the fixture to three commits and grade invocations emitted `FAIL UI-0` with ten test files and three snapshot dates. |
 | UI-1 | PASS | Adding one to the recorded file count emitted `FAIL UI-1` when the audit compared the run with the snapshots. |
+| UI-2 | PASS | Setting affected counts above their denominators emitted `FAIL UI-2`. All 12 score projections matched hashes captured with the 2.0.0 CLI. |

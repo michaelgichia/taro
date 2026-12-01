@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmod,
   cp,
@@ -86,6 +87,7 @@ const stories = [
   ["6.3", "Recorder decision recorded", null],
   ["UI-0", "Synthetic package with grading history", 7],
   ["UI-1", "Append-only grading runs", 7],
+  ["UI-2", "Structured findings preserve rubric scores", 7],
 ];
 const checks = new Map();
 
@@ -2398,6 +2400,101 @@ check("UI-1", "Append-only grading runs", async ({ directory }) => {
   }
   return { pass: true };
 });
+
+const scaledFindings = {
+  "fire-event-usage": "interactions",
+  "regex-text-matcher": "queries",
+  "loose-payload": "payload-assertions",
+  "implementation-detail-assertions": "assertions",
+  "layout-coupled-selectors": "queries",
+  "test-id-queries": "queries",
+  "placeholder-queries": "queries",
+  "recorded-query-stability": "queries",
+  "presence-only-assertions": "blocks",
+  "weak-assertions-only": "blocks",
+  "visibility-assertions-only": "blocks",
+  "static-render-assertions": "blocks",
+  "hardcoded-fixture": "blocks",
+  "unverified-scenario": "blocks",
+  "generic-mock-call-assertions": "blocks",
+  "marker-placement-corrections": "assertions",
+};
+
+check(
+  "UI-2",
+  "Structured findings preserve rubric scores",
+  async ({ directory }) => {
+    const { root, runs } = await makeHistoryFixture(directory);
+    const expected = JSON.parse(
+      await readFile(
+        new URL(
+          "../tests/fixtures/history-app/grade-contract-v2.0.0.json",
+          import.meta.url
+        ),
+        "utf8"
+      )
+    );
+    const last = gradeResultSchema.parse(runs.at(-1).result);
+    const snapshots = await checkedJsonl(
+      join(root, ".taro/grades/snapshots.jsonl"),
+      gradeSnapshotRowSchema
+    );
+    const latest = new Map(snapshots.map((row) => [row.fileId, row]));
+    assert.equal(last.files.length, Object.keys(expected).length);
+    for (const file of last.files) {
+      const { overall, grade, gradeCappedBy, requiresReview, dimensions } =
+        file;
+      const reasons = file.reasons.map(
+        ({ code, dimension, impact, weight, severity }) => ({
+          code,
+          dimension,
+          impact,
+          weight,
+          severity,
+        })
+      );
+      const actual = createHash("sha256")
+        .update(
+          JSON.stringify({
+            overall,
+            grade,
+            gradeCappedBy,
+            requiresReview,
+            dimensions,
+            reasons,
+          })
+        )
+        .digest("hex");
+      assert.equal(
+        actual,
+        expected[file.testFile],
+        `Rubric output changed for ${file.testFile}`
+      );
+      const source = await readFile(join(root, file.testFile), "utf8");
+      const maxLine = source.trimEnd().split(/\r?\n/u).length;
+      for (const reason of latest.get(file.fileId).reasons) {
+        if (reason.impact !== "negative" || !scaledFindings[reason.code])
+          continue;
+        const label = `${file.testFile} ${reason.code}`;
+        assert.equal(reason.unit, scaledFindings[reason.code], label);
+        assert.ok(
+          reason.affected > 0 && reason.affected <= reason.total,
+          label
+        );
+        assert.equal(
+          reason.lines?.length,
+          Math.min(reason.affected, 20),
+          label
+        );
+        assert.ok(
+          reason.lines.every((line) => line >= 1 && line <= maxLine),
+          label
+        );
+      }
+    }
+    return { pass: true };
+  }
+);
 
 const only = process.argv[2];
 if (only && !stories.some(([id]) => id === only))

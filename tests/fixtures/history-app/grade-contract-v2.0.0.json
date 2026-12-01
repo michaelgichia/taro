@@ -1,0 +1,14 @@
+{
+  "src/ProfileForm.test.tsx": "6ef08ef3621742c3d47355a0dc35d7307806675f4a5d4cdc9d0a5b462b598c73",
+  "src/class-assertions.test.tsx": "5060e7fa2a5c4625c9f10f302e78687248159d811ddf2c68c32acfa75538a736",
+  "src/dom-traversal.test.tsx": "b50d23de2b7aef41c06b3b3908b0ccd1d89246b05c51b5b91b79f12243195957",
+  "src/exact-text-presence.test.tsx": "ebe9fb3d68b501a9b7ff2ec93f40e03230ce17471c7fd56e9256461f6c034255",
+  "src/fire-event.test.tsx": "a8ea3a702bde5212938850e7fa2a27878be2f4ed7bc81a90e05f266e0eb46690",
+  "src/mock-call-only.test.tsx": "ec7282b2923b0db08c298c1b95990a98533d7db617adaa0f6f4b8364c8bc9d90",
+  "src/multi-issue.test.tsx": "aad9194c4d7a21aba34af3cd78bb2e88a6e5b27ec984adb0e93bb931a9d02e8a",
+  "src/no-assertions.test.tsx": "84eced010c380768a6f5b615e5ad88cdbe5352675185e998b930c0104639b2c3",
+  "src/realistic-mixed.test.tsx": "048b93da0ac2f6893c365e321d38fc6dec495bcbf9871345136b6669c3295738",
+  "src/regex-matchers.test.tsx": "5e16fce15a505d8dcb3b97b651d00fdfb9dfda096359ed5cf0e06e88c543b6c4",
+  "src/save-profile.test.tsx": "2794624bcd1d22cbb6744178702c367993ba55136180123854bb7033d81da9f7",
+  "src/stacked-weak-assertions.test.tsx": "48041e23d4f254f270baedf6826d4b1d2a2ee496330b636526bc43b5ad6c2ba2"
+}

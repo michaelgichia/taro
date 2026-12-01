@@ -3,6 +3,7 @@ import { isAbsolute, join, win32 } from "node:path";
 
 import { z } from "zod";
 
+import { findingScopeSchema } from "#core/finding-scope.ts";
 import { toPosixPath, toRepoPath } from "#core/state-paths.ts";
 
 const confidenceSchema = z.enum(["low", "medium", "high"]);
@@ -246,6 +247,7 @@ const scoreSignalsSchema = z
       signals.presenceAssertionCount ?? signals.weakAssertionCount ?? 0,
   }));
 const scoreReasonSchema = z.object({
+  ...findingScopeSchema.partial().shape,
   code: z.string(),
   dimension: z.enum([
     "queryQuality",
@@ -324,6 +326,7 @@ const existingTestGradeSignalsSchema = z.object({
   lineCount: z.number(),
 });
 const existingTestGradeReasonSchema = z.object({
+  ...findingScopeSchema.partial().shape,
   code: z.string(),
   dimension: z.enum([
     "robustness",

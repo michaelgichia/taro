@@ -63,3 +63,4 @@ The boundary analyser also finds helper-embedded assertions and positional contr
 | --- | --- | --- |
 | UI-0 | The fixture records four CLI invocations plus dated snapshots before the run log is introduced. The Phase 1 audit checks the four persistent run rows. | Phase 0 exercises the unmodified 2.0.0 grade command. |
 | UI-1 | The run records the installed version and uses the existing JSONL merge rule. The empty-suite mean and median are null. | The release version stays at 2.0.0. The existing wildcard already applies union to `grades/runs.jsonl`, and an empty suite has no score distribution. |
+| UI-2 | The scaled-finding list comes from the table in `docs/GRADING.md`. Recorder-only stability and marker correction counts can lack source locations. | The deviations document mentions Part 2 without including that table. Recorder results and marker diagnostics can supply counts independently of test-file source positions. |
