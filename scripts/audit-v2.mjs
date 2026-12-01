@@ -23,6 +23,7 @@ import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
+import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
@@ -52,6 +53,7 @@ const stories = [
   ["BETA1-1", "One deduction per canonical finding", 7],
   ["BETA1-2", "Stable semantic boundary codes", 7],
   ["BETA1-3", "Overlap cap for weak assertions", 7],
+  ["BETA1-5", "Scenario assertions and scoped deductions", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -167,7 +169,7 @@ async function* runtimeSourceFiles(directory) {
   }
 }
 
-check("1.1", "Single overall score", async ({ projectRoot }) => {
+async function gradeRubricFixtures(projectRoot) {
   await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
   const { stdout } = await runCli(
     projectRoot,
@@ -178,9 +180,13 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
     "--no-write"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  const scores = new Map(
+  return new Map(
     files.map((file) => [basename(file.testFile, ".test.tsx"), file])
   );
+}
+
+check("1.1", "Single overall score", async ({ projectRoot }) => {
+  const scores = await gradeRubricFixtures(projectRoot);
   const gold = scores.get("gold");
   if (!gold)
     return { pass: false, detail: "The golden fixture was unavailable" };
@@ -228,7 +234,7 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
   const noAssertionsGrade = scores.get("no-assertions")?.grade;
   return {
     pass:
-      files.length === 9 &&
+      scores.size === 11 &&
       gold.overall >= 93 &&
       gold.grade === "A" &&
       gold.overall === computed &&
@@ -258,10 +264,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 11)
+  if (files.length !== 13)
     return {
       pass: false,
-      detail: `Expected eleven graded RTL fixtures, received ${files.length}`,
+      detail: `Expected thirteen graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -299,9 +305,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 12 && tests.numTotalTests === 12,
+    pass: tests.numPassedTests === 14 && tests.numTotalTests === 14,
     detail:
-      "The rubric deduction invariant suite must cover all twelve test fixtures",
+      "The rubric deduction invariant suite must cover all fourteen test fixtures",
   };
 });
 
@@ -474,6 +480,88 @@ check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
     detail: `Mixed score ${mixed?.overall}, single-matcher scores ${single.map(({ overall }) => overall).join(", ")}, assertions loss ${loss}, reasons ${codes.join(", ")}`,
   };
 });
+
+check(
+  "BETA1-5",
+  "Scenario assertions and scoped deductions",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const reason = (file, code) =>
+      file?.reasons.find(
+        (finding) => finding.code === code && finding.impact === "negative"
+      );
+    const unverified = "unverified-scenario";
+    const generic = "generic-mock-call-assertions";
+    const mock = scores.get("negative-path-mock");
+    const partial = scores.get("unverified-block");
+    const none = scores.get("no-assertions");
+    const conflicts = [];
+    for (const [name, file] of scores) {
+      if (!reason(file, unverified) || !reason(file, generic)) continue;
+      const code = await readFile(
+        new URL(`${name}.test.tsx`, rubricFixtures),
+        "utf8"
+      );
+      const blocks = analyzeTestCode(code);
+      if (
+        blocks.genericMockOnlyTestCount === 0 ||
+        blocks.unverifiedScenarioCount === 0
+      )
+        conflicts.push(name);
+    }
+
+    const probe = join(projectRoot, "mixed-scenarios.test.tsx");
+    await writeFile(
+      probe,
+      `
+    import { render } from "@testing-library/react";
+    import { expect, it } from "vitest";
+    it("checks a collaborator", () => {
+      render(<Form />);
+      expect(save).not.toHaveBeenCalledTimes(1);
+    });
+    it("uses an unclassified matcher", () => {
+      render(<Form />);
+      expect(status).toMatchCustomState();
+    });
+    it("checks the outcome", () => {
+      render(<Form />);
+      expect(status).toHaveTextContent("Saved");
+    });
+  `
+    );
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      basename(probe),
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const [mixed] = gradeResultSchema.parse(JSON.parse(stdout)).files;
+    const isOneOfThree = (finding) =>
+      finding?.message.includes("1 of 3 test blocks");
+
+    return {
+      pass:
+        mock?.overall >= 92 &&
+        !reason(mock, unverified) &&
+        isOneOfThree(reason(mock, generic)) &&
+        partial?.overall >= 86 &&
+        partial.overall <= 90 &&
+        partial.grade === "B" &&
+        isOneOfThree(reason(partial, unverified)) &&
+        Math.abs(reason(partial, unverified)?.weight - 160 / 3) < 0.001 &&
+        !reason(partial, generic) &&
+        none?.grade === "F" &&
+        partial.overall > none.overall &&
+        conflicts.length === 0 &&
+        isOneOfThree(reason(mixed, generic)) &&
+        isOneOfThree(reason(mixed, unverified)),
+      detail: `Mock ${mock?.overall}/${mock?.grade}, partial ${partial?.overall}/${partial?.grade}, no assertions ${none?.overall}/${none?.grade}, mixed findings ${JSON.stringify(mixed?.reasons.filter(({ code }) => code === generic || code === unverified))}, conflicts ${conflicts.join(", ") || "none"}`,
+    };
+  }
+);
 
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;

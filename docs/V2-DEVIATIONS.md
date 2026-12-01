@@ -27,6 +27,8 @@
 | Beta fix 2 | Boundary reasons use the kinds the analyser already returns. Helper assertions and positional role selection reuse their existing canonical reasons. | A reason code now identifies a specific finding with the same catalogue fix across files. |
 | Beta fix 3 | The combined weak-assertion deduction is capped at 125% of the largest individual deduction. The existing presence-only fixture moves from 79 (C) to 87 (B); the regression test verifies both the uncapped and capped outcomes. | Related lack-of-specificity findings retain independent explanations and share a bounded deduction. |
 | Beta fix 4 | The weekly overview groups points by rubric version, labels the transition from the first retained grade date, and displays the file count next to each mean. | Scores across rubric versions are incomparable, and the weekly population can differ even within one rubric. |
+| Beta calibration 1 | The scenario and generic mock-call deductions use the amended block-share formula. The full structure deduction for an unverified file is 80 points. The two analyzers publish one `no-assertions` blocker in place of separate file-level absence reasons. | A mock-call contract verifies its scenario. The per-block classification reserves the unverified deduction for blocks with no recognized checks. |
+| Beta calibration 1 audit coverage | Audit 1.1 rubric fixture count 9 → 11. Audit 1.5 graded RTL fixture count 11 → 13 and invariant cases 12 → 14. | Covers the two new scenario fixtures. Existing score expectations are unchanged in Part 1. |
 
 ## Duplicate detection pairs
 
@@ -36,6 +38,7 @@
 | `testid-queries` | `test-id-queries` |
 | `helper-assertions` | `helper-assertion` |
 | `loose-payload-matchers` | `loose-payload` |
-| Same code in both | `component-mock-reimplementation`, `duplicate-const-source`, `dynamic-prop-shape-dispatcher`, `generic-component-contract`, `implementation-detail-assertions`, `incomplete-asset-mock`, `manual-dom-repair`, `mixed-reset-boundary`, `overloaded-hoisted-state`, `placeholder-render-target`, `query-to-be-defined`, `shared-mutable-mock-state`, `split-async-mock-assertions`, `unverified-scenario` |
+| `unverified-scenario` | `generic-mock-call-assertions` (mutually exclusive per block, both allowed across distinct blocks) |
+| Same code in both | `component-mock-reimplementation`, `duplicate-const-source`, `dynamic-prop-shape-dispatcher`, `generic-component-contract`, `implementation-detail-assertions`, `incomplete-asset-mock`, `manual-dom-repair`, `mixed-reset-boundary`, `no-assertions`, `overloaded-hoisted-state`, `placeholder-render-target`, `query-to-be-defined`, `shared-mutable-mock-state`, `split-async-mock-assertions`, `unverified-scenario` |
 
 The boundary analyser also finds helper-embedded assertions and positional control selection. These overlap with the repository helper-assertion check and the grading positional-role check, respectively.

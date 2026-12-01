@@ -44,10 +44,10 @@ export const REASON_CATALOG: Readonly<
     "Replace fragile recorded queries with accessible roles and names where the UI provides them."
   ),
   "unverified-scenario": entry(
-    "Scenario has no verifiable outcome",
+    "Scenario has no assertion Taro recognizes",
     "structure",
     "advisory",
-    "Give each scenario a visible result or collaborator contract that an assertion can verify."
+    "Add a recognized assertion for the visible result or collaborator contract in each affected scenario."
   ),
   "leaf-render-boundary": entry(
     "Leaf render misses the container flow",

@@ -14,7 +14,11 @@ import {
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { applyDeductions, GENERATION_CAPS } from "#core/rubric.ts";
+import {
+  affectedShare,
+  applyDeductions,
+  GENERATION_CAPS,
+} from "#core/rubric.ts";
 import {
   clampScore,
   IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
@@ -22,6 +26,7 @@ import {
 } from "#core/score-utils.ts";
 import type { QueryResult } from "#types/recording.ts";
 import type {
+  ComponentScoreContext,
   GenerationScoreResult,
   HighSignalBranchHint,
   MarkerCoverageTotals,
@@ -50,12 +55,19 @@ const STRONG_ASSERTION_MATCHERS = new Set([
   "toBeChecked",
   "toHaveTextContent",
   "toHaveAttribute",
+  "toHaveAccessibleName",
+  "toHaveDisplayValue",
   "toBe",
   "toEqual",
   "toStrictEqual",
   "toHaveBeenCalledWith",
   "toHaveBeenLastCalledWith",
   "toHaveBeenNthCalledWith",
+]);
+const GENERIC_MOCK_CALL_MATCHERS = new Set([
+  "toHaveBeenCalled",
+  "toHaveBeenCalledTimes",
+  "toHaveBeenCalledOnce",
 ]);
 const PRESENCE_ASSERTION_MATCHERS = new Set(["toBeInTheDocument"]);
 const VISIBILITY_ASSERTION_MATCHERS = new Set(["toBeVisible"]);
@@ -65,8 +77,21 @@ const TEST_ID_QUERY_REGEX = /\b(?:get|query|find)(?:All)?ByTestId\s*\(/g;
 const BOUNDARY_WARNING_REGEX = /taro-boundary-warning:/g;
 const TEST_BLOCK_REGEX = /\b(?:it|test)\s*\(/g;
 const FIRE_EVENT_REGEX = /\bfireEvent\b/g;
+const TEST_MODIFIERS = new Set([
+  "concurrent",
+  "each",
+  "fails",
+  "only",
+  "runIf",
+  "sequential",
+  "skip",
+  "skipIf",
+  "todo",
+]);
 
 interface TestBlockMetrics {
+  expectCallCount: number;
+  genericMockCallCount: number;
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
@@ -78,14 +103,24 @@ interface DescribeBlockMetrics {
   bodyText: string;
 }
 
-interface TestCodeAnalysis extends TestBlockMetrics {
+export interface ScenarioAssertions {
+  assertionBlockCount: number;
+  genericMockOnlyTestCount: number;
+  unverifiedScenarioCount: number;
+  hasRecognizedAssertion: boolean;
+}
+
+interface TestCodeAnalysis extends ScenarioAssertions {
   describeCount: number;
   itCount: number;
   roleQueryCountFromCode: number;
   testIdQueryCountFromCode: number;
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
-  unverifiedScenarioCount: number;
+  strongAssertionCount: number;
+  presenceAssertionCount: number;
+  visibilityAssertionCount: number;
+  implementationDetailAssertionCount: number;
   fireEventCount: number;
   hasBasePropsConstant: boolean;
   hasOverrideRenderHelper: boolean;
@@ -262,8 +297,17 @@ function extractMatcherName(node: t.CallExpression): string | null {
     : null;
 }
 
-function isTestBlockCall(node: t.CallExpression): boolean {
-  return ["it", "test"].includes(getCalleeName(node.callee) ?? "");
+function isTestBlockCallee(callee: t.Node): boolean {
+  const name = getCalleeName(callee) ?? "";
+  if (name === "it" || name === "test") return true;
+  if (t.isCallExpression(callee)) return isTestBlockCallee(callee.callee);
+  if (t.isTaggedTemplateExpression(callee))
+    return isTestBlockCallee(callee.tag);
+  return (
+    t.isMemberExpression(callee) &&
+    TEST_MODIFIERS.has(name) &&
+    isTestBlockCallee(callee.object)
+  );
 }
 
 function isDescribeCall(node: t.CallExpression): boolean {
@@ -422,49 +466,56 @@ function collectTestBlockMetrics(
   callback: t.FunctionExpression | t.ArrowFunctionExpression
 ): TestBlockMetrics {
   const metrics: TestBlockMetrics = {
+    expectCallCount: 0,
+    genericMockCallCount: 0,
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
     implementationDetailAssertionCount: 0,
   };
 
-  walk(
-    t.isBlockStatement(callback.body) ? callback.body : callback.body,
-    (candidate) => {
-      if (!t.isCallExpression(candidate)) {
-        return;
-      }
-
-      const matcherName = extractMatcherName(candidate);
-      if (!matcherName) {
-        return;
-      }
-
-      if (
-        matcherName === "toHaveClass" ||
-        matcherName === "toHaveStyle" ||
-        (matcherName === "toHaveAttribute" &&
-          getStringLiteralValue(candidate.arguments[0]) === "class")
-      ) {
-        metrics.implementationDetailAssertionCount += 1;
-        return;
-      }
-
-      if (STRONG_ASSERTION_MATCHERS.has(matcherName)) {
-        metrics.strongAssertionCount += 1;
-        return;
-      }
-
-      if (PRESENCE_ASSERTION_MATCHERS.has(matcherName)) {
-        metrics.presenceAssertionCount += 1;
-        return;
-      }
-
-      if (VISIBILITY_ASSERTION_MATCHERS.has(matcherName)) {
-        metrics.visibilityAssertionCount += 1;
-      }
+  walk(callback.body, (candidate) => {
+    if (!t.isCallExpression(candidate)) {
+      return;
     }
-  );
+
+    if (t.isIdentifier(candidate.callee, { name: "expect" })) {
+      metrics.expectCallCount += 1;
+    }
+    const matcherName = extractMatcherName(candidate);
+    if (!matcherName) {
+      return;
+    }
+
+    if (
+      matcherName === "toHaveClass" ||
+      matcherName === "toHaveStyle" ||
+      (matcherName === "toHaveAttribute" &&
+        getStringLiteralValue(candidate.arguments[0]) === "class")
+    ) {
+      metrics.implementationDetailAssertionCount += 1;
+      return;
+    }
+
+    if (STRONG_ASSERTION_MATCHERS.has(matcherName)) {
+      metrics.strongAssertionCount += 1;
+      return;
+    }
+
+    if (GENERIC_MOCK_CALL_MATCHERS.has(matcherName)) {
+      metrics.genericMockCallCount += 1;
+      return;
+    }
+
+    if (PRESENCE_ASSERTION_MATCHERS.has(matcherName)) {
+      metrics.presenceAssertionCount += 1;
+      return;
+    }
+
+    if (VISIBILITY_ASSERTION_MATCHERS.has(matcherName)) {
+      metrics.visibilityAssertionCount += 1;
+    }
+  });
 
   return metrics;
 }
@@ -509,33 +560,47 @@ function collectDescribeBlocks(
   });
 }
 
-function analyzeTestCode(
+export function analyzeTestCode(
   code: string,
-  componentContext: NormalizedComponentScoreContext
+  componentContext: Pick<
+    ComponentScoreContext,
+    "componentDisplayName" | "exportedUtilityNames"
+  > = {}
 ): TestCodeAnalysis {
   const ast = parseCode(code);
   if (!ast) {
     const strongAssertionCount = countMatches(
       code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
-      /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
+      /\.(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue|toBe|toEqual|toStrictEqual|toHaveBeen(?:Nth|Last)?CalledWith)\s*\(/g
     );
     const presenceAssertionCount = countMatches(code, /\.toBeInTheDocument\(/g);
     const visibilityAssertionCount = countMatches(code, /\.toBeVisible\(/g);
+    const implementationDetailAssertionCount = countMatches(
+      code,
+      IMPLEMENTATION_DETAIL_ASSERTION_REGEX
+    );
+    const hasRecognizedAssertion =
+      strongAssertionCount +
+        presenceAssertionCount +
+        visibilityAssertionCount +
+        implementationDetailAssertionCount >
+        0 || /\.toHaveBeenCalled(?:Times|Once)?\s*\(/u.test(code);
+    const itCount = countMatches(code, TEST_BLOCK_REGEX);
     return {
       describeCount: countMatches(code, /\bdescribe\s*\(/g),
-      itCount: countMatches(code, TEST_BLOCK_REGEX),
+      itCount,
       roleQueryCountFromCode: countMatches(code, ROLE_QUERY_REGEX),
       testIdQueryCountFromCode: countMatches(code, TEST_ID_QUERY_REGEX),
       strongAssertionCount,
       presenceAssertionCount,
       visibilityAssertionCount,
-      implementationDetailAssertionCount: countMatches(
-        code,
-        IMPLEMENTATION_DETAIL_ASSERTION_REGEX
-      ),
+      implementationDetailAssertionCount,
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
-      unverifiedScenarioCount: 0,
+      assertionBlockCount: itCount,
+      genericMockOnlyTestCount: 0,
+      unverifiedScenarioCount: hasRecognizedAssertion ? 0 : itCount,
+      hasRecognizedAssertion,
       fireEventCount: countMatches(code, FIRE_EVENT_REGEX),
       hasBasePropsConstant: /\bconst\s+BASE_PROPS\b/u.test(code),
       hasOverrideRenderHelper:
@@ -590,10 +655,10 @@ function analyzeTestCode(
       return;
     }
 
-    if (isTestBlockCall(candidate)) {
-      itCount += 1;
+    if (isTestBlockCallee(candidate.callee)) {
       const callback = getCallbackFunction(candidate);
       if (callback) {
+        itCount += 1;
         testBlocks.push(collectTestBlockMetrics(callback));
       }
       return;
@@ -634,6 +699,22 @@ function analyzeTestCode(
     (total, block) => total + block.implementationDetailAssertionCount,
     0
   );
+  let unverifiedScenarioCount = 0;
+  let genericMockOnlyTestCount = 0;
+  // A block can contribute to only one of these findings.
+  for (const block of testBlocks) {
+    const recognized =
+      block.strongAssertionCount +
+      block.presenceAssertionCount +
+      block.visibilityAssertionCount +
+      block.implementationDetailAssertionCount +
+      block.genericMockCallCount;
+    if (recognized === 0) {
+      unverifiedScenarioCount += 1;
+    } else if (block.genericMockCallCount === block.expectCallCount) {
+      genericMockOnlyTestCount += 1;
+    }
+  }
 
   return {
     describeCount,
@@ -660,14 +741,10 @@ function analyzeTestCode(
         block.implementationDetailAssertionCount === 0
       );
     }).length,
-    unverifiedScenarioCount: testBlocks.filter(
-      (block) =>
-        block.strongAssertionCount +
-          block.presenceAssertionCount +
-          block.visibilityAssertionCount +
-          block.implementationDetailAssertionCount ===
-        0
-    ).length,
+    assertionBlockCount: testBlocks.length,
+    unverifiedScenarioCount,
+    genericMockOnlyTestCount,
+    hasRecognizedAssertion: unverifiedScenarioCount < testBlocks.length,
     fireEventCount,
     hasBasePropsConstant,
     hasOverrideRenderHelper,
@@ -676,7 +753,7 @@ function analyzeTestCode(
     hasStandaloneUtilityDescribe: collectDescribeBlocks(
       code,
       describeBlocks,
-      componentContext.exportedUtilityNames,
+      componentContext.exportedUtilityNames ?? [],
       componentContext.componentDisplayName
     ),
   };
@@ -1123,13 +1200,7 @@ function collectReasons(params: {
     );
   }
 
-  const hasNoRecognizedAssertion =
-    signals.strongAssertionCount +
-      signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      analysis.implementationDetailAssertionCount ===
-    0;
-  if (hasNoRecognizedAssertion) {
+  if (!analysis.hasRecognizedAssertion) {
     reasons.push(
       createReason(
         "no-assertions",
@@ -1141,14 +1212,18 @@ function collectReasons(params: {
       )
     );
   }
-  if (hasNoRecognizedAssertion || analysis.unverifiedScenarioCount > 0) {
+  if (analysis.unverifiedScenarioCount > 0) {
     reasons.push(
       createReason(
         "unverified-scenario",
         "testStructure",
         "negative",
-        75,
-        "A scenario needs a verifiable outcome for the behavior it describes.",
+        80 *
+          affectedShare(
+            analysis.unverifiedScenarioCount,
+            analysis.assertionBlockCount
+          ),
+        `Taro recognizes no assertion in ${analysis.unverifiedScenarioCount} of ${analysis.assertionBlockCount} test blocks.`,
         "advisory"
       )
     );
@@ -1533,7 +1608,8 @@ function resolveScoreGeneratedTestOptions(
 
 export function scoreGeneratedTest(
   code: string,
-  input: QueryResult[] | ScoreGeneratedTestOptions = []
+  input: QueryResult[] | ScoreGeneratedTestOptions = [],
+  analyzedCode?: TestCodeAnalysis
 ): GenerationScoreResult {
   const {
     queryResults,
@@ -1545,7 +1621,7 @@ export function scoreGeneratedTest(
   const markerQualityGate = deriveMarkerQualityGate(markerCoverage);
   const boundaryIssues = analyzeBoundaryIsolation(code);
   const repoContractIssues = detectRepoContractIssues(code, boundaryIssues);
-  const analysis = analyzeTestCode(code, componentContext);
+  const analysis = analyzedCode ?? analyzeTestCode(code, componentContext);
   const branchCoverage = buildBranchCoverageSignal(
     analysis.itCount,
     componentContext

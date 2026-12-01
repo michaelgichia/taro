@@ -26,6 +26,11 @@ export const GRADING_CAPS: Record<keyof ExistingTestGradeDimensions, number> = {
   maintainability: 20,
 };
 
+export function affectedShare(affected: number, total: number): number {
+  if (affected === 0 || total === 0) return 0;
+  return Math.min(1, Math.max(0.4, (2 * affected) / total));
+}
+
 export function applyDeductions<
   Reason extends { dimension: string; impact: string; weight: number },
 >(
@@ -109,13 +114,15 @@ const gradingDimensions = {
   mockFidelity: "boundaries",
 } as const;
 
-// Keep the existing minimum fixture gaps and the no-assertion grade when
-// replacing two contributions with one deduction.
+// These findings share a single deduction across the two analyzer budgets.
 const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
   "regex-text-matcher": 23,
   "loose-payload": 20,
-  "unverified-scenario": 55,
+  "no-assertions": 100,
 };
+
+// These measured findings use their full normalized weight in the hybrid rubric.
+const fullAnalyzerWeights = new Set(["unverified-scenario"]);
 
 function collectRubricReasons(
   { families }: Pick<TaroGeneratedTestRecord["quality"], "families">,
@@ -132,7 +139,12 @@ function collectRubricReasons(
     const negative = reason.impact === "negative";
     const key = `${reason.code}:${reason.impact}`;
     const current = combined.get(key);
-    const contribution = negative ? reason.weight * scale : reason.weight;
+    const analyzerScale = fullAnalyzerWeights.has(reason.code)
+      ? scale / share
+      : scale;
+    const contribution = negative
+      ? reason.weight * analyzerScale
+      : reason.weight;
     const sharedWeight =
       negative && current && sharedReasonWeights[reason.code];
     const weight =

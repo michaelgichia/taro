@@ -2,7 +2,7 @@ import { gradeExistingTest } from "#core/existing-test-grader.ts";
 import { requiresReview } from "#core/review-policy.ts";
 import { scoreRubric, summarizeRubric } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
-import { scoreGeneratedTest } from "#core/scorer.ts";
+import { analyzeTestCode, scoreGeneratedTest } from "#core/scorer.ts";
 import type {
   GenerationScoreResult,
   ScoreGeneratedTestOptions,
@@ -59,8 +59,12 @@ export function scoreTestQuality(
     | import("#types/recording.ts").QueryResult[]
     | ScoreGeneratedTestOptions = []
 ): ScoreResult {
-  const generation = scoreGeneratedTest(code, input);
-  const grading = gradeExistingTest(code);
+  const analysis = analyzeTestCode(
+    code,
+    Array.isArray(input) ? undefined : input
+  );
+  const generation = scoreGeneratedTest(code, input, analysis);
+  const grading = gradeExistingTest(code, analysis);
 
   const queries = Array.isArray(input) ? input : (input.queryResults ?? []);
   return mergeScoreFamilies({

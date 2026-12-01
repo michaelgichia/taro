@@ -49,6 +49,7 @@ Rewards readable, behavior-focused organization. Penalizes generic or hidden str
 - Penalizes setup helpers that hide `expect()` calls — failures should point at the broken contract, not at a helper
 - Penalizes single-test files when component complexity (branches, branch hints) suggests multiple focused cases
 - Penalizes duplicated inline renders that should share a `renderWithOverrides` helper or a base-props constant
+- A test block is unverified when Taro recognizes no assertion in it. Mock-call matchers verify the block, including negations. Blocks that use only generic mock-call matchers get a separate advisory. Each deduction scales by the affected share of test blocks using `clamp(share * 2, 0.4, 1)`.
 
 ### D. Boundary Isolation
 
@@ -222,5 +223,6 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `strong-assertions` | assertions | info | Keep exact expectations for important visible and collaborator outcomes. |
 | `test-id-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
 | `untested-exports` | structure | advisory | Add a focused case for each exported utility named in the score. |
+| `unverified-scenario` | structure | advisory | Add a recognized assertion in each affected test block. |
 | `visibility-assertions-only` | assertions | advisory | Check the text, value, or state that changes as part of the behavior. |
 | `weak-assertions-only` | assertions | advisory | Use a specific matcher that proves the user-visible outcome. |

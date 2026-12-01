@@ -1,9 +1,10 @@
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
+import { affectedShare, applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
 import {
   IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
   toGrade,
 } from "#core/score-utils.ts";
+import { analyzeTestCode, type ScenarioAssertions } from "#core/scorer.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -286,14 +287,9 @@ function collectReadabilityReasons(
 function collectAssertionReasons(
   signals: ExistingTestGradeSignals,
   hasImplementationDetailAssertions: boolean,
+  scenarios: ScenarioAssertions,
   reasons: ExistingTestGradeReason[]
 ): void {
-  const hasVisibleOutcome =
-    signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      signals.strongAssertionCount >
-    0;
-
   if (signals.payloadAssertionCount > 0) {
     pushReason(reasons, {
       code: "exact-payload-assertions",
@@ -305,17 +301,18 @@ function collectAssertionReasons(
     });
   }
 
-  if (
-    signals.mockCallAssertionCount > 0 &&
-    signals.payloadAssertionCount === 0
-  ) {
+  if (scenarios.genericMockOnlyTestCount > 0) {
     pushReason(reasons, {
       code: "generic-mock-call-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: 5,
-      message:
-        "The suite asserts that mocks were called but does not pin the exact payload for the user-driven values under test.",
+      weight:
+        17 *
+        affectedShare(
+          scenarios.genericMockOnlyTestCount,
+          scenarios.assertionBlockCount
+        ),
+      message: `${scenarios.genericMockOnlyTestCount} of ${scenarios.assertionBlockCount} test blocks assert only mock call presence or count.`,
       severity: "advisory",
     });
   }
@@ -332,19 +329,14 @@ function collectAssertionReasons(
     });
   }
 
-  if (
-    !hasVisibleOutcome &&
-    !hasImplementationDetailAssertions &&
-    signals.payloadAssertionCount === 0
-  ) {
+  if (!scenarios.hasRecognizedAssertion) {
     pushReason(reasons, {
-      code: "missing-visible-outcome",
+      code: "no-assertions",
       dimension: "assertionStrength",
       impact: "negative",
-      weight: signals.mockCallAssertionCount > 0 ? 15 : 20,
-      message:
-        "The suite needs an exact assertion for a visible outcome or collaborator payload.",
-      severity: "advisory",
+      weight: 20,
+      message: "The test has no load-bearing assertions.",
+      severity: "blocker",
     });
   }
 
@@ -412,7 +404,7 @@ function collectMockReasons(
 
 function collectMaintainabilityReasons(
   signals: ExistingTestGradeSignals,
-  hasImplementationDetailAssertions: boolean,
+  scenarios: ScenarioAssertions,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.beforeEachCount > 0 && signals.mockResetCount > 0) {
@@ -426,21 +418,18 @@ function collectMaintainabilityReasons(
     });
   }
 
-  if (
-    !hasImplementationDetailAssertions &&
-    signals.strongAssertionCount +
-      signals.presenceAssertionCount +
-      signals.visibilityAssertionCount +
-      signals.payloadAssertionCount ===
-      0
-  ) {
+  if (scenarios.unverifiedScenarioCount > 0) {
     pushReason(reasons, {
       code: "unverified-scenario",
       dimension: "maintainability",
       impact: "negative",
-      weight: 16,
-      message:
-        "The scenario needs a verifiable outcome for the behavior it describes.",
+      weight:
+        16 *
+        affectedShare(
+          scenarios.unverifiedScenarioCount,
+          scenarios.assertionBlockCount
+        ),
+      message: `Taro recognizes no assertion in ${scenarios.unverifiedScenarioCount} of ${scenarios.assertionBlockCount} test blocks.`,
       severity: "advisory",
     });
   }
@@ -476,7 +465,10 @@ function deriveBlockers(reasons: ExistingTestGradeReason[]): string[] {
   return [...new Set(blockers)].slice(0, 3);
 }
 
-export function gradeExistingTest(code: string): ExistingTestGradeResult {
+export function gradeExistingTest(
+  code: string,
+  scenarios: ScenarioAssertions = analyzeTestCode(code)
+): ExistingTestGradeResult {
   const signals = collectSignals(code);
   const hasImplementationDetailAssertions =
     countMatches(code, IMPLEMENTATION_DETAIL_ASSERTION_REGEX) > 0;
@@ -484,13 +476,14 @@ export function gradeExistingTest(code: string): ExistingTestGradeResult {
   const reasons: ExistingTestGradeReason[] = [];
   collectRobustnessReasons(code, signals, reasons);
   collectReadabilityReasons(signals, reasons);
-  collectAssertionReasons(signals, hasImplementationDetailAssertions, reasons);
-  collectMockReasons(code, signals, reasons);
-  collectMaintainabilityReasons(
+  collectAssertionReasons(
     signals,
     hasImplementationDetailAssertions,
+    scenarios,
     reasons
   );
+  collectMockReasons(code, signals, reasons);
+  collectMaintainabilityReasons(signals, scenarios, reasons);
   for (const issue of repoIssues) {
     const config = ISSUE_REASON_CONFIG[issue.code];
     if (config) {
