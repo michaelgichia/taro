@@ -7,7 +7,7 @@ import { createPathMatcher } from "#core/path-globs.ts";
 import type { taroOverridesSchema } from "#core/state.validation.ts";
 import { toRepoPath } from "#core/state-paths.ts";
 import { readStoreText } from "#core/store/io.ts";
-import { rewriteJsonl } from "#core/store/jsonl.ts";
+import { readJsonl, rewriteJsonl } from "#core/store/jsonl.ts";
 import { storePaths } from "#core/store/paths.ts";
 import { type SourceRow, sourceRowSchema } from "#core/store/schemas.ts";
 import { isTestFilePath } from "#core/test-discovery.ts";
@@ -204,4 +204,8 @@ export async function writeSourceRows(params: {
       ),
     }),
   };
+}
+
+export function readSources(projectRoot: string): Promise<SourceRow[]> {
+  return readJsonl(storePaths(projectRoot).sources, sourceRowSchema);
 }

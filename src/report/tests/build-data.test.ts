@@ -11,7 +11,7 @@ import { computeSnapshotId } from "#core/store/ids.ts";
 import { migrateLegacyState } from "#core/store/migrate.ts";
 import { storePaths } from "#core/store/paths.ts";
 import { buildReportData } from "#report/build-data.ts";
-import { renderReport } from "#report/template.ts";
+import { validateReportData } from "#report/schema.ts";
 
 const fixtures = new URL("../../../tests/fixtures/", import.meta.url);
 let root: string;
@@ -35,7 +35,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it("reports migrated history, current baselines and separate rubric trend points", async () => {
+it("reports migrated history, current baselines and the recorded suite trend", async () => {
   const migrated = await buildReportData(root);
   expect(migrated.meta.packageName).toBe("sample-app");
   expect(migrated.summary).toMatchObject({ gradedCount: 2, rtlTestCount: 2 });
@@ -75,25 +75,25 @@ it("reports migrated history, current baselines and separate rubric trend points
     expect(file.delta).toBeNull();
     expect(file.baseline).toBe(file.overall);
   }
-  expect(
-    new Set(report.summary.trend.map((point) => point.rubricVersion))
-  ).toEqual(new Set([1, RUBRIC_VERSION]));
+  expect(migrated.runs).toEqual([]);
+  expect(report.runs).toMatchObject([
+    { rubricVersion: RUBRIC_VERSION, files: 2 },
+  ]);
   expect(report.summary.mean).toBe(
     (report.files[0]!.overall + report.files[1]!.overall) / 2
   );
 });
 
-it("preserves report values without letting embedded JSON terminate its script", async () => {
+it("preserves report values in separate validated JSON", async () => {
   const data = await buildReportData(root);
   data.meta.packageName = "</ScRiPt><img src='https://example.com' />";
 
-  const html = renderReport(data);
-  expect(html).not.toContain(data.meta.packageName);
-  const embedded = html.match(/id="taro-data">([\s\S]+?)<\/script>/u);
-  expect(JSON.parse(embedded![1]!)).toEqual(data);
+  expect(validateReportData(JSON.parse(JSON.stringify(data)))).toEqual(
+    JSON.parse(JSON.stringify(data))
+  );
 });
 
-it("counts distinct files and uses their latest score for each week and rubric", async () => {
+it("does not turn retained snapshots into suite runs", async () => {
   const reference = (await readSnapshots(root))[0]!;
   await appendSnapshots(
     root,
@@ -112,8 +112,13 @@ it("counts distinct files and uses their latest score for each week and rubric",
     }))
   );
   const report = await buildReportData(root);
-  expect(report.summary.trend).toEqual([
-    { week: "2025-12-29", rubricVersion: 1, mean: 72, fileCount: 2 },
-    { week: "2025-12-29", rubricVersion: 2, mean: 80, fileCount: 1 },
+  expect(report.runs).toEqual([]);
+  expect(
+    report.files
+      .find(({ fileId }) => fileId === reference.fileId)
+      ?.history.slice(-2)
+  ).toEqual([
+    { createdAt: "2026-01-02T09:00:00.000Z", rubricVersion: 2, overall: 70 },
+    { createdAt: "2026-01-03T09:00:00.000Z", rubricVersion: 2, overall: 80 },
   ]);
 });

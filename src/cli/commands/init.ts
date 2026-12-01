@@ -21,7 +21,7 @@ export function createInitCommand(): Command {
           console.log(line);
         }
         console.log(
-          "[taro] Add /taro-report.html to your repository’s .gitignore to keep generated reports local."
+          "[taro] Add /taro-report/ to your package’s .gitignore to keep generated reports local."
         );
       } catch (error) {
         reportStateCommandError(error);

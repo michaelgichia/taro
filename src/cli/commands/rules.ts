@@ -15,11 +15,12 @@ import { checkGradeStorePaths } from "#core/store/paths.ts";
 import {
   activeRules,
   appendRuleChanges,
+  formatRule,
   readRuleChanges,
   ruleDescription,
 } from "#core/store/rules.ts";
 import { readGradeRuns } from "#core/store/runs.ts";
-import type { GradeRunRow, RuleChange } from "#core/store/schemas.ts";
+import type { RuleChange } from "#core/store/schemas.ts";
 import { serializeStoreWrite } from "#core/store/state-compatibility.ts";
 
 const startMarker = "<!-- taro:rules:start -->";
@@ -47,27 +48,6 @@ const rulesOptionsSchema = z
     message: "Choose either --check or --dry-run.",
   });
 type RulesOptions = z.infer<typeof rulesOptionsSchema>;
-
-function formatRule(code: string, run: GradeRunRow | undefined): string {
-  const rule = ruleDescription(code);
-  if (!rule) throw new Error(`Unknown Taro rule ${code}.`);
-  const lines = [`### ${rule.title}`];
-  if (run) {
-    const affected = run.reasons[code]?.files ?? 0;
-    const share = run.files ? (100 * affected) / run.files : 0;
-    lines.push(
-      `Found in ${affected} of ${run.files} test files (${share.toFixed(1)}%), measured on ${run.createdAt.slice(0, 10)}`
-    );
-  }
-  lines.push(rule.fix);
-  if (rule.example) {
-    lines.push(
-      `Bad\n\n\`\`\`tsx\n${rule.example.bad}\n\`\`\``,
-      `Good\n\n\`\`\`tsx\n${rule.example.good}\n\`\`\``
-    );
-  }
-  return lines.join("\n\n");
-}
 
 function replaceManagedBlock(contents: string, body: string): string {
   const eol = contents.match(/\r?\n/u)?.[0] ?? "\n";

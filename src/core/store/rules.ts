@@ -1,7 +1,11 @@
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
 import { appendJsonl, readJsonl } from "#core/store/jsonl.ts";
 import { storePaths } from "#core/store/paths.ts";
-import { type RuleChange, ruleChangeSchema } from "#core/store/schemas.ts";
+import {
+  type GradeRunRow,
+  type RuleChange,
+  ruleChangeSchema,
+} from "#core/store/schemas.ts";
 
 export function ruleDescription(code: string): (typeof REASON_CATALOG)[string] {
   const description = Object.hasOwn(REASON_CATALOG, code)
@@ -40,4 +44,25 @@ export function activeRules(
     else if (!active.has(code) && ruleDescription(code)) active.set(code, at);
   }
   return active;
+}
+
+export function formatRule(code: string, run: GradeRunRow | undefined): string {
+  const rule = ruleDescription(code);
+  if (!rule) throw new Error(`Unknown Taro rule ${code}.`);
+  const lines = [`### ${rule.title}`];
+  if (run) {
+    const affected = run.reasons[code]?.files ?? 0;
+    const share = run.files ? (100 * affected) / run.files : 0;
+    lines.push(
+      `Found in ${affected} of ${run.files} test files (${share.toFixed(1)}%), measured on ${run.createdAt.slice(0, 10)}`
+    );
+  }
+  lines.push(rule.fix);
+  if (rule.example) {
+    lines.push(
+      `Bad\n\n\`\`\`tsx\n${rule.example.bad}\n\`\`\``,
+      `Good\n\n\`\`\`tsx\n${rule.example.good}\n\`\`\``
+    );
+  }
+  return lines.join("\n\n");
 }

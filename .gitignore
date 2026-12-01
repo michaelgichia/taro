@@ -38,3 +38,8 @@ tmp/
 
 .agents/*
 AGENTS.md
+ui/out/
+ui/next-env.d.ts
+ui/tsconfig.tsbuildinfo
+ui/public/data.json
+/taro-report/

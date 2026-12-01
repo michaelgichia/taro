@@ -20,6 +20,7 @@ export default [
     ignores: [
       "node_modules/**",
       "dist/**",
+      "ui/**",
       "build/**",
       "coverage/**",
       ".next/**",

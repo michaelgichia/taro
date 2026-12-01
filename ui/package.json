@@ -18,5 +18,12 @@
     "@types/react": "^19.2.10",
     "@types/react-dom": "^19.2.0",
     "tailwindcss": "4.3.5"
+  },
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "lint:check": "eslint .",
+    "type:check": "tsc --noEmit",
+    "test:run": "vitest run"
   }
 }
