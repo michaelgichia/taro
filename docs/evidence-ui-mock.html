@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taro Evidence UI · Product Case Study</title>
+<meta name="description" content="A case study for the next version of Taro: a UI that makes every test-quality metric end in an action.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-paper: #f7f5f0;
+  --color-surface: #ffffff;
+  --color-ink: #111713;
+  --color-muted: #5d6861;
+  --color-line: #e3dfd6;
+  --color-line-soft: #efece5;
+  --color-taro: #1d5a3c;
+  --color-taro-soft: #eaf0ec;
+  --color-was: #8b4b39;
+  --color-was-soft: #f6eeea;
+  --color-grade-a: #1d5a3c;
+  --color-grade-b: #3f7b5c;
+  --color-grade-c: #6b9681;
+  --color-grade-d: #9aa9a1;
+  --color-grade-f: #c2c3be;
+
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --radius-card: 12px;
+}
+</style>
+<style>
+  :root { color-scheme: light; }
+  html { scroll-behavior: smooth; scroll-padding-top: 86px; }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16.5px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.02em; }
+  code, .mono, table .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .font-400 { font-weight: 400; } .font-500 { font-weight: 500; } .font-600 { font-weight: 600; } .font-700 { font-weight: 700; }
+  .chip {
+    font-family: var(--font-mono); font-size: 0.80em; padding: 0.08em 0.4em;
+    border: 1px solid var(--color-line); border-radius: 5px;
+    background: var(--color-surface); color: var(--color-ink); white-space: nowrap;
+  }
+  a { color: var(--color-taro); }
+  :focus-visible { outline: 2px solid var(--color-taro); outline-offset: 2px; border-radius: 4px; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+  .t { transition: background-color 170ms ease, color 170ms ease, border-color 170ms ease, opacity 170ms ease, transform 170ms ease, width 190ms ease; }
+  .rule-underline {
+    background-image: linear-gradient(var(--color-taro), var(--color-taro));
+    background-repeat: no-repeat; background-size: 100% 3px; background-position: 0 100%;
+    padding-bottom: 2px;
+  }
+  .hairline { border-color: var(--color-line); }
+  table.grid th, table.grid td { border-bottom: 1px solid var(--color-line-soft); }
+  table.grid tbody tr:last-child td { border-bottom: 0; }
+  .tip {
+    position: absolute; pointer-events: none; opacity: 0; transform: translateY(2px);
+    transition: opacity 150ms ease, transform 150ms ease; z-index: 30;
+  }
+  .tip[data-show="1"] { opacity: 1; transform: translateY(0); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .t, .tip { transition: none !important; }
+  }
+  @media print {
+    html { scroll-padding-top: 0; }
+    body { background: #fff; font-size: 11pt; }
+    .no-print { display: none !important; }
+    [role="tabpanel"] { display: block !important; }
+    [role="tablist"] { display: none !important; }
+    .print-open { display: block !important; max-height: none !important; overflow: visible !important; }
+    pre { white-space: pre-wrap !important; }
+    a[href^="#"] { text-decoration: none; color: inherit; }
+    section { break-inside: avoid-page; }
+  }
+</style>
+</head>
+<body class="bg-paper text-ink">
+
+<!-- ===================== TOP BAR ===================== -->
+<header class="no-print sticky top-0 z-40 bg-paper/92 backdrop-blur border-b border-line">
+  <div class="mx-auto max-w-[1180px] px-5 lg:px-8">
+    <div class="flex items-center gap-4 h-[58px]">
+      <a href="#top" class="flex items-center gap-2 shrink-0 no-underline" aria-label="Taro, back to top">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="text-taro">
+          <path d="M12 21V11.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <path d="M12 21c-2.6-.4-4.2-1.9-4.6-4.4 2.6.1 4.2 1.5 4.6 4.4Z" fill="currentColor" opacity=".45"/>
+          <path d="M12 11.2C12 7 14.4 4.2 18.6 3.4 19 7.9 16.7 10.7 12 11.2Z" fill="currentColor"/>
+          <path d="M12 12.6C8.1 12.3 5.7 9.9 5.4 5.9 9.4 6.3 11.8 8.6 12 12.6Z" fill="currentColor" opacity=".7"/>
+        </svg>
+        <span class="font-display font-700 text-[17px] tracking-tight text-ink">taro</span>
+      </a>
+      <span class="hidden sm:inline text-muted text-[13px] shrink-0 border-l border-line pl-4">Evidence UI · Case Study</span>
+      <nav class="ml-auto hidden lg:block" aria-label="Sections">
+        <ul id="anchorNav" class="flex items-center gap-1 text-[13px]">
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s01">Problem</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s02">Loop</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s03">Project</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s04">Prototype</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s05">Patterns</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s06">Prevent</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s07">Levels</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s08">Data</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s09">Compare</a></li>
+          <li><a class="nav-a t px-2 py-1 rounded no-underline text-muted hover:text-ink" href="#s10">Build</a></li>
+        </ul>
+      </nav>
+      <span class="ml-auto lg:ml-0 shrink-0 mono text-[10.5px] tracking-[0.08em] px-2 py-1 rounded-full border border-taro text-taro bg-taro-soft">PROPOSAL · v2.1</span>
+    </div>
+  </div>
+</header>
+
+<main id="top" class="mx-auto max-w-[1180px] px-5 lg:px-8">
+
+<!-- ===================== HERO ===================== -->
+<section class="pt-14 pb-10 lg:pt-20">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted border border-line bg-surface rounded-full inline-block px-3 py-1">TARO · PRODUCT CASE STUDY · THE EVIDENCE UI</p>
+  <h1 class="mt-6 font-display font-600 text-[38px] leading-[1.06] sm:text-[52px] lg:text-[66px] max-w-[18ch] sm:max-w-[20ch]">
+    A score is not a story.<br>
+    <span class="rule-underline text-taro">Make every number end in an action.</span>
+  </h1>
+  <div class="mt-7 max-w-[66ch] text-[17px] text-muted space-y-4">
+    <p>
+      Taro 2.0 grades a whole test suite in one command and writes a static HTML report per package.
+      That proved the scoring. It does not scale to many packages, it forgets history, and it shows
+      metrics without saying what to do next.
+    </p>
+    <p>
+      This case study proposes a UI built on the data Taro already stores,
+      <code class="chip">grades/files.jsonl</code>, <code class="chip">grades/snapshots.jsonl</code> and
+      <code class="chip">grades/baseline.json</code>, plus four small additions. No database. No server.
+      One package at a time.
+    </p>
+  </div>
+
+  <!-- stat strip -->
+  <div class="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border border-line rounded-card bg-surface overflow-hidden">
+    <div class="p-5 border-b lg:border-b-0 lg:border-r border-line">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">UNIT OF WORK</p>
+      <p class="mt-2 font-display text-[20px] leading-snug">One project per package</p>
+      <p class="mt-2 text-[12.5px] text-was">was: one HTML file per package</p>
+    </div>
+    <div class="p-5 border-b lg:border-b-0 lg:border-r border-line">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">HISTORY</p>
+      <p class="mt-2 font-display text-[20px] leading-snug">Every run kept</p>
+      <p class="mt-2 text-[12.5px] text-was">was: last 5 snapshots per file</p>
+    </div>
+    <div class="p-5 border-b lg:border-b-0 lg:border-r border-line">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">FINDINGS</p>
+      <p class="mt-2 font-display text-[20px] leading-snug">Counted and located</p>
+      <p class="mt-2 text-[12.5px] text-was">was: a sentence per file</p>
+    </div>
+    <div class="p-5 border-b sm:border-b-0 lg:border-r border-line">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">NEXT STEP</p>
+      <p class="mt-2 font-display text-[20px] leading-snug">One action per screen</p>
+      <p class="mt-2 text-[12.5px] text-was">was: a table to read</p>
+    </div>
+    <div class="p-5">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">PREVENTION</p>
+      <p class="mt-2 font-display text-[20px] leading-snug">Rules written for agents</p>
+      <p class="mt-2 text-[12.5px] text-was">was: fix the same slip again</p>
+    </div>
+  </div>
+  <p class="mt-3 text-[12.5px] text-muted">
+    Figures on this page for the <code class="chip">dashboard</code> package are real, from rubric 3 at
+    <span class="mono" id="heroVersion"></span>. Anything Taro does not collect yet is tagged
+    <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper">PROPOSED · sample data</span>.
+  </p>
+</section>
+
+<!-- ===================== 01 ===================== -->
+<section id="s01" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">01 · THE CURRENT REPORT</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[20ch]">Five questions the report leaves open.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    The 2.0 report is good at one job: telling you the state of one package at one moment. Read it with a
+    decision in mind and it runs out quickly. Below is the Overview tab as it ships today, with the gaps
+    marked where they appear.
+  </p>
+
+  <div class="mt-8 grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-8 items-start">
+    <!-- browser frame -->
+    <figure class="m-0">
+      <div class="rounded-card border border-line bg-surface overflow-hidden">
+        <div class="flex items-center gap-2 px-3 h-9 border-b border-line bg-paper">
+          <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+          <span class="ml-2 flex-1 truncate mono text-[11px] text-muted bg-surface border border-line rounded px-2 py-0.5">file:///…/packages/dashboard/.taro/report.html</span>
+        </div>
+        <div class="p-4 sm:p-5">
+          <div class="flex items-baseline justify-between gap-3 flex-wrap">
+            <p class="font-display text-[19px]">RTL Test Quality</p>
+            <p class="mono text-[11px] text-muted" id="cur-meta"></p>
+          </div>
+          <div class="mt-3 flex gap-1 text-[12px] border-b border-line">
+            <span class="px-3 py-1.5 border-b-2 border-taro text-ink font-500">Overview</span>
+            <span class="px-3 py-1.5 text-muted">Files</span>
+            <span class="px-3 py-1.5 text-muted">Findings</span>
+          </div>
+          <div class="mt-4 grid grid-cols-3 gap-3" id="cur-stats"></div>
+          <div class="mt-5">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">GRADE DISTRIBUTION</p>
+            <div class="mt-2" id="cur-dist"></div>
+          </div>
+          <div class="mt-5">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">WEEKLY MEAN</p>
+            <div class="mt-2" id="cur-weeks"></div>
+          </div>
+        </div>
+      </div>
+      <figcaption class="mt-2 text-[12px] text-muted">Taro 2.0 report, Overview tab. Rebuilt here from the same figures.</figcaption>
+    </figure>
+
+    <!-- callouts -->
+    <ol class="m-0 p-0 list-none space-y-3">
+      <li class="flex gap-3 rounded-card border border-line bg-surface p-4">
+        <span class="shrink-0 mono text-[11px] w-6 h-6 rounded-full border border-taro text-taro grid place-items-center">1</span>
+        <p class="text-[14.5px]">It is one file per package. Thirteen packages means thirteen files and no single place to look.</p>
+      </li>
+      <li class="flex gap-3 rounded-card border border-line bg-surface p-4">
+        <span class="shrink-0 mono text-[11px] w-6 h-6 rounded-full border border-taro text-taro grid place-items-center">2</span>
+        <p class="text-[14.5px]">The trend is built from whatever snapshots survive. Taro keeps five per file, so history thins out.</p>
+      </li>
+      <li class="flex gap-3 rounded-card border border-line bg-surface p-4">
+        <span class="shrink-0 mono text-[11px] w-6 h-6 rounded-full border border-taro text-taro grid place-items-center">3</span>
+        <p class="text-[14.5px]">It ranks issues by file count, not by what fixing them would gain.</p>
+      </li>
+      <li class="flex gap-3 rounded-card border border-line bg-surface p-4">
+        <span class="shrink-0 mono text-[11px] w-6 h-6 rounded-full border border-taro text-taro grid place-items-center">4</span>
+        <p class="text-[14.5px]">It has no idea how much code the tests cover, or which source files have no test at all.</p>
+      </li>
+      <li class="flex gap-3 rounded-card border border-line bg-surface p-4">
+        <span class="shrink-0 mono text-[11px] w-6 h-6 rounded-full border border-taro text-taro grid place-items-center">5</span>
+        <p class="text-[14.5px]">It never closes the loop. The same anti-pattern can be fixed today and generated again tomorrow.</p>
+      </li>
+    </ol>
+  </div>
+
+  <div class="mt-8 rounded-card bg-taro-soft border-l-2 border-taro p-5 max-w-[78ch]">
+    <p class="mono text-[10px] tracking-[0.1em] text-taro">WHY THIS MATTERS</p>
+    <ol class="mt-3 space-y-2 text-[15px] list-none p-0 m-0">
+      <li><strong class="font-600">1. Metrics answer "how are we doing".</strong> A team standing in front of a backlog needs "what do I do now".</li>
+      <li><strong class="font-600">2. A number with no owner decays.</strong> If no screen ends in a button, the score becomes decoration.</li>
+      <li><strong class="font-600">3. The report is the wrong unit.</strong> A file is a document. The work is a project with a history.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== 02 ===================== -->
+<section id="s02" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">02 · THE LOOP</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Measure, find the pattern, fix it, prevent it, raise the bar.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    Each screen in the proposed UI serves one stage of a single loop. If a stage has no screen, it does not
+    happen. Prevention is the stage Taro has never had, and it is the one that stops the work repeating.
+    Select a stage to see what it answers.
+  </p>
+
+  <div class="mt-8 grid grid-cols-1 lg:grid-cols-[0.95fr_1.05fr] gap-8 items-start">
+    <div class="rounded-card border border-line bg-surface p-4">
+      <svg id="loopSvg" viewBox="0 0 320 320" class="w-full h-auto" role="group" aria-label="The five stage loop">
+        <circle cx="160" cy="160" r="104" fill="none" stroke="currentColor" class="text-line" stroke-width="1"/>
+      </svg>
+    </div>
+    <div id="loopPanel" class="rounded-card border border-line bg-surface p-6 min-h-[260px]" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ===================== 03 ===================== -->
+<section id="s03" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">03 · THE MODEL</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">One package is one project. Built like a deploy target, not like a monorepo.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    A project is one package with its own <code class="chip">.taro/</code>, its own history, and its own UI,
+    the same way each web app is its own project on a hosting platform. Taro knows nothing about how packages
+    relate to each other, and it should stay that way. The projects list is a thin index over independent
+    projects, nothing more.
+  </p>
+
+  <div class="mt-8 rounded-card border border-line bg-surface overflow-hidden">
+    <div class="flex items-center gap-2 px-3 h-9 border-b border-line bg-paper">
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="ml-2 flex-1 truncate mono text-[11px] text-muted bg-surface border border-line rounded px-2 py-0.5">taro · projects</span>
+    </div>
+    <div class="p-4 sm:p-5">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <p class="font-display text-[19px]">Projects</p>
+        <p class="text-[12.5px] text-muted">Select a project to set the context used by the prototype below.</p>
+      </div>
+      <div id="projectGrid" class="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+    </div>
+  </div>
+
+  <div class="mt-8 rounded-card bg-taro-soft border-l-2 border-taro p-5 max-w-[78ch]">
+    <p class="mono text-[10px] tracking-[0.1em] text-taro">WHY ONE PACKAGE IS THE UNIT</p>
+    <ol class="mt-3 space-y-2 text-[15px] list-none p-0 m-0">
+      <li><strong class="font-600">1. Adoption is incremental.</strong> A team can put one package under Taro on a Tuesday and judge it by Friday.</li>
+      <li><strong class="font-600">2. Nothing assumes a workspace layout.</strong> No root config, no package graph, no build tool to detect.</li>
+      <li><strong class="font-600">3. A single-package repo gets the whole product.</strong> The small case is not a degraded version of the large one.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== 04 PROTOTYPE ===================== -->
+<section id="s04" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">04 · THE PROTOTYPE</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Five screens. Each one answers a question and ends in one action.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    This is the proposed UI, working. Tabs, sorting, filters, row expansion and the rule sheet all run.
+    Figures for the <code class="chip">dashboard</code> package are real. Panels that depend on data Taro does
+    not record yet carry a tag. The tab you are on is kept in the address bar, so a screen can be linked to.
+  </p>
+
+  <div class="mt-8 rounded-card border border-line bg-surface overflow-hidden shadow-none">
+    <!-- browser chrome -->
+    <div class="no-print flex items-center gap-2 px-3 h-9 border-b border-line bg-paper">
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="w-2.5 h-2.5 rounded-full bg-line"></span>
+      <span class="ml-2 flex-1 truncate mono text-[11px] text-muted bg-surface border border-line rounded px-2 py-0.5" id="protoUrl">taro/dashboard/overview</span>
+    </div>
+
+    <!-- app bar -->
+    <div class="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-line">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="text-taro">
+        <path d="M12 21V11.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="M12 11.2C12 7 14.4 4.2 18.6 3.4 19 7.9 16.7 10.7 12 11.2Z" fill="currentColor"/>
+        <path d="M12 12.6C8.1 12.3 5.7 9.9 5.4 5.9 9.4 6.3 11.8 8.6 12 12.6Z" fill="currentColor" opacity=".7"/>
+      </svg>
+      <nav aria-label="Breadcrumb" class="text-[13px]">
+        <ol class="flex items-center gap-2 list-none m-0 p-0">
+          <li class="text-muted">Projects</li>
+          <li class="text-muted" aria-hidden="true">/</li>
+          <li class="mono text-ink" id="crumbProject">dashboard</li>
+        </ol>
+      </nav>
+      <span class="mono text-[11px] text-muted border border-line rounded px-1.5 py-0.5" id="crumbMeta"></span>
+    </div>
+
+    <!-- tabs -->
+    <div class="px-4 sm:px-5 pt-3 border-b border-line overflow-x-auto">
+      <div role="tablist" aria-label="Prototype screens" id="protoTabs" class="flex gap-1 min-w-max">
+        <button role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview" class="t px-3 py-2 text-[13.5px] rounded-t border-b-2 border-transparent text-muted hover:text-ink">Where are we?</button>
+        <button role="tab" id="tab-patterns" aria-controls="panel-patterns" data-tab="patterns" class="t px-3 py-2 text-[13.5px] rounded-t border-b-2 border-transparent text-muted hover:text-ink">What costs us most?</button>
+        <button role="tab" id="tab-files" aria-controls="panel-files" data-tab="files" class="t px-3 py-2 text-[13.5px] rounded-t border-b-2 border-transparent text-muted hover:text-ink">What do I fix today?</button>
+        <button role="tab" id="tab-rules" aria-controls="panel-rules" data-tab="rules" class="t px-3 py-2 text-[13.5px] rounded-t border-b-2 border-transparent text-muted hover:text-ink">What stops it coming back?</button>
+        <button role="tab" id="tab-trend" aria-controls="panel-trend" data-tab="trend" class="t px-3 py-2 text-[13.5px] rounded-t border-b-2 border-transparent text-muted hover:text-ink">Is it working?</button>
+      </div>
+    </div>
+
+    <!-- panel: overview -->
+    <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" class="p-4 sm:p-6">
+      <h3 class="font-display text-[22px]">Where are we?</h3>
+      <div id="ovStats" class="mt-4 grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
+      <div class="mt-6 grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-6 items-start">
+        <div class="rounded-card border border-line p-4">
+          <div class="flex items-baseline justify-between gap-2">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">GRADE DISTRIBUTION</p>
+            <p class="text-[12px] text-muted">Select a grade to see its files</p>
+          </div>
+          <div id="ovDist" class="mt-3 relative"></div>
+        </div>
+        <div class="rounded-card border border-line p-4">
+          <div class="flex items-baseline justify-between gap-2 flex-wrap">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">LINES</p>
+            <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED · sample data</span>
+          </div>
+          <div id="ovLines" class="mt-3"></div>
+        </div>
+      </div>
+      <div class="mt-6 flex items-center gap-3 flex-wrap">
+        <button type="button" id="ovPrimary" class="primary-action t bg-taro text-paper px-4 py-2.5 rounded-card text-[14px] font-500 hover:opacity-90">Show what to fix first</button>
+        <p class="text-[13px] text-muted">Opens the pattern ranking, ordered by points recoverable.</p>
+      </div>
+    </div>
+
+    <!-- panel: patterns -->
+    <div role="tabpanel" id="panel-patterns" aria-labelledby="tab-patterns" tabindex="0" class="p-4 sm:p-6" hidden>
+      <h3 class="font-display text-[22px]">What pattern costs us most?</h3>
+      <div class="mt-4 grid grid-cols-1 lg:grid-cols-[0.95fr_1.05fr] gap-6 items-start">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[12.5px] text-muted">Order by</span>
+            <div class="inline-flex border border-line rounded-card overflow-hidden" role="group" aria-label="Pattern ordering">
+              <button type="button" data-order="files" class="pat-order t px-3 py-1.5 text-[13px]">Files</button>
+              <button type="button" data-order="points" class="pat-order t px-3 py-1.5 text-[13px] border-l border-line">Points recoverable</button>
+            </div>
+          </div>
+          <ol id="patList" class="mt-3 list-none p-0 m-0 space-y-1.5"></ol>
+          <p class="mt-3 text-[12px] text-muted">Points recoverable is <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper">PROPOSED · sample data</span>. File counts are real. Taro can already compute points from the finding weights in <code class="chip">snapshots.jsonl</code>; these values are placeholders until it does.</p>
+        </div>
+        <div id="patDetail" class="rounded-card border border-line p-5 min-h-[320px]" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <!-- panel: files -->
+    <div role="tabpanel" id="panel-files" aria-labelledby="tab-files" tabindex="0" class="p-4 sm:p-6" hidden>
+      <h3 class="font-display text-[22px]">What do I fix today?</h3>
+      <div class="mt-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label for="fSearch" class="block mono text-[10px] tracking-[0.1em] text-muted">PATH</label>
+          <input id="fSearch" type="search" placeholder="Search by path" autocomplete="off"
+            class="mt-1 w-[210px] bg-surface border border-line rounded-card px-3 py-1.5 text-[13.5px] mono">
+        </div>
+        <div>
+          <label for="fGrade" class="block mono text-[10px] tracking-[0.1em] text-muted">GRADE</label>
+          <select id="fGrade" class="mt-1 bg-surface border border-line rounded-card px-3 py-1.5 text-[13.5px]">
+            <option value="">All grades</option>
+            <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+            <option value="D">D</option><option value="F">F</option>
+          </select>
+        </div>
+        <div>
+          <label for="fPattern" class="block mono text-[10px] tracking-[0.1em] text-muted">PATTERN</label>
+          <select id="fPattern" class="mt-1 bg-surface border border-line rounded-card px-3 py-1.5 text-[13.5px] max-w-[240px]"></select>
+        </div>
+        <button type="button" id="fReset" class="t border border-line rounded-card px-3 py-1.5 text-[13px] hover:bg-paper">Clear filters</button>
+        <p id="fCount" class="text-[13px] text-muted ml-auto" aria-live="polite"></p>
+      </div>
+      <div class="mt-4 border border-line rounded-card overflow-x-auto">
+        <table class="grid w-full text-[13.5px] border-collapse min-w-[760px]">
+          <caption class="sr-only">Offender files, sortable by column</caption>
+          <thead>
+            <tr class="bg-paper text-left">
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="path" class="sortb t w-full text-left px-3 py-2 font-500">File</button></th>
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="score" class="sortb t w-full text-left px-3 py-2 font-500">Score</button></th>
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="grade" class="sortb t w-full text-left px-3 py-2 font-500">Grade</button></th>
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="findings" class="sortb t w-full text-left px-3 py-2 font-500">Findings</button></th>
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="points" class="sortb t w-full text-left px-3 py-2 font-500">Points</button></th>
+              <th scope="col" aria-sort="none" class="p-0"><button type="button" data-sort="churn" class="sortb t w-full text-left px-3 py-2 font-500">Churn</button></th>
+              <th scope="col" class="px-3 py-2 font-500 w-[1%]"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="fBody"></tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-[12px] text-muted">Points recoverable and churn (commits in 90 days) are <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper">PROPOSED · sample data</span>.</p>
+      <div class="mt-5 flex items-center gap-3 flex-wrap">
+        <button type="button" id="fPrimary" class="primary-action t bg-taro text-paper px-4 py-2.5 rounded-card text-[14px] font-500 hover:opacity-90">Copy fix brief for the top file</button>
+        <p class="text-[13px] text-muted" id="fPrimaryHint"></p>
+      </div>
+    </div>
+
+    <!-- panel: rules -->
+    <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" tabindex="0" class="p-4 sm:p-6" hidden>
+      <h3 class="font-display text-[22px]">What stops it coming back?</h3>
+      <p class="mt-2 text-[13.5px] text-muted max-w-[70ch]">Each rule is a block Taro maintains in the agent instruction files. A rule earns its place by lowering its pattern in tests written after it. Decide what happens to each one.</p>
+      <div class="mt-4 rounded-card border border-line p-4">
+        <div class="flex items-baseline justify-between gap-2 flex-wrap">
+          <p class="mono text-[10px] tracking-[0.1em] text-muted">RULES IN FORCE</p>
+          <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED · sample data</span>
+        </div>
+        <div id="rulesTable" class="mt-3 overflow-x-auto"></div>
+      </div>
+      <div class="mt-6 rounded-card border border-line p-4">
+        <p class="mono text-[10px] tracking-[0.1em] text-muted">COSTLY PATTERNS WITH NO RULE YET</p>
+        <ul id="rulesGaps" class="mt-3 list-none p-0 m-0"></ul>
+      </div>
+      <div class="mt-6 flex items-center gap-3 flex-wrap">
+        <button type="button" id="ruPrimary" class="primary-action t bg-taro text-paper px-4 py-2.5 rounded-card text-[14px] font-500 hover:opacity-90">Write the next rule</button>
+        <p class="text-[13px] text-muted" id="ruPrimaryHint"></p>
+      </div>
+    </div>
+
+    <!-- panel: trend -->
+    <div role="tabpanel" id="panel-trend" aria-labelledby="tab-trend" tabindex="0" class="p-4 sm:p-6" hidden>
+      <h3 class="font-display text-[22px]">Is it working?</h3>
+      <div class="mt-4 flex items-center gap-2 flex-wrap">
+        <span class="text-[12.5px] text-muted">Range</span>
+        <div class="inline-flex border border-line rounded-card overflow-hidden" role="group" aria-label="History range">
+          <button type="button" data-range="30" class="rng t px-3 py-1.5 text-[13px]">30 days</button>
+          <button type="button" data-range="90" class="rng t px-3 py-1.5 text-[13px] border-l border-line">90 days</button>
+          <button type="button" data-range="all" class="rng t px-3 py-1.5 text-[13px] border-l border-line">All</button>
+        </div>
+      </div>
+      <div class="mt-4 rounded-card border border-line p-4">
+        <p class="mono text-[10px] tracking-[0.1em] text-muted">MEAN SCORE PER RUN</p>
+        <div id="runChart" class="mt-3"></div>
+      </div>
+      <div class="mt-6 grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-6 items-start">
+        <div class="rounded-card border border-line p-4">
+          <div class="flex items-baseline justify-between gap-2 flex-wrap">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">RULE EFFECT</p>
+            <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED · sample data</span>
+          </div>
+          <div id="ruleEffect" class="mt-3 overflow-x-auto"></div>
+        </div>
+        <div class="rounded-card border border-line p-4">
+          <div class="flex items-baseline justify-between gap-2 flex-wrap">
+            <p class="mono text-[10px] tracking-[0.1em] text-muted">EROSION SINCE BASELINE</p>
+            <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED · sample data</span>
+          </div>
+          <div id="erosionList" class="mt-3"></div>
+        </div>
+      </div>
+      <div class="mt-6 flex items-center gap-3 flex-wrap">
+        <button type="button" id="trPrimary" class="primary-action t bg-taro text-paper px-4 py-2.5 rounded-card text-[14px] font-500 hover:opacity-90">Review rules</button>
+        <p class="text-[13px] text-muted">Opens the rules screen: each rule, its effect, and a decision.</p>
+      </div>
+    </div>
+  </div>
+
+  <p id="toast" class="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-ink text-paper text-[13px] px-4 py-2 rounded-card t opacity-0 pointer-events-none" role="status" aria-live="polite"></p>
+</section>
+
+<!-- side sheet -->
+<div id="sheet" class="no-print fixed inset-0 z-50" hidden>
+  <div id="sheetScrim" class="absolute inset-0 bg-ink/30"></div>
+  <div role="dialog" aria-modal="true" aria-labelledby="sheetTitle"
+       class="absolute right-0 top-0 h-full w-full sm:w-[520px] bg-surface border-l border-line overflow-y-auto">
+    <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-line sticky top-0 bg-surface">
+      <p id="sheetTitle" class="font-display text-[18px]">Rule for agents</p>
+      <button type="button" id="sheetClose" class="t border border-line rounded-card px-3 py-1.5 text-[13px] hover:bg-paper">Close</button>
+    </div>
+    <div id="sheetBody" class="p-5"></div>
+  </div>
+</div>
+
+<!-- ===================== 05 ===================== -->
+<section id="s05" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">05 · GROUPING</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Fix the habit once, not the file thirteen times.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    The same findings can be listed two ways. By file it is a long flat list that never ends. By pattern it is
+    ten rows, each with a count and a gain. The data is identical. The second one can be acted on in an
+    afternoon. Switch between them.
+  </p>
+
+  <div class="mt-6 flex items-center gap-2 flex-wrap">
+    <span class="text-[12.5px] text-muted">Group</span>
+    <div class="inline-flex border border-line rounded-card overflow-hidden" role="group" aria-label="Grouping">
+      <button type="button" data-group="file" class="grp t px-3 py-1.5 text-[13px]">By file</button>
+      <button type="button" data-group="pattern" class="grp t px-3 py-1.5 text-[13px] border-l border-line">By pattern</button>
+    </div>
+    <p id="grpNote" class="text-[13px] text-muted"></p>
+  </div>
+  <div id="grpView" class="mt-4 rounded-card border border-line bg-surface p-4 sm:p-5"></div>
+
+  <div class="mt-8 rounded-card bg-taro-soft border-l-2 border-taro p-5 max-w-[78ch]">
+    <p class="mono text-[10px] tracking-[0.1em] text-taro">WHY PATTERNS ARE THE UNIT OF WORK</p>
+    <ol class="mt-3 space-y-2 text-[15px] list-none p-0 m-0">
+      <li><strong class="font-600">1. A pattern is a decision someone keeps making.</strong> A file is only where it shows up.</li>
+      <li><strong class="font-600">2. One fix transfers.</strong> Learning to assert on behaviour once repairs hundreds of files.</li>
+      <li><strong class="font-600">3. A pattern can be written down.</strong> A file list cannot be handed to an agent as a rule.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== 06 ===================== -->
+<section id="s06" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">06 · PREVENTION</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Turn the top pattern into a rule the agent reads.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    Most new tests in this package are written by a model. Fixing a pattern in the files already on disk does
+    nothing about the next hundred files. Taro writes a managed block into
+    <code class="chip">CLAUDE.md</code> and <code class="chip">AGENTS.md</code>, with its own markers so it can
+    rewrite the block on the next run. Pick a pattern and read the block it would write. The wording and examples come from Taro's reason catalogue, the same text the grader uses, so a rule can never ask for something the grader would mark down.
+  </p>
+
+  <div class="mt-8 grid grid-cols-1 lg:grid-cols-[0.8fr_1.2fr] gap-6 items-start">
+    <div>
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">PATTERN</p>
+      <ul id="rulePicker" class="mt-2 list-none p-0 m-0 space-y-1.5"></ul>
+    </div>
+    <div>
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <p class="mono text-[10px] tracking-[0.1em] text-muted">PREVIEW · CLAUDE.md</p>
+        <button type="button" id="ruleCopy" class="t border border-line rounded-card px-3 py-1.5 text-[13px] hover:bg-paper">Copy block</button>
+      </div>
+      <pre id="rulePreview" class="mt-2 rounded-card border border-line bg-surface p-4 overflow-x-auto text-[12.5px] leading-relaxed mono whitespace-pre"></pre>
+      <div class="mt-4 rounded-card border border-line bg-surface p-4">
+        <div class="flex items-baseline justify-between gap-2 flex-wrap">
+          <p class="mono text-[10px] tracking-[0.1em] text-muted">THE MEASUREMENT THAT KEEPS IT HONEST</p>
+          <span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED · sample data</span>
+        </div>
+        <div id="ruleMeasure" class="mt-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-8 rounded-card bg-taro-soft border-l-2 border-taro p-5 max-w-[78ch]">
+    <p class="mono text-[10px] tracking-[0.1em] text-taro">WHY WRITE RULES AT ALL</p>
+    <ol class="mt-3 space-y-2 text-[15px] list-none p-0 m-0">
+      <li><strong class="font-600">1. Models write most new tests.</strong> The cheapest fix is the one that stops the slip being written.</li>
+      <li><strong class="font-600">2. The rule carries evidence.</strong> A count from this repo argues better than a style opinion.</li>
+      <li><strong class="font-600">3. A rule with no measurement is a wish.</strong> Incidence before and after the rule date decides whether it stays.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== 07 ===================== -->
+<section id="s07" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">07 · LEVELS</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">When most files reach A, raise the level.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    A rubric that a suite has outgrown stops teaching anything. A level is a named set of expectations with its
+    own history. Switching level does not rewrite the past: Level 3 scores stay Level 3 scores, and the two are
+    never plotted on one line. Try Level 4.
+  </p>
+
+  <div class="mt-6 flex items-center gap-2 flex-wrap">
+    <span class="text-[12.5px] text-muted">Level</span>
+    <div class="inline-flex border border-line rounded-card overflow-hidden" role="group" aria-label="Rubric level">
+      <button type="button" data-level="3" class="lvl t px-3 py-1.5 text-[13px]">Level 3 · current</button>
+      <button type="button" data-level="4" class="lvl t px-3 py-1.5 text-[13px] border-l border-line">Level 4 · proposed</button>
+    </div>
+  </div>
+
+  <div class="mt-5 grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-6 items-start">
+    <div class="rounded-card border border-line bg-surface p-4">
+      <div class="flex items-baseline justify-between gap-2 flex-wrap">
+        <p class="mono text-[10px] tracking-[0.1em] text-muted">DISTRIBUTION AT <span id="lvlLabel">LEVEL 3</span></p>
+        <p class="text-[12.5px] text-muted">Mean <span class="mono" id="lvlMean"></span></p>
+      </div>
+      <div id="lvlDist" class="mt-3"></div>
+      <p id="lvlTag" class="mt-3 text-[12px] text-muted"></p>
+    </div>
+    <div class="rounded-card border border-line bg-surface p-4">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">WHAT CHANGED</p>
+      <ul id="lvlNotes" class="mt-3 list-none p-0 m-0 space-y-2 text-[14.5px]"></ul>
+      <div class="mt-4 border-t border-line pt-3">
+        <p class="mono text-[10px] tracking-[0.1em] text-muted">HISTORY</p>
+        <p class="mt-2 text-[14px] text-muted">Level 3 runs stay in <code class="chip">grades/runs.jsonl</code> with their level recorded. The chart in tab five breaks the line at a level change rather than joining it.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-6 rounded-card border border-was bg-was-soft p-5 max-w-[78ch]">
+    <p class="mono text-[10px] tracking-[0.1em] text-was">ONE CAUTION</p>
+    <p class="mt-2 text-[15px]">
+      A score people chase stops meaning quality. The grade measures the shape of a test, not whether it would
+      catch a real break. Tie each level to an outcome: run mutation testing on a sample of files per level and
+      record the kill rate beside the mean. If the mean rises and the kill rate does not, the level is being
+      gamed and the rubric, not the team, is the thing to fix.
+    </p>
+  </div>
+</section>
+
+<!-- ===================== 08 ===================== -->
+<section id="s08" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">08 · DATA</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Four additions. No new system.</h2>
+  <p class="mt-4 max-w-[68ch] text-muted">
+    Every screen above reads files Taro already writes, except for four gaps. All four are rows appended to
+    JSONL, or fields added to records that already exist. None of them needs a database, a server or a schema
+    migration. History only begins when runs start being recorded, so step one is to start recording them. One change sits outside the data files: the reason catalogue gains a do and don't example per finding, so rule text is never written fresh.
+  </p>
+
+  <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+    <div class="rounded-card border border-line bg-surface p-5">
+      <p class="mono text-[10px] tracking-[0.1em] text-muted">ALREADY STORED</p>
+      <ul class="mt-3 list-none p-0 m-0 space-y-3 text-[14.5px]">
+        <li><code class="chip">grades/files.jsonl</code><span class="block text-muted mt-1">One row per graded test file: a stable id, its path, and the source file it tests.</span></li>
+        <li><code class="chip">grades/snapshots.jsonl</code><span class="block text-muted mt-1">One row per grading: score, letter, four dimension scores, and each finding with its weight. Capped at five per file, so enough for an arrow, not a trend. Enough to compute points recoverable per pattern today.</span></li>
+        <li><code class="chip">grades/baseline.json</code><span class="block text-muted mt-1">The ratchet floor per file, set with <code class="chip">--update-baseline</code>. Erosion is measured against this.</span></li>
+        <li><code class="chip">overrides.json</code> and <code class="chip">manifest.json</code><span class="block text-muted mt-1">Per-package settings such as ignore globs, and the schema and rubric versions the files were written with.</span></li>
+      </ul>
+    </div>
+    <div class="rounded-card border border-taro bg-taro-soft p-5">
+      <p class="mono text-[10px] tracking-[0.1em] text-taro">TO ADD</p>
+      <ol class="mt-3 list-none p-0 m-0 space-y-4 text-[14.5px]">
+        <li>
+          <p class="font-600">1. A run log, one row per run</p>
+          <p class="text-muted mt-1">Appended by the CLI. Makes the trend real and survives file churn.</p>
+          <pre class="mt-2 bg-surface border border-line rounded-card p-3 overflow-x-auto text-[11.5px] mono">{"run":"2026-12-01T02:10:04Z","level":3,"commit":"9f2c1ab",
+ "files":1280,"mean":82.1,"median":84,
+ "grades":{"A":348,"B":436,"C":285,"D":151,"F":60}}</pre>
+        </li>
+        <li>
+          <p class="font-600">2. Structured counts and line numbers per finding</p>
+          <p class="text-muted mt-1">Turns a sentence into a count, a location and a weight.</p>
+          <pre class="mt-2 bg-surface border border-line rounded-card p-3 overflow-x-auto text-[11.5px] mono">{"code":"regex-text-matcher","dimension":"queries",
+ "count":3,"of":12,"weight":25,"lines":[42,58,91],
+ "severity":"advisory"}</pre>
+        </li>
+        <li>
+          <p class="font-600">3. Lines of code and coverage per file</p>
+          <p class="text-muted mt-1">Read from an existing coverage report. Answers what is untested at all.</p>
+          <pre class="mt-2 bg-surface border border-line rounded-card p-3 overflow-x-auto text-[11.5px] mono">{"file":"src/modules/invoices/InvoiceTable.tsx",
+ "testFile":"src/modules/invoices/tests/InvoiceTable.test.tsx",
+ "sourceLines":388,"testLines":214,"coveredLines":262}</pre>
+        </li>
+        <li>
+          <p class="font-600">4. Project identity</p>
+          <p class="text-muted mt-1">Makes a projects list possible, and makes paths portable between machines.</p>
+          <pre class="mt-2 bg-surface border border-line rounded-card p-3 overflow-x-auto text-[11.5px] mono">{"project":"dashboard","package":"@acme/dashboard",
+ "repo":"acme/web","root":"packages/dashboard",
+ "commit":"9f2c1ab"}</pre>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 09 ===================== -->
+<section id="s09" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">09 · BEFORE AND AFTER</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">What changes, dimension by dimension.</h2>
+  <div class="mt-6 border border-line rounded-card bg-surface overflow-x-auto">
+    <table class="grid w-full text-[14px] border-collapse min-w-[640px]">
+      <caption class="sr-only">Taro 2.0 report compared with the proposed Evidence UI</caption>
+      <thead>
+        <tr class="bg-paper text-left">
+          <th scope="col" class="px-4 py-2.5 font-500 w-[18%]">Dimension</th>
+          <th scope="col" class="px-4 py-2.5 font-500">Taro 2.0 report</th>
+          <th scope="col" class="px-4 py-2.5 font-500 text-taro">Evidence UI</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Unit</th><td class="px-4 py-3 text-muted">One HTML file per package</td><td class="px-4 py-3">One project per package, with a thin index over projects</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">History</th><td class="px-4 py-3 text-muted">Last five snapshots per file</td><td class="px-4 py-3">Every run appended, levels recorded, lines never joined across levels</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Ranking</th><td class="px-4 py-3 text-muted">Issues ordered by how many files carry them</td><td class="px-4 py-3">Patterns ordered by points recoverable, with files as the second view</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Coverage</th><td class="px-4 py-3 text-muted">Not collected</td><td class="px-4 py-3">Test lines, source lines, covered lines, and source files with no test</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Prevention</th><td class="px-4 py-3 text-muted">None. The same slip is generated again</td><td class="px-4 py-3">A managed rule block in the agent instruction files, with its effect measured</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Levels</th><td class="px-4 py-3 text-muted">One rubric, edited in place</td><td class="px-4 py-3">Named levels, each with its own history and its own mutation check</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Sharing</th><td class="px-4 py-3 text-muted">Send someone a file</td><td class="px-4 py-3">A static site generated in CI, linkable down to a tab and a filter</td></tr>
+        <tr><th scope="row" class="px-4 py-3 text-left font-500">Action</th><td class="px-4 py-3 text-muted">A table to read</td><td class="px-4 py-3">One primary button per screen, each producing a fix brief, a list or a rule</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-3 text-[12.5px] text-muted">This table describes product behaviour, not results. The page proposes a design. It does not report outcomes.</p>
+</section>
+
+<!-- ===================== 10 ===================== -->
+<section id="s10" class="scroll-section py-12 border-t border-line">
+  <p class="mono text-[10.5px] tracking-[0.12em] text-muted">10 · BUILD ORDER</p>
+  <h2 class="mt-3 font-display font-600 text-[30px] sm:text-[38px] leading-[1.1] max-w-[22ch]">Five steps, each one shippable on its own.</h2>
+  <ol class="mt-7 list-none p-0 m-0 space-y-3">
+    <li class="rounded-card border border-line bg-surface p-5 flex gap-4">
+      <span class="shrink-0 mono text-[12px] w-7 h-7 rounded-full border border-taro text-taro grid place-items-center">1</span>
+      <div>
+        <p class="font-600">Ship 2.0.0 and record runs nightly on the main branch.</p>
+        <p class="mt-1 text-muted text-[14.5px]">Done when <code class="chip">grades/runs.jsonl</code> has fourteen consecutive nightly rows for one package.</p>
+      </div>
+    </li>
+    <li class="rounded-card border border-line bg-surface p-5 flex gap-4">
+      <span class="shrink-0 mono text-[12px] w-7 h-7 rounded-full border border-taro text-taro grid place-items-center">2</span>
+      <div>
+        <p class="font-600">Close the four data gaps.</p>
+        <p class="mt-1 text-muted text-[14.5px]">Done when a single file record carries structured findings with line numbers, coverage counts and project identity.</p>
+      </div>
+    </li>
+    <li class="rounded-card border border-line bg-surface p-5 flex gap-4">
+      <span class="shrink-0 mono text-[12px] w-7 h-7 rounded-full border border-taro text-taro grid place-items-center">3</span>
+      <div>
+        <p class="font-600">Build the UI for one project. Static, generated in CI, no server.</p>
+        <p class="mt-1 text-muted text-[14.5px]">Done when all five tabs render from the JSONL files alone and the address bar restores a filtered view.</p>
+      </div>
+    </li>
+    <li class="rounded-card border border-line bg-surface p-5 flex gap-4">
+      <span class="shrink-0 mono text-[12px] w-7 h-7 rounded-full border border-taro text-taro grid place-items-center">4</span>
+      <div>
+        <p class="font-600">Add <code class="chip">taro rules</code> and rule effect.</p>
+        <p class="mt-1 text-muted text-[14.5px]">Done when the command rewrites its own managed block and the UI can show incidence before and after the rule date.</p>
+      </div>
+    </li>
+    <li class="rounded-card border border-line bg-surface p-5 flex gap-4">
+      <span class="shrink-0 mono text-[12px] w-7 h-7 rounded-full border border-taro text-taro grid place-items-center">5</span>
+      <div>
+        <p class="font-600">Add levels and the mutation check.</p>
+        <p class="mt-1 text-muted text-[14.5px]">Done when a package can move to Level 4 with its Level 3 history intact, and a kill rate is recorded beside the mean.</p>
+      </div>
+    </li>
+  </ol>
+  <p class="mt-6 max-w-[70ch] text-muted">
+    Deliberately out of scope: a database, hosting, and anything that knows about monorepos. Taro stays a CLI
+    that writes files, and the UI stays something you can open from disk.
+  </p>
+</section>
+
+<footer class="py-10 border-t border-line text-[13px] text-muted flex flex-wrap gap-x-6 gap-y-2 justify-between">
+  <p>Taro · Evidence UI · proposal v2.1 · prepared 2026-12-01</p>
+  <p>Real figures: <code class="chip">dashboard</code> at rubric 3. Everything tagged PROPOSED is illustrative.</p>
+</footer>
+</main>
+
+<script>
+/* =====================================================================
+   Taro Evidence UI. All figures live here. Nothing is typed twice.
+   Real: project, current, patterns[].files, runs, weights, grade bands.
+   Everything else is synthetic and is tagged PROPOSED in the UI.
+   ===================================================================== */
+const DATA = {
+  project: { name: "dashboard", rubric: 3, version: "2.0.0-beta.1", lastRun: "2026-12-01" },
+  cli: "npx @tr-rtl/cli grade",
+  weights: { queries: 25, assertions: 30, structure: 20, boundaries: 25 },
+  bands: [ ["A",90], ["B",80], ["C",70], ["D",60], ["F",0] ],
+  current: {
+    graded: 1280, total: 1280, mean: 82.1, median: 84,
+    grades: { A: 348, B: 436, C: 285, D: 151, F: 60 },
+    cleanFiles: 91, testBlocks: 6960, cappedByBlocker: 27
+  },
+  lines: { testLines: 48210, sourceLines: 96430, coveredLines: 61820, sourceFiles: 1140, sourceFilesNoTest: 212 },
+  patterns: [
+    { code:"module-mock-replaces-exports", title:"Package mock replaces exports", files:577, points:1730, severity:"advisory", dim:"boundaries",
+      what:"A package mock replaces every export of the module. Anything the test did not stub is silently undefined, and the module's real contract is lost.",
+      fix:"Preserve the original module exports and override only the collaborator needed by the test.",
+      bad:["vi.mock('@/modules/invoices/api', () => ({","  fetchInvoices: vi.fn()","}));"],
+      good:["vi.mock('@/modules/invoices/api', async (importOriginal) => ({","  ...(await importOriginal()),","  fetchInvoices: vi.fn()","}));"] },
+    { code:"static-render-assertions", title:"Render-only checks", files:434, points:2604, severity:"advisory", dim:"assertions",
+      what:"The block renders and checks exact text that is there on first render. It proves the component mounted, not that it behaves.",
+      fix:"Assert the result of a user action or a state change, not only what is present on first render.",
+      bad:["render(<InvoiceTable rows={rows} />);","expect(screen.getByText('Invoices')).toBeVisible();"],
+      good:["render(<InvoiceTable rows={rows} />);","await user.click(screen.getByRole('button', { name: 'Total' }));","expect(screen.getAllByRole('row')[1]).toHaveTextContent('12,400');"] },
+    { code:"unverified-scenario", title:"Test with no recognised assertion", files:356, points:3204, severity:"advisory", dim:"assertions",
+      what:"The block sets up and acts but contains no assertion Taro recognises. It cannot fail.",
+      fix:"End every block with an assertion about output the user or the caller can see.",
+      bad:["await user.type(input, 'KRA-204');","await user.click(submitButton);","// no assertion"],
+      good:["await user.type(input, 'KRA-204');","await user.click(submitButton);","expect(await screen.findByText('Saved')).toBeVisible();"] },
+    { code:"inline-hook-mock", title:"Hook mocked inline", files:345, points:1035, severity:"advisory", dim:"boundaries",
+      what:"A hook is replaced inside the test body, so the component's real state transitions never run.",
+      fix:"Render with a provider and real state. Stub only the transport the hook calls.",
+      bad:["vi.spyOn(hooks, 'useInvoices').mockReturnValue({","  data: rows, isLoading: false });"],
+      good:["renderWithProviders(<Invoices />, { queryClient });","expect(await screen.findByText('INV-0041')).toBeVisible();"] },
+    { code:"presence-only-assertions", title:"Presence-only assertions", files:320, points:1920, severity:"advisory", dim:"assertions",
+      what:"The block only checks that an element found by test id or unnamed role exists. It proves presence, not correctness.",
+      fix:"Assert the value, the state or the count, not only the presence.",
+      bad:["expect(screen.getByTestId('total')).toBeInTheDocument();"],
+      good:["expect(screen.getByLabelText('Total due')).toHaveTextContent('KES 12,400');"] },
+    { code:"regex-text-matcher", title:"Regex used for exact text", files:313, points:626, severity:"advisory", dim:"queries",
+      what:"A loose regex matcher hides the string being tested, and quietly matches text the author did not intend.",
+      fix:"Use the exact text string unless the pattern is part of the behaviour.",
+      bad:["screen.getByText(/invoice/i);"],
+      good:["screen.getByRole('heading', { name: 'Invoice 0041' });"] },
+    { code:"hardcoded-fixture", title:"Repeated render fixtures", files:243, points:486, severity:"advisory", dim:"structure",
+      what:"The same object literal is pasted into every block, so one field change edits dozens of tests.",
+      fix:"Build fixtures with a factory that takes overrides.",
+      bad:["const row = { id: 1, total: 12400, status: 'DRAFT', buyer: 'ACME' };","// repeated in 9 blocks"],
+      good:["const row = makeInvoice({ status: 'DRAFT' });"] },
+    { code:"layout-coupled-selectors", title:"DOM traversal", files:231, points:2079, severity:"blocker", dim:"queries",
+      what:"The test walks the DOM by parent, child or container query. Any markup change breaks it, and it says nothing about behaviour.",
+      fix:"Query by role and accessible name. If nothing is reachable, the component has an accessibility gap worth fixing.",
+      bad:["container.querySelector('.table > tbody > tr:nth-child(2) td');"],
+      good:["screen.getByRole('cell', { name: '12,400' });"] },
+    { code:"fire-event-usage", title:"fireEvent where userEvent fits", files:203, points:812, severity:"advisory", dim:"structure",
+      what:"fireEvent dispatches one synthetic event and skips focus, key sequence and pointer behaviour a user produces.",
+      fix:"Use userEvent for anything a person does. Keep fireEvent for events a person cannot cause.",
+      bad:["fireEvent.change(input, { target: { value: 'KRA-204' } });"],
+      good:["await user.clear(input);","await user.type(input, 'KRA-204');"] },
+    { code:"implementation-detail-assertions", title:"Class and style assertions", files:183, points:549, severity:"advisory", dim:"assertions",
+      what:"The test asserts on class names or inline styles, which are implementation, not the thing the user perceives.",
+      fix:"Assert the state through an accessible attribute or visible text.",
+      bad:["expect(button).toHaveClass('btn--disabled');"],
+      good:["expect(button).toBeDisabled();"] }
+  ],
+  runs: [
+    { week:"2026-09-07", rubric:1, mean:71.1, files:18 },
+    { week:"2026-09-14", rubric:1, mean:70.3, files:6 },
+    { week:"2026-09-21", rubric:1, mean:74.6, files:7 },
+    { week:"2026-09-28", rubric:1, mean:70.0, files:1 },
+    { week:"2026-10-05", rubric:1, mean:69.0, files:3 },
+    { week:"2026-10-12", rubric:1, mean:72.0, files:1 },
+    { week:"2026-10-19", rubric:1, mean:73.6, files:5 },
+    { week:"2026-10-26", rubric:1, mean:72.8, files:8 },
+    { week:"2026-11-02", rubric:1, mean:72.0, files:1 },
+    { week:"2026-11-09", rubric:1, mean:67.7, files:13 },
+    { week:"2026-11-30", rubric:2, mean:84.5, files:1280 },
+    { week:"2026-11-30", rubric:3, mean:82.1, files:1280 }
+  ],
+  rules: [
+    { code:"layout-coupled-selectors", added:"2026-11-10", before:21.4, after:6.1, written:148 },
+    { code:"unverified-scenario",      added:"2026-11-10", before:29.8, after:11.2, written:148 },
+    { code:"regex-text-matcher",       added:"2026-11-24", before:25.1, after:22.7, written:39 },
+    { code:"presence-only-assertions", added:"2026-11-10", before:26.6, after:27.9, written:128 }
+  ],
+  erosion: [
+    { path:"src/modules/invoices/tests/InvoiceFilters.test.tsx", scoreWas:88, scoreNow:74, coverageWas:71, coverageNow:63 },
+    { path:"src/modules/customers/tests/CustomerForm.test.tsx",  scoreWas:91, scoreNow:83, coverageWas:80, coverageNow:77 },
+    { path:"src/shared/tests/DataTable.test.tsx",                scoreWas:79, scoreNow:66, coverageWas:64, coverageNow:51 },
+    { path:"src/modules/filing/tests/ReturnSummary.test.tsx",    scoreWas:85, scoreNow:80, coverageWas:58, coverageNow:44 }
+  ],
+  levels: {
+    3: { mean:82.1, median:84, grades:{ A:348, B:436, C:285, D:151, F:60 }, real:true,
+         notes:["Four dimensions: queries 25, assertions 30, structure 20, boundaries 25.",
+                "A blocker finding caps the letter at B without changing the number.",
+                "An A is a score of 90 or above with no blocker finding."] },
+    4: { mean:68.4, median:70, grades:{ A:96, B:288, C:410, D:322, F:164 }, real:false,
+         notes:["Every test block must drive at least one interaction. Render-only blocks score zero on assertions.",
+                "Package mocks become blockers, not advisories, so they cap the letter at B.",
+                "A file with no coverage data is not gradeable above C.",
+                "Fixture duplication above three repeats costs the full structure weight."] }
+  },
+  loop: [
+    { id:"measure", label:"Measure", q:"What is the state of this package right now?",
+      screen:"Tab 1, Where are we", action:"Show what to fix first" },
+    { id:"pattern", label:"Find the pattern", q:"Which habit is costing the most points?",
+      screen:"Tab 2, What costs us most", action:"List the files carrying it" },
+    { id:"fix", label:"Fix", q:"Which file do I open this morning?",
+      screen:"Tab 3, What do I fix today", action:"Copy a fix brief for an agent" },
+    { id:"prevent", label:"Prevent", q:"How do I stop this being written again?",
+      screen:"Tab 4, What stops it coming back", action:"Write a rule for agents", emphasis:true },
+    { id:"raise", label:"Raise the bar", q:"Has this standard stopped teaching anything?",
+      screen:"Section 07, levels", action:"Move the package to the next level" }
+  ],
+  projects: [
+    { name:"dashboard",      tests:1280, mean:82.1, grades:{A:348,B:436,C:285,D:151,F:60}, trend:+1.4, lastRun:"2026-12-01", sample:false },
+    { name:"api-client",     tests:268,  mean:88.4, grades:{A:142,B:84,C:28,D:10,F:4},     trend:+2.2, lastRun:"2026-11-30", sample:true },
+    { name:"ui-kit",         tests:742,  mean:76.9, grades:{A:148,B:230,C:214,D:102,F:48}, trend:-0.6, lastRun:"2026-11-30", sample:true },
+    { name:"invoicing-core", tests:410,  mean:84.0, grades:{A:150,B:146,C:78,D:26,F:10},   trend:+0.9, lastRun:"2026-11-29", sample:true },
+    { name:"auth-web",       tests:196,  mean:71.3, grades:{A:22,B:54,C:62,D:40,F:18},     trend:-1.8, lastRun:"2026-11-28", sample:true },
+    { name:"reports",        tests:333,  mean:79.2, grades:{A:74,B:112,C:88,D:41,F:18},    trend:+0.3, lastRun:"2026-11-27", sample:true }
+  ],
+  /* offenders: d = dimension scores, f = [patternCode, found, of]. Score is computed from d. */
+  offenders: [
+    { p:"src/modules/invoices/tests/InvoiceTable.test.tsx", churn:14, d:{queries:62,assertions:58,structure:80,boundaries:70}, f:[["layout-coupled-selectors",6,9],["presence-only-assertions",11,14]] },
+    { p:"src/modules/invoices/tests/InvoiceFilters.test.tsx", churn:9, d:{queries:70,assertions:64,structure:72,boundaries:88}, f:[["regex-text-matcher",5,12],["static-render-assertions",4,7]] },
+    { p:"src/modules/invoices/tests/InvoiceRow.test.tsx", churn:21, d:{queries:48,assertions:40,structure:66,boundaries:58}, f:[["layout-coupled-selectors",9,9],["unverified-scenario",3,8],["fire-event-usage",6,6]] },
+    { p:"src/modules/invoices/tests/InvoiceDrawer.test.tsx", churn:7, d:{queries:84,assertions:76,structure:88,boundaries:62}, f:[["module-mock-replaces-exports",2,2],["presence-only-assertions",5,11]] },
+    { p:"src/modules/invoices/tests/useInvoiceTotals.test.ts", churn:4, d:{queries:92,assertions:88,structure:90,boundaries:84}, f:[["hardcoded-fixture",4,9]] },
+    { p:"src/modules/customers/tests/CustomerForm.test.tsx", churn:11, d:{queries:74,assertions:70,structure:64,boundaries:72}, f:[["fire-event-usage",8,10],["hardcoded-fixture",6,10]] },
+    { p:"src/modules/customers/tests/CustomerList.test.tsx", churn:6, d:{queries:58,assertions:52,structure:74,boundaries:80}, f:[["layout-coupled-selectors",4,8],["static-render-assertions",5,8]] },
+    { p:"src/modules/customers/tests/CustomerPicker.test.tsx", churn:13, d:{queries:66,assertions:44,structure:70,boundaries:56}, f:[["unverified-scenario",5,9],["inline-hook-mock",3,3]] },
+    { p:"src/modules/items/tests/ItemTable.test.tsx", churn:8, d:{queries:54,assertions:60,structure:78,boundaries:74}, f:[["layout-coupled-selectors",3,10],["regex-text-matcher",7,10]] },
+    { p:"src/modules/items/tests/ItemForm.test.tsx", churn:5, d:{queries:80,assertions:66,structure:82,boundaries:60}, f:[["inline-hook-mock",2,2],["presence-only-assertions",6,12]] },
+    { p:"src/modules/items/tests/ItemTaxFields.test.tsx", churn:3, d:{queries:88,assertions:84,structure:86,boundaries:90}, f:[["regex-text-matcher",2,11]] },
+    { p:"src/modules/taxes/tests/TaxRateSelect.test.tsx", churn:2, d:{queries:94,assertions:90,structure:92,boundaries:96}, f:[["hardcoded-fixture",2,8]] },
+    { p:"src/modules/taxes/tests/TaxBreakdown.test.tsx", churn:10, d:{queries:46,assertions:38,structure:60,boundaries:52}, f:[["unverified-scenario",7,9],["module-mock-replaces-exports",3,3],["static-render-assertions",4,9]] },
+    { p:"src/modules/filing/tests/ReturnSummary.test.tsx", churn:17, d:{queries:72,assertions:68,structure:76,boundaries:58}, f:[["module-mock-replaces-exports",4,4],["presence-only-assertions",8,15]] },
+    { p:"src/modules/filing/tests/ReturnWizard.test.tsx", churn:22, d:{queries:50,assertions:42,structure:54,boundaries:48}, f:[["unverified-scenario",6,11],["fire-event-usage",9,9],["layout-coupled-selectors",5,11]] },
+    { p:"src/modules/filing/tests/FilingStatusChip.test.tsx", churn:1, d:{queries:90,assertions:94,structure:88,boundaries:92}, f:[["implementation-detail-assertions",1,10]] },
+    { p:"src/modules/payments/tests/PaymentStatusStrip.test.tsx", churn:19, d:{queries:68,assertions:56,structure:70,boundaries:66}, f:[["static-render-assertions",6,9],["implementation-detail-assertions",4,9]] },
+    { p:"src/modules/payments/tests/PaymentForm.test.tsx", churn:12, d:{queries:76,assertions:72,structure:68,boundaries:70}, f:[["fire-event-usage",5,8],["hardcoded-fixture",5,8]] },
+    { p:"src/modules/payments/tests/useRecordPayment.test.ts", churn:6, d:{queries:86,assertions:62,structure:84,boundaries:54}, f:[["inline-hook-mock",4,4],["unverified-scenario",2,7]] },
+    { p:"src/modules/reports/tests/ReportFilters.test.tsx", churn:4, d:{queries:64,assertions:74,structure:80,boundaries:82}, f:[["regex-text-matcher",6,13]] },
+    { p:"src/modules/reports/tests/ReportChart.test.tsx", churn:3, d:{queries:44,assertions:36,structure:62,boundaries:78}, f:[["static-render-assertions",8,8],["layout-coupled-selectors",6,8]] },
+    { p:"src/modules/reports/tests/ExportMenu.test.tsx", churn:7, d:{queries:82,assertions:58,structure:74,boundaries:64}, f:[["unverified-scenario",4,10],["presence-only-assertions",7,10]] },
+    { p:"src/modules/settings/tests/ProfilePanel.test.tsx", churn:2, d:{queries:88,assertions:80,structure:86,boundaries:88}, f:[["presence-only-assertions",3,14]] },
+    { p:"src/modules/settings/tests/MembersTable.test.tsx", churn:9, d:{queries:56,assertions:64,structure:72,boundaries:76}, f:[["layout-coupled-selectors",5,9],["hardcoded-fixture",7,12]] },
+    { p:"src/modules/settings/tests/InvitesPanel.test.tsx", churn:15, d:{queries:70,assertions:48,structure:66,boundaries:60}, f:[["unverified-scenario",6,10],["module-mock-replaces-exports",2,2]] },
+    { p:"src/modules/auth/tests/SignInForm.test.tsx", churn:11, d:{queries:78,assertions:66,structure:70,boundaries:46}, f:[["module-mock-replaces-exports",5,5],["fire-event-usage",4,9]] },
+    { p:"src/modules/auth/tests/SessionGuard.test.tsx", churn:16, d:{queries:84,assertions:52,structure:76,boundaries:42}, f:[["inline-hook-mock",5,5],["unverified-scenario",3,9]] },
+    { p:"src/modules/auth/tests/useSession.test.ts", churn:8, d:{queries:90,assertions:70,structure:88,boundaries:50}, f:[["module-mock-replaces-exports",3,3]] },
+    { p:"src/modules/home/tests/HomeSummary.test.tsx", churn:5, d:{queries:60,assertions:54,structure:68,boundaries:84}, f:[["static-render-assertions",7,9],["regex-text-matcher",4,9]] },
+    { p:"src/modules/home/tests/ActivityFeed.test.tsx", churn:10, d:{queries:52,assertions:46,structure:58,boundaries:70}, f:[["presence-only-assertions",9,11],["hardcoded-fixture",6,11]] },
+    { p:"src/shared/tests/DataTable.test.tsx", churn:24, d:{queries:40,assertions:34,structure:56,boundaries:62}, f:[["layout-coupled-selectors",8,10],["unverified-scenario",5,10],["fire-event-usage",7,10]] },
+    { p:"src/shared/tests/Pagination.test.tsx", churn:4, d:{queries:74,assertions:62,structure:78,boundaries:86}, f:[["fire-event-usage",6,8],["implementation-detail-assertions",3,8]] },
+    { p:"src/shared/tests/Modal.test.tsx", churn:6, d:{queries:66,assertions:58,structure:64,boundaries:80}, f:[["layout-coupled-selectors",4,7],["implementation-detail-assertions",5,7]] },
+    { p:"src/shared/tests/Toast.test.tsx", churn:1, d:{queries:94,assertions:92,structure:92,boundaries:94}, f:[["layout-coupled-selectors",1,9],["regex-text-matcher",1,9]] },
+    { p:"src/shared/tests/FormField.test.tsx", churn:7, d:{queries:68,assertions:76,structure:60,boundaries:82}, f:[["hardcoded-fixture",9,13]] },
+    { p:"src/shared/hooks/tests/useDebounce.test.ts", churn:2, d:{queries:96,assertions:92,structure:94,boundaries:90}, f:[["hardcoded-fixture",1,6]] },
+    { p:"src/shared/hooks/tests/usePagedQuery.test.ts", churn:9, d:{queries:88,assertions:56,structure:80,boundaries:44}, f:[["inline-hook-mock",6,6],["unverified-scenario",4,8]] },
+    { p:"src/modules/invoices/tests/InvoiceStatusMenu.test.tsx", churn:13, d:{queries:58,assertions:50,structure:66,boundaries:72}, f:[["static-render-assertions",5,7],["implementation-detail-assertions",6,7]] },
+    { p:"src/modules/customers/tests/CustomerAddress.test.tsx", churn:3, d:{queries:80,assertions:88,structure:84,boundaries:86}, f:[["regex-text-matcher",3,14]] },
+    { p:"src/modules/items/tests/ItemImport.test.tsx", churn:18, d:{queries:42,assertions:32,structure:50,boundaries:54}, f:[["unverified-scenario",8,10],["module-mock-replaces-exports",4,4],["hardcoded-fixture",8,10]] }
+  ]
+};
+
+/* ---------------------------------------------------------------- utils */
+const $  = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const n0 = n => Number(n).toLocaleString("en-US");
+const n1 = n => Number(n).toFixed(1);
+const pct = (a, b) => (b ? (a / b) * 100 : 0);
+const GRADE_ORDER = ["A","B","C","D","F"];
+const GRADE_BG = { A:"bg-grade-a", B:"bg-grade-b", C:"bg-grade-c", D:"bg-grade-d", F:"bg-grade-f" };
+const patternBy = code => DATA.patterns.find(p => p.code === code);
+const TAG = '<span class="mono text-[10px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 bg-paper text-muted">PROPOSED &middot; sample data</span>';
+
+function scoreOf(o) {
+  const W = DATA.weights, d = o.d;
+  return Math.round((d.queries*W.queries + d.assertions*W.assertions + d.structure*W.structure + d.boundaries*W.boundaries) / 100);
+}
+function letterOf(n) { return DATA.bands.find(b => n >= b[1])[0]; }
+function fileView(o) {
+  const score = scoreOf(o);
+  const raw = letterOf(score);
+  const blocker = o.f.map(f => patternBy(f[0])).find(p => p && p.severity === "blocker");
+  const capped = Boolean(blocker) && raw === "A";
+  const findings = o.f.reduce((a, f) => a + f[1], 0);
+  const points = Math.min(100 - score, o.f.reduce((a, f) => {
+    const p = patternBy(f[0]); return a + Math.round(DATA.weights[p.dim] * (f[1] / f[2]));
+  }, 0));
+  return { ...o, score, grade: capped ? "B" : raw, rawGrade: raw, capped, blocker, findings, points };
+}
+const FILES = DATA.offenders.map(fileView);
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("opacity-0"); t.classList.add("opacity-100");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.classList.add("opacity-0"); t.classList.remove("opacity-100"); }, 2200);
+}
+function copyText(text, label) {
+  const done = () => toast(label);
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => fallback());
+  } else fallback();
+  function fallback() {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { toast("Copy failed. Select the text instead."); }
+    document.body.removeChild(ta);
+  }
+}
+function stateBlock(kind, msg, sub) {
+  if (kind === "loading") {
+    return '<div class="p-6 space-y-2" role="status" aria-live="polite"><p class="text-[13px] text-muted">Reading grades/files.jsonl</p>' +
+      [70,92,56].map(w => '<div class="h-3 rounded bg-line-soft" style="width:' + w + '%"></div>').join("") + '</div>';
+  }
+  return '<div class="p-6 text-center"><p class="text-[14px] font-500">' + esc(msg) + '</p>' +
+         (sub ? '<p class="mt-1 text-[13px] text-muted">' + esc(sub) + '</p>' : '') + '</div>';
+}
+
+/* ------------------------------------------------- grade distribution */
+function distBars(el, grades, opts) {
+  opts = opts || {};
+  const total = GRADE_ORDER.reduce((a, g) => a + (grades[g] || 0), 0);
+  const max = Math.max.apply(null, GRADE_ORDER.map(g => grades[g] || 0));
+  const rows = GRADE_ORDER.map(g => {
+    const v = grades[g] || 0;
+    const w = max ? (v / max) * 100 : 0;
+    const tag = opts.interactive ? "button" : "div";
+    const attrs = opts.interactive
+      ? ' type="button" data-grade="' + g + '" class="distrow t w-full text-left grid grid-cols-[18px_1fr_auto] items-center gap-3 py-1.5 px-1 rounded hover:bg-paper"'
+      : ' class="grid grid-cols-[18px_1fr_auto] items-center gap-3 py-1.5 px-1"';
+    return "<" + tag + attrs + ">" +
+      '<span class="mono text-[12px] font-500">' + g + '</span>' +
+      '<span class="h-3 rounded-sm ' + GRADE_BG[g] + ' t" style="width:' + w.toFixed(1) + '%;min-width:3px"></span>' +
+      '<span class="mono text-[12px] text-muted tnum">' + n0(v) + " &middot; " + pct(v, total).toFixed(1) + "%</span>" +
+      "</" + tag + ">";
+  }).join("");
+  const alt = '<table class="sr-only"><caption>Grade distribution</caption><thead><tr><th scope="col">Grade</th><th scope="col">Files</th><th scope="col">Share</th></tr></thead><tbody>' +
+    GRADE_ORDER.map(g => "<tr><th scope=\"row\">" + g + "</th><td>" + (grades[g] || 0) + "</td><td>" + pct(grades[g] || 0, total).toFixed(1) + "%</td></tr>").join("") +
+    "</tbody></table>";
+  el.innerHTML = rows + alt +
+    '<p class="mt-2 text-[12px] text-muted">' + n0(total) + " files graded</p>";
+}
+
+/* ------------------------------------------------------- 01 mockup */
+function renderCurrent() {
+  const c = DATA.current;
+  $("#heroVersion").textContent = DATA.project.version;
+  $("#cur-meta").textContent = DATA.project.name + " · rubric " + DATA.project.rubric + " · " + DATA.project.lastRun;
+  $("#cur-stats").innerHTML = [
+    ["RTL tests graded", n0(c.graded) + " of " + n0(c.total)],
+    ["Mean score", n1(c.mean)],
+    ["Median score", n0(c.median)]
+  ].map(([k, v]) =>
+    '<div class="rounded-card border border-line p-3"><p class="mono text-[9.5px] tracking-[0.08em] text-muted">' + k.toUpperCase() +
+    '</p><p class="mt-1 font-display text-[22px] tnum">' + v + "</p></div>").join("");
+  distBars($("#cur-dist"), c.grades, {});
+  const weeks = DATA.runs.slice();
+  $("#cur-weeks").innerHTML = weeks.map((r, i) => {
+    const brk = i > 0 && weeks[i-1].rubric !== r.rubric;
+    return (brk ? '<p class="my-2 text-[11px] text-was border-t border-dashed border-was pt-1">rubric ' + weeks[i-1].rubric + " to " + r.rubric + ", scores not comparable</p>" : "") +
+      '<div class="flex items-baseline justify-between gap-3 text-[12.5px] py-0.5">' +
+      '<span class="mono text-muted">' + r.week + '</span>' +
+      '<span class="mono tnum">' + n1(r.mean) + '</span>' +
+      '<span class="mono text-[11px] text-muted tnum">' + n0(r.files) + " files</span></div>";
+  }).join("");
+}
+
+/* ------------------------------------------------------------ 02 loop */
+function renderLoop() {
+  const svg = $("#loopSvg"), stages = DATA.loop, R = 104, cx = 160, cy = 160;
+  const ang = i => (-90 + i * (360 / stages.length)) * Math.PI / 180;
+  let arcs = "";
+  stages.forEach((s, i) => {
+    const a1 = ang(i) + 0.26, a2 = ang(i + 1) - 0.26;
+    const x1 = cx + R * Math.cos(a1), y1 = cy + R * Math.sin(a1);
+    const x2 = cx + R * Math.cos(a2), y2 = cy + R * Math.sin(a2);
+    const mx = cx + R * Math.cos(a2 - 0.07), my = cy + R * Math.sin(a2 - 0.07);
+    arcs += '<path d="M' + x1.toFixed(1) + " " + y1.toFixed(1) + " A" + R + " " + R + " 0 0 1 " + x2.toFixed(1) + " " + y2.toFixed(1) +
+      '" fill="none" stroke="currentColor" class="text-line" stroke-width="1.5"/>' +
+      '<circle cx="' + mx.toFixed(1) + '" cy="' + my.toFixed(1) + '" r="2.4" fill="currentColor" class="text-line"/>';
+  });
+  svg.innerHTML = arcs + '<text x="160" y="156" text-anchor="middle" class="fill-current text-muted" style="font-size:11px;font-family:var(--font-mono)">THE LOOP</text>' +
+    '<text x="160" y="172" text-anchor="middle" class="fill-current text-muted" style="font-size:10px;font-family:var(--font-mono)">5 STAGES</text>';
+
+  const wrap = svg.parentElement;
+  wrap.classList.add("relative");
+  $$(".loop-btn", wrap).forEach(b => b.remove());
+  stages.forEach((s, i) => {
+    const a = ang(i);
+    const x = 50 + (R / 320) * 100 * Math.cos(a), y = 50 + (R / 320) * 100 * Math.sin(a);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "loop-btn t absolute -translate-x-1/2 -translate-y-1/2 text-[12px] px-2.5 py-1.5 rounded-full border bg-surface whitespace-nowrap";
+    b.style.left = x + "%"; b.style.top = y + "%";
+    b.dataset.stage = s.id;
+    b.innerHTML = (s.emphasis ? '<span class="mono text-[9px] tracking-[0.08em] mr-1">NEW</span>' : "") + esc(s.label);
+    b.addEventListener("click", () => selectStage(s.id));
+    wrap.appendChild(b);
+  });
+  selectStage(stages[3].id);
+}
+function selectStage(id) {
+  const s = DATA.loop.find(x => x.id === id);
+  $$(".loop-btn").forEach(b => {
+    const on = b.dataset.stage === id;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.className = b.className.replace(/ border-\S+| bg-\S+| text-paper| text-ink| font-500/g, "");
+    b.className += on ? " border-taro bg-taro text-paper font-500" : " border-line bg-surface text-ink";
+  });
+  $("#loopPanel").innerHTML =
+    '<p class="mono text-[10px] tracking-[0.1em] text-muted">STAGE ' + (DATA.loop.indexOf(s) + 1) + " OF " + DATA.loop.length + (s.emphasis ? " &middot; THE NEW ONE" : "") + "</p>" +
+    '<p class="mt-2 font-display text-[26px]">' + esc(s.label) + "</p>" +
+    '<dl class="mt-5 space-y-4 text-[15px]">' +
+      '<div><dt class="mono text-[10px] tracking-[0.1em] text-muted">QUESTION IT ANSWERS</dt><dd class="mt-1 ml-0">' + esc(s.q) + "</dd></div>" +
+      '<div><dt class="mono text-[10px] tracking-[0.1em] text-muted">SCREEN THAT SERVES IT</dt><dd class="mt-1 ml-0">' + esc(s.screen) + "</dd></div>" +
+      '<div><dt class="mono text-[10px] tracking-[0.1em] text-muted">THE ONE ACTION IT ENDS IN</dt><dd class="mt-1 ml-0 font-500 text-taro">' + esc(s.action) + "</dd></div>" +
+    "</dl>" +
+    (s.emphasis ? '<p class="mt-5 rounded-card bg-taro-soft border-l-2 border-taro p-3 text-[13.5px]">Taro has never had this stage. Without it the other four repeat forever.</p>' : "");
+}
+
+/* --------------------------------------------------------- 03 projects */
+let currentProject = DATA.projects[0].name;
+function renderProjects() {
+  $("#projectGrid").innerHTML = DATA.projects.map(p => {
+    const total = GRADE_ORDER.reduce((a, g) => a + (p.grades[g] || 0), 0);
+    const bar = GRADE_ORDER.map(g => '<span class="h-2 ' + GRADE_BG[g] + '" style="width:' + pct(p.grades[g] || 0, total).toFixed(2) + '%"></span>').join("");
+    const up = p.trend >= 0;
+    return '<button type="button" data-project="' + esc(p.name) + '" class="projcard t text-left rounded-card border p-4 bg-surface hover:bg-paper">' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<span class="mono text-[13px] font-500">' + esc(p.name) + "</span>" +
+        (p.sample ? '<span class="mono text-[9.5px] tracking-[0.08em] border border-line rounded px-1.5 py-0.5 text-muted">sample</span>' : '<span class="mono text-[9.5px] tracking-[0.08em] border border-taro text-taro rounded px-1.5 py-0.5">real</span>') +
+      "</div>" +
+      '<p class="mt-3 font-display text-[26px] tnum">' + n1(p.mean) + '<span class="text-[13px] text-muted font-sans"> mean</span></p>' +
+      '<div class="mt-2 flex rounded-sm overflow-hidden">' + bar + "</div>" +
+      '<div class="mt-3 flex items-center justify-between text-[12px] text-muted"><span class="tnum">' + n0(p.tests) + " tests</span>" +
+      '<span class="' + (up ? "text-taro" : "text-was") + ' tnum">' + (up ? "&uarr; +" : "&darr; ") + n1(Math.abs(p.trend)) + "</span></div>" +
+      '<p class="mt-1 text-[11.5px] text-muted mono">last run ' + p.lastRun + "</p>" +
+      "</button>";
+  }).join("");
+  $$(".projcard").forEach(b => b.addEventListener("click", () => selectProject(b.dataset.project)));
+  selectProject(currentProject);
+}
+function selectProject(name) {
+  currentProject = name;
+  const p = DATA.projects.find(x => x.name === name);
+  $$(".projcard").forEach(b => {
+    const on = b.dataset.project === name;
+    b.classList.toggle("border-taro", on);
+    b.classList.toggle("border-line", !on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  $("#crumbProject").textContent = name;
+  $("#crumbMeta").textContent = p.sample ? "sample project · summary only" : "rubric " + DATA.project.rubric + " · " + DATA.project.version;
+  $("#protoUrl").textContent = "taro/" + name + "/" + activeTab;
+  renderOverview();
+  renderFiles();
+}
+
+/* ======================================================= 04 prototype */
+let activeTab = "overview";
+const TABS = ["overview","patterns","files","rules","trend"];
+const isSample = () => (DATA.projects.find(p => p.name === currentProject) || {}).sample;
+
+function setTab(name, opts) {
+  opts = opts || {};
+  if (TABS.indexOf(name) < 0) name = "overview";
+  activeTab = name;
+  TABS.forEach(t => {
+    const btn = $("#tab-" + t), panel = $("#panel-" + t), on = t === name;
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    btn.setAttribute("tabindex", on ? "0" : "-1");
+    btn.classList.toggle("border-taro", on);
+    btn.classList.toggle("text-ink", on);
+    btn.classList.toggle("font-500", on);
+    btn.classList.toggle("text-muted", !on);
+    panel.hidden = !on;
+  });
+  $("#protoUrl").textContent = "taro/" + currentProject + "/" + name;
+  if (!opts.silent) { try { history.replaceState(null, "", "#screen-" + name); } catch (e) { /* some hosts refuse history updates */ } }
+  if (opts.focus) $("#tab-" + name).focus();
+  if (name === "trend") renderTrend();
+  if (name === "rules") renderRulesTab();
+}
+function initTabs() {
+  $$("#protoTabs [role=tab]").forEach(btn => {
+    btn.addEventListener("click", () => setTab(btn.dataset.tab));
+    btn.addEventListener("keydown", e => {
+      const i = TABS.indexOf(btn.dataset.tab);
+      let j = null;
+      if (e.key === "ArrowRight") j = (i + 1) % TABS.length;
+      if (e.key === "ArrowLeft") j = (i - 1 + TABS.length) % TABS.length;
+      if (e.key === "Home") j = 0;
+      if (e.key === "End") j = TABS.length - 1;
+      if (j !== null) { e.preventDefault(); setTab(TABS[j], { focus: true }); }
+    });
+  });
+  const fromHash = () => { const m = /^#screen-([a-z]+)$/.exec(location.hash); return m ? m[1] : null; };
+  const first = fromHash();
+  setTab(first || "overview", { silent: !first });
+  if (first) { const s = document.getElementById("s04"); if (s) s.scrollIntoView(); }
+  window.addEventListener("hashchange", () => { const t = fromHash(); if (t && t !== activeTab) setTab(t, { silent: true }); });
+}
+
+/* ------------------------------------------------------ tab 1 overview */
+function renderOverview() {
+  const p = DATA.projects.find(x => x.name === currentProject);
+  const sample = p.sample;
+  const grades = p.grades;
+  const total = GRADE_ORDER.reduce((a, g) => a + (grades[g] || 0), 0);
+  const c = DATA.current;
+  const cells = [
+    ["Tests graded", sample ? n0(p.tests) : n0(c.graded) + " of " + n0(c.total)],
+    ["Mean", n1(p.mean)],
+    ["Median", sample ? "n/a" : n0(c.median)],
+    ["Files at A", n0(grades.A || 0)],
+    ["Clean files", sample ? "n/a" : n0(c.cleanFiles)]
+  ];
+  $("#ovStats").innerHTML = cells.map(([k, v]) =>
+    '<div class="rounded-card border border-line p-3"><p class="mono text-[9.5px] tracking-[0.08em] text-muted">' + k.toUpperCase() +
+    '</p><p class="mt-1 font-display text-[24px] tnum">' + v + "</p></div>").join("") +
+    (sample ? '<p class="col-span-2 lg:col-span-5 text-[12.5px] text-muted">' + esc(p.name) + ' is a sample project with summary numbers only. Select dashboard above for the full prototype.</p>' : "");
+  distBars($("#ovDist"), grades, { interactive: !sample });
+  if (!sample) {
+    $$("#ovDist .distrow").forEach(b => {
+      b.addEventListener("click", () => { fState.grade = b.dataset.grade; fState.pattern = ""; syncFilterControls(); renderFiles(); setTab("files"); });
+      b.addEventListener("mouseenter", () => showDistTip(b, grades, total));
+      b.addEventListener("focus", () => showDistTip(b, grades, total));
+      b.addEventListener("mouseleave", hideDistTip);
+      b.addEventListener("blur", hideDistTip);
+    });
+  }
+  const L = DATA.lines;
+  $("#ovLines").innerHTML = sample
+    ? stateBlock("empty", "No line data for this project", "Coverage is recorded per project once the CLI reads a coverage report.")
+    : [
+        ["Test lines", n0(L.testLines)],
+        ["Source lines", n0(L.sourceLines)],
+        ["Covered lines", n0(L.coveredLines) + " (" + pct(L.coveredLines, L.sourceLines).toFixed(1) + "%)"],
+        ["Source files with no test", n0(L.sourceFilesNoTest) + " of " + n0(L.sourceFiles)]
+      ].map(([k, v]) =>
+        '<div class="flex items-baseline justify-between gap-3 py-1.5 border-b border-line-soft last:border-0">' +
+        '<span class="text-[13.5px] text-muted">' + k + '</span><span class="mono text-[13.5px] tnum">' + v + "</span></div>").join("") +
+        '<div class="mt-3 h-3 rounded-sm bg-line-soft overflow-hidden"><div class="h-full bg-grade-b" style="width:' + pct(L.coveredLines, L.sourceLines).toFixed(1) + '%"></div></div>' +
+        '<p class="mt-2 text-[12px] text-muted">A graded suite can still leave a fifth of the source untouched. The grade says nothing about that.</p>';
+}
+let tipEl = null;
+function showDistTip(btn, grades, total) {
+  hideDistTip();
+  const g = btn.dataset.grade, v = grades[g] || 0;
+  tipEl = document.createElement("span");
+  tipEl.className = "tip mono text-[11px] bg-ink text-paper px-2 py-1 rounded";
+  tipEl.textContent = g + ": " + n0(v) + " files, " + pct(v, total).toFixed(1) + "% of the suite";
+  btn.parentElement.appendChild(tipEl);
+  tipEl.style.left = "8px";
+  tipEl.style.top = (btn.offsetTop - 26) + "px";
+  requestAnimationFrame(() => tipEl && tipEl.setAttribute("data-show", "1"));
+}
+function hideDistTip() { if (tipEl) { tipEl.remove(); tipEl = null; } }
+
+/* ------------------------------------------------------ tab 2 patterns */
+let patOrder = "points", patSelected = DATA.patterns[0].code;
+function patternPoints(code) { return patternBy(code).points; }
+function sortedPatterns() {
+  const list = DATA.patterns.slice();
+  return patOrder === "files"
+    ? list.sort((a, b) => b.files - a.files)
+    : list.sort((a, b) => b.points - a.points);
+}
+function renderPatterns() {
+  $$(".pat-order").forEach(b => {
+    const on = b.dataset.order === patOrder;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("bg-taro", on); b.classList.toggle("text-paper", on);
+    b.classList.toggle("text-muted", !on);
+  });
+  const list = sortedPatterns();
+  const maxF = Math.max.apply(null, list.map(p => p.files));
+  const maxP = Math.max.apply(null, list.map(p => p.points));
+  $("#patList").innerHTML = list.map((p, i) => {
+    const w = patOrder === "files" ? pct(p.files, maxF) : pct(p.points, maxP);
+    const on = p.code === patSelected;
+    return '<li><button type="button" data-code="' + p.code + '" class="patrow t w-full text-left rounded-card border px-3 py-2 ' +
+      (on ? "border-taro bg-taro-soft" : "border-line bg-surface hover:bg-paper") + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+      '<span class="flex items-baseline gap-2"><span class="mono text-[11px] text-muted tnum">' + String(i + 1).padStart(2, "0") + "</span>" +
+      '<span class="text-[14px] font-500 flex-1">' + esc(p.title) + "</span>" +
+      (p.severity === "blocker" ? '<span class="mono text-[9.5px] tracking-[0.08em] border border-was text-was rounded px-1.5">BLOCKER</span>' : "") +
+      '<span class="mono text-[12px] tnum">' + (patOrder === "files" ? n0(p.files) + " files" : "+" + n0(p.points) + " pts") + "</span></span>" +
+      '<span class="mt-1.5 block h-1.5 rounded-sm ' + (on ? "bg-taro" : "bg-grade-c") + '" style="width:' + w.toFixed(1) + '%"></span>' +
+      "</button></li>";
+  }).join("");
+  $$(".patrow").forEach(b => b.addEventListener("click", () => { patSelected = b.dataset.code; renderPatterns(); }));
+  renderPatternDetail();
+}
+function codeBlock(label, lines, tone) {
+  return '<div><p class="mono text-[9.5px] tracking-[0.08em] ' + (tone === "bad" ? "text-was" : "text-taro") + '">' + label + "</p>" +
+    '<pre class="mt-1 rounded-card border ' + (tone === "bad" ? "border-was bg-was-soft" : "border-taro bg-taro-soft") +
+    ' p-3 overflow-x-auto text-[11.5px] leading-relaxed mono whitespace-pre">' + esc(lines.join("\n")) + "</pre></div>";
+}
+function renderPatternDetail() {
+  const p = patternBy(patSelected);
+  if (!p) { $("#patDetail").innerHTML = stateBlock("empty", "Select a pattern", "The detail pane shows what it costs and how to fix it."); return; }
+  const share = pct(p.files, DATA.current.total);
+  $("#patDetail").innerHTML =
+    '<div class="flex items-start justify-between gap-3 flex-wrap">' +
+      '<p class="font-display text-[22px] max-w-[22ch]">' + esc(p.title) + "</p>" +
+      '<code class="chip">' + esc(p.code) + "</code></div>" +
+    '<p class="mt-3 text-[14.5px] text-muted">' + esc(p.what) + "</p>" +
+    '<div class="mt-4 grid grid-cols-3 gap-3">' +
+      '<div class="rounded-card border border-line p-3"><p class="mono text-[9.5px] tracking-[0.08em] text-muted">FILES</p><p class="mt-1 font-display text-[20px] tnum">' + n0(p.files) + "</p></div>" +
+      '<div class="rounded-card border border-line p-3"><p class="mono text-[9.5px] tracking-[0.08em] text-muted">SHARE OF SUITE</p><p class="mt-1 font-display text-[20px] tnum">' + share.toFixed(1) + "%</p></div>" +
+      '<div class="rounded-card border border-line p-3"><p class="mono text-[9.5px] tracking-[0.08em] text-muted">POINTS</p><p class="mt-1 font-display text-[20px] tnum">+' + n0(p.points) + "</p></div>" +
+    "</div>" +
+    '<p class="mt-2 text-[11.5px] text-muted">Dimension: ' + p.dim + " (weight " + DATA.weights[p.dim] + "). Points recoverable is " + TAG + ".</p>" +
+    '<div class="mt-4 grid grid-cols-1 gap-3">' + codeBlock("INSTEAD OF", p.bad, "bad") + codeBlock("WRITE", p.good, "good") + "</div>" +
+    '<p class="mt-4 text-[14.5px]"><strong class="font-600">Fix:</strong> ' + esc(p.fix) + "</p>" +
+    '<div class="mt-5 flex items-center gap-2 flex-wrap">' +
+      '<button type="button" id="patFiles" class="t border border-line rounded-card px-3 py-2 text-[13.5px] hover:bg-paper">List the files</button>' +
+      '<button type="button" id="patRule" class="primary-action t bg-taro text-paper px-4 py-2 rounded-card text-[13.5px] font-500 hover:opacity-90">Write a rule for agents</button>' +
+    "</div>";
+  $("#patFiles").addEventListener("click", () => {
+    fState.pattern = p.code; fState.grade = ""; fState.q = "";
+    syncFilterControls(); renderFiles(); setTab("files");
+  });
+  $("#patRule").addEventListener("click", () => { ruleSelected = p.code; renderRule(); openSheet(p.code); });
+}
+
+/* --------------------------------------------------------- tab 3 files */
+const fState = { grade: "", pattern: "", q: "", sort: "points", dir: "desc", open: new Set(), booted: false };
+function syncFilterControls() {
+  $("#fGrade").value = fState.grade;
+  $("#fPattern").value = fState.pattern;
+  $("#fSearch").value = fState.q;
+}
+function filteredFiles() {
+  let rows = FILES.slice();
+  if (fState.grade) rows = rows.filter(r => r.grade === fState.grade);
+  if (fState.pattern) rows = rows.filter(r => r.f.some(f => f[0] === fState.pattern));
+  if (fState.q) { const q = fState.q.toLowerCase(); rows = rows.filter(r => r.p.toLowerCase().indexOf(q) >= 0); }
+  const dir = fState.dir === "asc" ? 1 : -1;
+  const key = fState.sort;
+  rows.sort((a, b) => {
+    let va, vb;
+    if (key === "path") { va = a.p; vb = b.p; }
+    else if (key === "grade") { va = GRADE_ORDER.indexOf(a.grade); vb = GRADE_ORDER.indexOf(b.grade); }
+    else { va = a[key === "points" ? "points" : key === "findings" ? "findings" : key === "churn" ? "churn" : "score"]; vb = b[key === "points" ? "points" : key === "findings" ? "findings" : key === "churn" ? "churn" : "score"]; }
+    if (va < vb) return -1 * dir;
+    if (va > vb) return 1 * dir;
+    return a.p < b.p ? -1 : 1;
+  });
+  return rows;
+}
+function renderFiles() {
+  const body = $("#fBody");
+  if (!fState.booted) { body.innerHTML = '<tr><td colspan="7">' + stateBlock("loading") + "</td></tr>"; return; }
+  if (isSample()) {
+    body.innerHTML = '<tr><td colspan="7">' + stateBlock("empty", "No file data for " + currentProject, "Sample projects carry summary numbers only. Select dashboard in section 03.") + "</td></tr>";
+    $("#fCount").textContent = "";
+    $("#fPrimaryHint").textContent = "";
+    return;
+  }
+  const rows = filteredFiles();
+  $$(".sortb").forEach(b => {
+    const th = b.closest("th"), on = b.dataset.sort === fState.sort;
+    th.setAttribute("aria-sort", on ? (fState.dir === "asc" ? "ascending" : "descending") : "none");
+    b.classList.toggle("text-taro", on);
+    b.innerHTML = b.textContent.replace(/[ ]?[↑↓]$/, "") + (on ? (fState.dir === "asc" ? " ↑" : " ↓") : "");
+  });
+  $("#fCount").textContent = rows.length === 0 ? "No files match" : rows.length === 1 ? "1 file" : n0(rows.length) + " files of " + n0(FILES.length) + " listed";
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="7">' + stateBlock("empty", "No files match these filters", "Clear a filter, or widen the search.") + "</td></tr>";
+    $("#fPrimaryHint").textContent = "Nothing to copy with these filters.";
+    $("#fPrimary").disabled = true;
+    $("#fPrimary").classList.add("opacity-50");
+    return;
+  }
+  $("#fPrimary").disabled = false;
+  $("#fPrimary").classList.remove("opacity-50");
+  $("#fPrimaryHint").innerHTML = (rows.length === 1 ? "One file left. " : "") + 'Copies a brief for <code class="chip">' + esc(rows[0].p.split("/").pop()) + "</code>: its findings, the fixes, and the re-grade command.";
+  body.innerHTML = rows.map(r => {
+    const open = fState.open.has(r.p);
+    const short = r.p.replace(/^src\//, "");
+    return '<tr class="align-top">' +
+      '<td class="p-0"><button type="button" data-path="' + esc(r.p) + '" class="rowtog t w-full text-left px-3 py-2 mono text-[12.5px] hover:bg-paper" aria-expanded="' + (open ? "true" : "false") + '">' +
+        '<span class="text-muted">' + (open ? "▾" : "▸") + "</span> src/" + esc(short) + "</button></td>" +
+      '<td class="px-3 py-2 mono tnum">' + r.score + "</td>" +
+      '<td class="px-3 py-2"><span class="inline-flex items-center gap-1.5">' +
+        '<span class="w-2 h-2 rounded-sm ' + GRADE_BG[r.grade] + '"></span><span class="mono">' + r.grade + "</span>" +
+        (r.capped ? '<span class="mono text-[10px] text-was border border-was rounded px-1" title="A blocker finding caps the letter at B. The number is unchanged.">capped: ' + esc(r.blocker.title) + "</span>" : "") +
+      "</span></td>" +
+      '<td class="px-3 py-2 mono tnum">' + r.findings + "</td>" +
+      '<td class="px-3 py-2 mono tnum">+' + r.points + "</td>" +
+      '<td class="px-3 py-2 mono tnum">' + r.churn + "</td>" +
+      '<td class="px-3 py-2 whitespace-nowrap"><button type="button" data-copy="' + esc(r.p) + '" class="rowcopy t border border-line rounded px-2 py-1 text-[12px] hover:bg-paper">Copy fix brief</button></td>' +
+      "</tr>" +
+      (open ? detailRow(r) : "");
+  }).join("");
+  $$(".rowtog").forEach(b => b.addEventListener("click", () => {
+    const p = b.dataset.path;
+    if (fState.open.has(p)) fState.open.delete(p); else fState.open.add(p);
+    renderFiles();
+  }));
+  $$(".rowcopy").forEach(b => b.addEventListener("click", () => copyText(fixBrief(FILES.find(f => f.p === b.dataset.copy)), "Fix brief copied")));
+}
+function detailRow(r) {
+  const dims = [["queries","Queries"],["assertions","Assertions"],["structure","Structure"],["boundaries","Boundaries"]];
+  const bars = dims.map(([k, label]) =>
+    '<div><div class="flex items-baseline justify-between text-[12px]"><span>' + label + ' <span class="text-muted">w' + DATA.weights[k] + '</span></span><span class="mono tnum">' + r.d[k] + "</span></div>" +
+    '<div class="mt-1 h-2 rounded-sm bg-line-soft overflow-hidden"><div class="h-full ' + GRADE_BG[letterOf(r.d[k])] + '" style="width:' + r.d[k] + '%"></div></div></div>').join("");
+  const findings = r.f.map(f => {
+    const p = patternBy(f[0]);
+    return '<li class="py-2 border-b border-line-soft last:border-0">' +
+      '<div class="flex items-baseline justify-between gap-3 flex-wrap"><span class="text-[13.5px] font-500">' + esc(p.title) + "</span>" +
+      '<span class="mono text-[12px] text-muted tnum">' + f[1] + " of " + f[2] + " blocks &middot; " + p.dim + " w" + DATA.weights[p.dim] + "</span></div>" +
+      '<p class="mt-1 text-[13px] text-muted">' + esc(p.fix) + "</p></li>";
+  }).join("");
+  return '<tr><td colspan="7" class="px-3 pb-4 pt-1 bg-paper">' +
+    '<div class="grid grid-cols-1 lg:grid-cols-[0.8fr_1.2fr] gap-5">' +
+      '<div class="space-y-3">' + bars + '<p class="text-[12px] text-muted">Score ' + r.score + ", letter " + r.grade +
+      (r.capped ? ", capped from " + r.rawGrade + " by a blocker finding" : "") + ".</p></div>" +
+      '<div><p class="mono text-[10px] tracking-[0.1em] text-muted">FINDINGS</p><ul class="list-none p-0 m-0">' + findings + "</ul>" +
+      '<p class="mt-2 mono text-[12px]">' + esc(DATA.cli + " " + r.p) + "</p></div>" +
+    "</div></td></tr>";
+}
+function fixBrief(r) {
+  const lines = r.f.map(f => {
+    const p = patternBy(f[0]);
+    return "- " + p.title + " (" + p.code + "): " + f[1] + " of " + f[2] + " affected. Fix: " + p.fix;
+  });
+  return [
+    "Improve the test file " + r.p + ".",
+    "Taro score: " + r.score + " " + r.grade + (r.capped ? " (capped by " + r.blocker.title + ")" : "") + ", rubric " + DATA.project.rubric + ".",
+    "",
+    "Findings to fix:",
+    lines.join("\n"),
+    "",
+    "Keep every behaviour the tests cover today. Do not delete or skip tests to raise the score.",
+    "When done, re-grade and report the new score:",
+    DATA.cli + " " + r.p
+  ].join("\n");
+}
+
+/* --------------------------------------------------------- tab 4 rules */
+const ruleDecisions = {};
+function defaultDecision(r) { return verdict(r).label === "NOT WORKING" ? "drop" : "keep"; }
+function renderRulesTab(focusKey) {
+  const rules = DATA.rules;
+  $("#rulesTable").innerHTML = rules.length ? '<table class="grid w-full text-[13px] border-collapse min-w-[640px]">' +
+    '<caption class="sr-only">Rules in force, their effect, and the decision for each</caption><thead><tr class="text-left">' +
+    '<th scope="col" class="py-2 pr-3 font-500">Rule</th><th scope="col" class="py-2 pr-3 font-500">Added</th>' +
+    '<th scope="col" class="py-2 pr-3 font-500">Before</th><th scope="col" class="py-2 pr-3 font-500">Since</th>' +
+    '<th scope="col" class="py-2 pr-3 font-500">Verdict</th><th scope="col" class="py-2 font-500">Decision</th></tr></thead><tbody>' +
+    rules.map(r => {
+      const p = patternBy(r.code), v = verdict(r), d = ruleDecisions[r.code] || defaultDecision(r);
+      const opt = (k, label) => '<button type="button" data-rule="' + r.code + '" data-decision="' + k + '" aria-pressed="' + (d === k ? "true" : "false") +
+        '" class="ruledec t px-2.5 py-1 text-[12px] ' + (k !== "keep" ? "border-l border-line " : "") + (d === k ? "bg-taro text-paper" : "text-muted hover:bg-paper") + '">' + label + "</button>";
+      return '<tr><th scope="row" class="py-2 pr-3 text-left font-400">' + esc(p.title) + "</th>" +
+        '<td class="py-2 pr-3 mono text-[12px]">' + r.added + "</td>" +
+        '<td class="py-2 pr-3 mono tnum">' + n1(r.before) + "%</td>" +
+        '<td class="py-2 pr-3 mono tnum">' + n1(r.after) + "%</td>" +
+        '<td class="py-2 pr-3"><span class="mono text-[10px] tracking-[0.06em] border rounded px-1.5 py-0.5 ' + v.cls + '">' + v.label + "</span></td>" +
+        '<td class="py-2"><span class="inline-flex border border-line rounded-card overflow-hidden" role="group" aria-label="Decision for ' + esc(p.title) + '">' +
+        opt("keep", "Keep") + opt("tighten", "Tighten") + opt("drop", "Drop") + "</span></td></tr>";
+    }).join("") + "</tbody></table>" +
+    '<p class="mt-2 text-[12px] text-muted">Before and since are the share of test files written in each window that carry the pattern. A rule that does not move its number is dropped.</p>'
+    : stateBlock("empty", "No rules written yet", "Write the first one from the list below.");
+  $$(".ruledec").forEach(b => b.addEventListener("click", () => {
+    ruleDecisions[b.dataset.rule] = b.dataset.decision;
+    renderRulesTab(b.dataset.rule + "|" + b.dataset.decision);
+    toast(patternBy(b.dataset.rule).title + ": " + b.dataset.decision);
+  }));
+  if (focusKey) {
+    const parts = focusKey.split("|");
+    const again = $$(".ruledec").find(b => b.dataset.rule === parts[0] && b.dataset.decision === parts[1]);
+    if (again) again.focus();
+  }
+  const ruled = new Set(rules.map(r => r.code));
+  const gaps = DATA.patterns.filter(p => !ruled.has(p.code)).sort((a, b) => b.points - a.points).slice(0, 3);
+  $("#rulesGaps").innerHTML = gaps.length ? gaps.map(p =>
+    '<li class="py-2 border-b border-line-soft last:border-0 flex items-center gap-3 flex-wrap">' +
+    '<span class="text-[13.5px] font-500 flex-1">' + esc(p.title) + "</span>" +
+    '<span class="mono text-[12px] text-muted tnum">' + n0(p.files) + " files</span>" +
+    '<button type="button" data-code="' + p.code + '" class="rulegap t border border-line rounded px-2 py-1 text-[12px] hover:bg-paper">Preview rule</button></li>').join("")
+    : '<li>' + stateBlock("empty", "Every costly pattern has a rule", "Nothing to add.") + "</li>";
+  $$(".rulegap").forEach(b => b.addEventListener("click", () => openSheet(b.dataset.code)));
+  const next = gaps[0];
+  $("#ruPrimary").disabled = !next;
+  $("#ruPrimary").classList.toggle("opacity-50", !next);
+  $("#ruPrimaryHint").textContent = next ? "Next by points: " + next.title + "." : "No pattern is waiting for a rule.";
+  $("#ruPrimary").onclick = () => { if (next) { ruleSelected = next.code; renderRule(); openSheet(next.code); } };
+}
+
+function initFiles() {
+  $("#fPattern").innerHTML = '<option value="">All patterns</option>' +
+    DATA.patterns.map(p => '<option value="' + p.code + '">' + esc(p.title) + "</option>").join("");
+  $("#fGrade").addEventListener("change", e => { fState.grade = e.target.value; renderFiles(); });
+  $("#fPattern").addEventListener("change", e => { fState.pattern = e.target.value; renderFiles(); });
+  $("#fSearch").addEventListener("input", e => { fState.q = e.target.value.trim(); renderFiles(); });
+  $("#fReset").addEventListener("click", () => { fState.grade = ""; fState.pattern = ""; fState.q = ""; syncFilterControls(); renderFiles(); });
+  $$(".sortb").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.sort;
+    if (fState.sort === k) fState.dir = fState.dir === "asc" ? "desc" : "asc";
+    else { fState.sort = k; fState.dir = k === "path" || k === "grade" ? "asc" : "desc"; }
+    renderFiles();
+  }));
+  $("#fPrimary").addEventListener("click", () => {
+    const rows = filteredFiles();
+    if (rows.length) copyText(fixBrief(rows[0]), "Fix brief copied for " + rows[0].p.split("/").pop());
+  });
+}
+
+/* --------------------------------------------------------- tab 4 trend */
+let range = "all";
+function runsInRange() {
+  if (range === "all") return DATA.runs.slice();
+  const days = Number(range);
+  const end = new Date(DATA.runs[DATA.runs.length - 1].week + "T00:00:00Z").getTime();
+  return DATA.runs.filter(r => (end - new Date(r.week + "T00:00:00Z").getTime()) / 86400000 <= days);
+}
+function renderTrend() {
+  $$(".rng").forEach(b => {
+    const on = b.dataset.range === range;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("bg-taro", on); b.classList.toggle("text-paper", on); b.classList.toggle("text-muted", !on);
+  });
+  const runs = runsInRange();
+  const W = 640, H = 220, pad = { l: 34, r: 14, t: 14, b: 30 };
+  const lo = 60, hi = 95;
+  const x = i => pad.l + (runs.length > 1 ? (i * (W - pad.l - pad.r)) / (runs.length - 1) : (W - pad.l - pad.r) / 2);
+  const y = v => pad.t + (H - pad.t - pad.b) * (1 - (v - lo) / (hi - lo));
+  let segs = [], cur = [];
+  runs.forEach((r, i) => {
+    if (i > 0 && runs[i-1].rubric !== r.rubric) { segs.push(cur); cur = []; }
+    cur.push({ r, i });
+  });
+  segs.push(cur);
+  const grid = [60,70,80,90].map(v =>
+    '<line x1="' + pad.l + '" y1="' + y(v) + '" x2="' + (W - pad.r) + '" y2="' + y(v) + '" stroke="currentColor" class="text-line" stroke-width="1"/>' +
+    '<text x="4" y="' + (y(v) + 4) + '" class="fill-current text-muted" style="font-size:10px;font-family:var(--font-mono)">' + v + "</text>").join("");
+  const lines = segs.filter(s => s.length).map(s => {
+    const pts = s.map(o => x(o.i) + "," + y(o.r.mean)).join(" ");
+    return (s.length > 1 ? '<polyline points="' + pts + '" fill="none" stroke="currentColor" class="text-taro" stroke-width="2" stroke-linejoin="round"/>' : "") +
+      s.map(o => '<circle cx="' + x(o.i) + '" cy="' + y(o.r.mean) + '" r="3.5" class="fill-current text-taro"><title>' + o.r.week + ", rubric " + o.r.rubric + ", mean " + n1(o.r.mean) + ", " + n0(o.r.files) + " files</title></circle>").join("");
+  }).join("");
+  const breaks = runs.map((r, i) => {
+    if (i === 0 || runs[i-1].rubric === r.rubric) return "";
+    const bx = (x(i) + x(i - 1)) / 2;
+    return '<line x1="' + bx + '" y1="' + pad.t + '" x2="' + bx + '" y2="' + (H - pad.b) + '" stroke="currentColor" class="text-was" stroke-width="1" stroke-dasharray="4 3"/>' +
+      '<text x="' + (bx + 4) + '" y="' + (pad.t + 10) + '" class="fill-current text-was" style="font-size:9.5px;font-family:var(--font-mono)">rubric ' + runs[i-1].rubric + " → " + r.rubric + "</text>";
+  }).join("");
+  const xlabels = runs.map((r, i) =>
+    (runs.length <= 6 || i % 2 === 0)
+      ? '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" class="fill-current text-muted" style="font-size:9px;font-family:var(--font-mono)">' + r.week.slice(5) + "</text>"
+      : "").join("");
+  const alt = '<table class="sr-only"><caption>Mean score per run</caption><thead><tr><th scope="col">Week</th><th scope="col">Rubric</th><th scope="col">Mean</th><th scope="col">Files</th></tr></thead><tbody>' +
+    runs.map(r => "<tr><th scope=\"row\">" + r.week + "</th><td>" + r.rubric + "</td><td>" + n1(r.mean) + "</td><td>" + r.files + "</td></tr>").join("") + "</tbody></table>";
+  $("#runChart").innerHTML = runs.length
+    ? '<svg viewBox="0 0 ' + W + " " + H + '" class="w-full h-auto" role="img" aria-label="Mean score per run, broken at each rubric change">' + grid + breaks + lines + xlabels + "</svg>" + alt +
+      '<p class="mt-2 text-[12px] text-muted">' + n0(runs.length) + " runs. Scores from different rubric versions are not comparable, so the line stops at each change."
+      + "</p>"
+    : stateBlock("empty", "No runs in this range", "Widen the range, or wait for the next nightly run.");
+
+  const rules = DATA.rules.slice();
+  $("#ruleEffect").innerHTML = rules.length ? '<table class="grid w-full text-[13px] border-collapse min-w-[460px]">' +
+    '<caption class="sr-only">Effect of each rule on new tests</caption><thead><tr class="text-left">' +
+    '<th scope="col" class="py-2 pr-3 font-500">Rule</th><th scope="col" class="py-2 pr-3 font-500">Added</th>' +
+    '<th scope="col" class="py-2 pr-3 font-500">Before</th><th scope="col" class="py-2 pr-3 font-500">Since</th>' +
+    '<th scope="col" class="py-2 font-500">Verdict</th></tr></thead><tbody>' +
+    rules.map(r => {
+      const p = patternBy(r.code);
+      const v = verdict(r);
+      return '<tr><th scope="row" class="py-2 pr-3 text-left font-400">' + esc(p.title) + "</th>" +
+        '<td class="py-2 pr-3 mono text-[12px]">' + r.added + "</td>" +
+        '<td class="py-2 pr-3 mono tnum">' + n1(r.before) + "%</td>" +
+        '<td class="py-2 pr-3 mono tnum">' + n1(r.after) + "%</td>" +
+        '<td class="py-2"><span class="mono text-[10px] tracking-[0.06em] border rounded px-1.5 py-0.5 ' + v.cls + '">' + v.label + "</span></td></tr>";
+    }).join("") + "</tbody></table>" +
+    '<p class="mt-2 text-[12px] text-muted">Incidence is the share of test files written in each window that carry the pattern.</p>'
+    : stateBlock("empty", "No rules written yet", "Write one from the pattern detail pane.");
+
+  $("#erosionList").innerHTML = DATA.erosion.length ? DATA.erosion.map(e =>
+    '<div class="py-2 border-b border-line-soft last:border-0">' +
+    '<p class="mono text-[12px] break-all">' + esc(e.path) + "</p>" +
+    '<p class="mt-1 text-[12.5px]"><span class="text-was mono tnum">' + e.scoreWas + " → " + e.scoreNow + '</span> <span class="text-muted">score</span>' +
+    ' <span class="text-was mono tnum ml-3">' + e.coverageWas + "% → " + e.coverageNow + '%</span> <span class="text-muted">covered</span></p></div>').join("")
+    : stateBlock("empty", "Nothing has eroded", "No file is below its baseline score or coverage.");
+}
+function verdict(r) {
+  if (r.written < 50) return { label: "TOO EARLY", cls: "border-line text-muted" };
+  const rel = (r.before - r.after) / r.before;
+  if (rel >= 0.25) return { label: "WORKING", cls: "border-taro text-taro" };
+  return { label: "NOT WORKING", cls: "border-was text-was" };
+}
+
+/* ------------------------------------------------------ 05 grouping */
+let group = "pattern";
+function renderGroup() {
+  $$(".grp").forEach(b => {
+    const on = b.dataset.group === group;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("bg-taro", on); b.classList.toggle("text-paper", on); b.classList.toggle("text-muted", !on);
+  });
+  const el = $("#grpView");
+  if (group === "pattern") {
+    $("#grpNote").textContent = DATA.patterns.length + " rows. Each one is a decision to change.";
+    const max = Math.max.apply(null, DATA.patterns.map(p => p.points));
+    el.innerHTML = '<ol class="list-none p-0 m-0 divide-y divide-line-soft">' + DATA.patterns.slice().sort((a,b) => b.points - a.points).map((p, i) =>
+      '<li class="py-2.5 flex items-center gap-3 flex-wrap">' +
+      '<span class="mono text-[11px] text-muted tnum w-6">' + String(i+1).padStart(2,"0") + "</span>" +
+      '<span class="text-[14px] font-500 min-w-[16ch] flex-1">' + esc(p.title) + "</span>" +
+      '<span class="mono text-[12px] text-muted tnum w-[9ch] text-right">' + n0(p.files) + " files</span>" +
+      '<span class="h-2 rounded-sm bg-grade-b" style="width:' + (pct(p.points, max) * 0.42).toFixed(1) + '%;min-width:6px"></span>' +
+      '<span class="mono text-[12px] tnum w-[9ch] text-right">+' + n0(p.points) + " pts</span></li>").join("") + "</ol>";
+  } else {
+    const rows = FILES.slice().sort((a, b) => b.points - a.points);
+    $("#grpNote").textContent = n0(DATA.current.graded) + " files in the suite. 40 shown here. The list does not end.";
+    el.innerHTML = '<ul class="list-none p-0 m-0 divide-y divide-line-soft max-h-[420px] overflow-y-auto print-open">' + rows.map(r =>
+      '<li class="py-2 flex items-baseline gap-3 flex-wrap">' +
+      '<span class="mono text-[12px] flex-1 break-all">' + esc(r.p) + "</span>" +
+      '<span class="mono text-[12px] tnum">' + r.score + " " + r.grade + "</span>" +
+      '<span class="mono text-[11.5px] text-muted tnum">' + r.findings + " findings</span></li>").join("") +
+      "</ul>" + '<p class="mt-3 text-[13px] text-muted">Scroll it. This is the same data, and there is nothing at the bottom to decide on.</p>';
+  }
+}
+
+/* ----------------------------------------------------- 06 rule block */
+let ruleSelected = DATA.patterns.slice().sort((a,b) => b.points - a.points)[0].code;
+function ruleText(code) {
+  const p = patternBy(code);
+  const share = pct(p.files, DATA.current.total).toFixed(1);
+  return [
+    "<!-- taro:rules:start v" + "2.1 -->",
+    "## Test rules, maintained by Taro. Do not edit by hand.",
+    "",
+    "<!-- taro:rule:" + p.code + " -->",
+    "### " + p.title,
+    "Found in " + n0(p.files) + " of " + n0(DATA.current.total) + " test files in this package (" + share + "%), measured on " + DATA.project.lastRun + ".",
+    "",
+    "Do: " + p.fix,
+    "",
+    "```tsx",
+    p.good.join("\n"),
+    "```",
+    "",
+    "Don't: " + p.what,
+    "",
+    "```tsx",
+    p.bad.join("\n"),
+    "```",
+    "<!-- /taro:rule:" + p.code + " -->",
+    "<!-- taro:rules:end -->"
+  ].join("\n");
+}
+function renderRule() {
+  $("#rulePicker").innerHTML = DATA.patterns.slice().sort((a,b) => b.points - a.points).map(p => {
+    const on = p.code === ruleSelected;
+    return '<li><button type="button" data-code="' + p.code + '" class="rulebtn t w-full text-left rounded-card border px-3 py-2 text-[13.5px] ' +
+      (on ? "border-taro bg-taro-soft font-500" : "border-line bg-surface hover:bg-paper") + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+      esc(p.title) + '<span class="block mono text-[11px] text-muted tnum">' + n0(p.files) + " files &middot; +" + n0(p.points) + " pts</span></button></li>";
+  }).join("");
+  $$(".rulebtn").forEach(b => b.addEventListener("click", () => { ruleSelected = b.dataset.code; renderRule(); }));
+  $("#rulePreview").textContent = ruleText(ruleSelected);
+  const r = DATA.rules.find(x => x.code === ruleSelected);
+  $("#ruleMeasure").innerHTML = r ? measureHtml(r) :
+    stateBlock("empty", "This rule has not been written yet", "Incidence is measured from the date it is added, on tests written after that date.");
+}
+function measureHtml(r) {
+  const v = verdict(r);
+  const w = x => Math.min(100, x * 3).toFixed(1);
+  return '<p class="text-[13px] text-muted">Share of test files carrying this pattern, written before and since ' + r.added + ".</p>" +
+    '<div class="mt-3 space-y-2">' +
+    '<div><div class="flex justify-between text-[12.5px]"><span>Written before</span><span class="mono tnum">' + n1(r.before) + "%</span></div>" +
+    '<div class="mt-1 h-2.5 rounded-sm bg-line-soft overflow-hidden"><div class="h-full bg-was" style="width:' + w(r.before) + '%"></div></div></div>' +
+    '<div><div class="flex justify-between text-[12.5px]"><span>Written since (' + n0(r.written) + ' files)</span><span class="mono tnum">' + n1(r.after) + "%</span></div>" +
+    '<div class="mt-1 h-2.5 rounded-sm bg-line-soft overflow-hidden"><div class="h-full bg-taro" style="width:' + w(r.after) + '%"></div></div></div></div>' +
+    '<p class="mt-3"><span class="mono text-[10px] tracking-[0.06em] border rounded px-1.5 py-0.5 ' + v.cls + '">' + v.label + "</span>" +
+    '<span class="ml-2 text-[13px] text-muted">A rule that does not move this number is removed, not kept for comfort.</span></p>';
+}
+
+/* ----------------------------------------------------------- sheet */
+let lastFocus = null;
+function openSheet(code) {
+  lastFocus = document.activeElement;
+  $("#sheetTitle").textContent = "Rule for agents: " + patternBy(code).title;
+  $("#sheetBody").innerHTML =
+    '<p class="text-[13.5px] text-muted">Taro writes this block into <code class="chip">CLAUDE.md</code> and <code class="chip">AGENTS.md</code>. The markers let the next run replace it without touching anything else.</p>' +
+    '<pre class="mt-3 rounded-card border border-line bg-paper p-3 overflow-x-auto text-[11.5px] leading-relaxed mono whitespace-pre">' + esc(ruleText(code)) + "</pre>" +
+    '<div class="mt-3 flex gap-2 flex-wrap"><button type="button" id="sheetCopy" class="t bg-taro text-paper px-4 py-2 rounded-card text-[13.5px] font-500">Copy block</button>' +
+    '<a href="#s06" id="sheetJump" class="t border border-line rounded-card px-3 py-2 text-[13.5px] no-underline text-ink">Open the full rule screen</a></div>';
+  $("#sheet").hidden = false;
+  $("#sheetCopy").addEventListener("click", () => copyText(ruleText(code), "Rule block copied"));
+  $("#sheetJump").addEventListener("click", closeSheet);
+  $("#sheetClose").focus();
+}
+function closeSheet() {
+  $("#sheet").hidden = true;
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+
+/* ---------------------------------------------------------- 07 levels */
+let level = 3;
+function renderLevels() {
+  $$(".lvl").forEach(b => {
+    const on = Number(b.dataset.level) === level;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("bg-taro", on); b.classList.toggle("text-paper", on); b.classList.toggle("text-muted", !on);
+  });
+  const L = DATA.levels[level];
+  $("#lvlLabel").textContent = "LEVEL " + level;
+  $("#lvlMean").textContent = n1(L.mean) + " · median " + L.median;
+  distBars($("#lvlDist"), L.grades, {});
+  $("#lvlTag").innerHTML = L.real
+    ? "Real figures from the last run at rubric " + DATA.project.rubric + "."
+    : "Level 4 is a proposal. This distribution is " + TAG + ", kept to the same total of " + n0(DATA.current.total) + " files.";
+  $("#lvlNotes").innerHTML = L.notes.map(t => '<li class="flex gap-2"><span class="text-taro">&bull;</span><span>' + esc(t) + "</span></li>").join("");
+}
+
+/* -------------------------------------------------------- scrollspy */
+function initSpy() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const links = $$("#anchorNav .nav-a");
+  const map = {};
+  links.forEach(a => map[a.getAttribute("href").slice(1)] = a);
+  const obs = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      const a = map[e.target.id];
+      if (!a) return;
+      if (e.isIntersecting) {
+        links.forEach(l => { l.classList.remove("text-ink","bg-taro-soft","font-500"); l.classList.add("text-muted"); });
+        a.classList.add("text-ink","bg-taro-soft","font-500"); a.classList.remove("text-muted");
+      }
+    });
+  }, { rootMargin: "-80px 0px -65% 0px", threshold: 0 });
+  $$(".scroll-section").forEach(s => obs.observe(s));
+}
+
+/* --------------------------------------------------------------- boot */
+function boot() {
+  renderCurrent();
+  renderLoop();
+  renderProjects();
+  initTabs();
+  initFiles();
+  renderPatterns();
+  renderGroup();
+  renderRule();
+  renderLevels();
+  renderRulesTab();
+  try { initSpy(); } catch (e) { /* no IntersectionObserver */ }
+
+  $("#ovPrimary").addEventListener("click", () => { setTab("patterns"); patOrder = "points"; renderPatterns(); });
+  $("#trPrimary").addEventListener("click", () => setTab("rules", { focus: true }));
+  $$(".pat-order").forEach(b => b.addEventListener("click", () => { patOrder = b.dataset.order; renderPatterns(); }));
+  $$(".rng").forEach(b => b.addEventListener("click", () => { range = b.dataset.range; renderTrend(); }));
+  $$(".grp").forEach(b => b.addEventListener("click", () => { group = b.dataset.group; renderGroup(); }));
+  $$(".lvl").forEach(b => b.addEventListener("click", () => { level = Number(b.dataset.level); renderLevels(); }));
+  $("#ruleCopy").addEventListener("click", () => copyText(ruleText(ruleSelected), "Rule block copied"));
+  $("#sheetClose").addEventListener("click", closeSheet);
+  $("#sheetScrim").addEventListener("click", closeSheet);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
+
+  renderFiles();
+  setTimeout(() => { fState.booted = true; renderFiles(); }, 320);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+</script>
+</body>
+</html>
