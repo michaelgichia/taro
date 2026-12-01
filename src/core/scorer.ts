@@ -3,7 +3,7 @@ import * as t from "@babel/types";
 
 import {
   getCalleeName,
-  getExpectMatcherName,
+  getExpectMatcher,
   getJsxName,
   getStringLiteralValue,
   walkBabelAst as walk,
@@ -68,7 +68,7 @@ const STRONG_ASSERTION_MATCHERS = new Set([
   "toHaveBeenLastCalledWith",
   "toHaveBeenNthCalledWith",
 ]);
-const GENERIC_MOCK_CALL_MATCHERS = new Set([
+const MOCK_CALL_COUNT_MATCHERS = new Set([
   "toHaveBeenCalled",
   "toHaveBeenCalledTimes",
   "toHaveBeenCalledOnce",
@@ -119,6 +119,7 @@ const TEST_MODIFIERS = new Set([
 interface TestBlockMetrics {
   expectCallCount: number;
   genericMockCallCount: number;
+  positiveMockCallCount: number;
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
@@ -469,6 +470,80 @@ function getInlineRenderPropsSignature(
   return fragments.length > 0 ? fragments.sort().join(" ") : null;
 }
 
+function unwrapAssertionSubject(node: t.Node | undefined): t.Node | undefined {
+  if (t.isAwaitExpression(node)) return unwrapAssertionSubject(node.argument);
+  if (
+    t.isTSNonNullExpression(node) ||
+    t.isTSAsExpression(node) ||
+    t.isTSTypeAssertion(node) ||
+    t.isTSSatisfiesExpression(node)
+  )
+    return unwrapAssertionSubject(node.expression);
+  if (
+    t.isMemberExpression(node) &&
+    node.computed &&
+    t.isNumericLiteral(node.property)
+  )
+    return unwrapAssertionSubject(node.object);
+  return node;
+}
+
+function usesDomTraversal(node: t.Node | undefined): boolean {
+  if (t.isIdentifier(node))
+    return node.name === "container" || node.name === "baseElement";
+  if (t.isMemberExpression(node)) {
+    const property = getCalleeName(node);
+    return (
+      property === "container" ||
+      property === "baseElement" ||
+      usesDomTraversal(node.object)
+    );
+  }
+  if (!t.isCallExpression(node)) return false;
+  const method = getCalleeName(node.callee);
+  return (
+    method === "closest" ||
+    method === "querySelector" ||
+    method === "querySelectorAll" ||
+    (method === "within" && usesDomTraversal(node.arguments[0])) ||
+    (t.isMemberExpression(node.callee) && usesDomTraversal(node.callee.object))
+  );
+}
+
+function getQueryOption(options: t.Node | undefined, key: string) {
+  if (!t.isObjectExpression(options)) return undefined;
+  const option = options.properties.find(
+    (property) =>
+      t.isObjectProperty(property) &&
+      !property.computed &&
+      (t.isIdentifier(property.key, { name: key }) ||
+        t.isStringLiteral(property.key, { value: key }))
+  );
+  return t.isObjectProperty(option) ? option.value : undefined;
+}
+
+function assertsExactQueryContent(subject: t.Node | undefined): boolean {
+  const query = unwrapAssertionSubject(subject);
+  if (!t.isCallExpression(query) || usesDomTraversal(query)) return false;
+  const family = getSupportedTestingLibraryQueryFamily(
+    getCalleeName(query.callee)
+  );
+  const [content, options] = query.arguments;
+  if (family === "ByRole")
+    return t.isStringLiteral(getQueryOption(options, "name"));
+  if (t.isBooleanLiteral(getQueryOption(options, "exact"), { value: false }))
+    return false;
+  if (family === "ByText")
+    return t.isStringLiteral(content) || t.isTemplateLiteral(content);
+  return (
+    (family === "ByLabelText" ||
+      family === "ByDisplayValue" ||
+      family === "ByTitle" ||
+      family === "ByAltText") &&
+    t.isStringLiteral(content)
+  );
+}
+
 function collectTestBlockMetrics(
   callback: t.FunctionExpression | t.ArrowFunctionExpression,
   code: string,
@@ -477,6 +552,7 @@ function collectTestBlockMetrics(
   const metrics: TestBlockMetrics = {
     expectCallCount: 0,
     genericMockCallCount: 0,
+    positiveMockCallCount: 0,
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
@@ -499,10 +575,11 @@ function collectTestBlockMetrics(
     );
     if (signature) metrics.inlineRenderSignatures.push(signature);
 
-    const matcherName = getExpectMatcherName(candidate);
-    if (!matcherName) {
+    const matcher = getExpectMatcher(candidate);
+    if (!matcher) {
       return;
     }
+    const { name: matcherName, negated, subject } = matcher;
 
     if (
       matcherName === "toHaveClass" ||
@@ -519,18 +596,23 @@ function collectTestBlockMetrics(
       return;
     }
 
-    if (GENERIC_MOCK_CALL_MATCHERS.has(matcherName)) {
-      metrics.genericMockCallCount += 1;
+    if (MOCK_CALL_COUNT_MATCHERS.has(matcherName)) {
+      if (negated) {
+        metrics.strongAssertionCount += 1;
+      } else {
+        metrics.positiveMockCallCount += 1;
+        if (matcherName !== "toHaveBeenCalledOnce")
+          metrics.genericMockCallCount += 1;
+      }
       return;
     }
 
-    if (PRESENCE_ASSERTION_MATCHERS.has(matcherName)) {
-      metrics.presenceAssertionCount += 1;
-      return;
-    }
-
-    if (VISIBILITY_ASSERTION_MATCHERS.has(matcherName)) {
-      metrics.visibilityAssertionCount += 1;
+    const presence = PRESENCE_ASSERTION_MATCHERS.has(matcherName);
+    const visibility = VISIBILITY_ASSERTION_MATCHERS.has(matcherName);
+    if (presence || visibility) {
+      if (presence) metrics.presenceAssertionCount += 1;
+      if (visibility) metrics.visibilityAssertionCount += 1;
+      if (assertsExactQueryContent(subject)) metrics.strongAssertionCount += 1;
     }
   });
 
@@ -790,14 +872,15 @@ export function analyzeTestCode(
       block.presenceAssertionCount +
       block.visibilityAssertionCount +
       block.implementationDetailAssertionCount +
-      block.genericMockCallCount;
+      block.positiveMockCallCount;
     if (recognized === 0) {
       unverifiedScenarioCount += 1;
     } else if (block.genericMockCallCount === block.expectCallCount) {
       genericMockOnlyTestCount += 1;
     } else if (
+      block.strongAssertionCount === 0 &&
       block.presenceAssertionCount + block.visibilityAssertionCount ===
-      block.expectCallCount
+        block.expectCallCount
     ) {
       weakOnlyTestCount += 1;
       if (block.visibilityAssertionCount === block.expectCallCount)
@@ -1314,7 +1397,8 @@ function collectReasons(params: {
         80 *
           affectedShare(
             analysis.unverifiedScenarioCount,
-            analysis.assertionBlockCount
+            analysis.assertionBlockCount,
+            0.4
           ),
         `Taro recognizes no assertion in ${analysis.unverifiedScenarioCount} of ${analysis.assertionBlockCount} test blocks.`,
         "advisory"

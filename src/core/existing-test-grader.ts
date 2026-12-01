@@ -3,10 +3,7 @@ import {
   formatRepoContractReason,
 } from "#core/repo-contracts.ts";
 import { affectedShare, applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
-import {
-  IMPLEMENTATION_DETAIL_ASSERTION_REGEX,
-  toGrade,
-} from "#core/score-utils.ts";
+import { toGrade } from "#core/score-utils.ts";
 import {
   analyzeTestCode,
   type ScenarioAssertions,
@@ -19,8 +16,6 @@ import type {
   ExistingTestGradeSignals,
 } from "#types/existing-test-grade.ts";
 
-const STRONG_ASSERTION_REGEX =
-  /\b(?:toHaveValue|toBeChecked|toHaveTextContent|toHaveAttribute|toHaveAccessibleName|toHaveDisplayValue|toBe|toEqual|toStrictEqual)\s*\(/g;
 const PRESENCE_ASSERTION_REGEX = /\btoBeInTheDocument\s*\(/g;
 const VISIBILITY_ASSERTION_REGEX = /\btoBeVisible\s*\(/g;
 const PAYLOAD_ASSERTION_REGEX = /\btoHaveBeen(?:Nth|Last)?CalledWith\s*\(/g;
@@ -152,10 +147,7 @@ function collectSignals(
     querySelectorCount: analysis.layoutQueryCount,
     positionalRoleQueryCount: countMatches(code, POSITIONAL_ROLE_QUERY_REGEX),
     payloadAssertionCount: countMatches(code, PAYLOAD_ASSERTION_REGEX),
-    strongAssertionCount: countMatches(
-      code.replace(IMPLEMENTATION_DETAIL_ASSERTION_REGEX, ""),
-      STRONG_ASSERTION_REGEX
-    ),
+    strongAssertionCount: analysis.strongAssertionCount,
     presenceAssertionCount: countMatches(code, PRESENCE_ASSERTION_REGEX),
     visibilityAssertionCount: countMatches(code, VISIBILITY_ASSERTION_REGEX),
     mockCallAssertionCount: countMatches(code, MOCK_CALL_ASSERTION_REGEX),
@@ -311,7 +303,7 @@ function collectAssertionReasons(
       dimension: "assertionStrength",
       impact: "negative",
       weight:
-        17 *
+        16 *
         affectedShare(
           scenarios.genericMockOnlyTestCount,
           scenarios.assertionBlockCount
@@ -433,7 +425,8 @@ function collectMaintainabilityReasons(
         16 *
         affectedShare(
           scenarios.unverifiedScenarioCount,
-          scenarios.assertionBlockCount
+          scenarios.assertionBlockCount,
+          0.4
         ),
       message: `Taro recognizes no assertion in ${scenarios.unverifiedScenarioCount} of ${scenarios.assertionBlockCount} test blocks.`,
       severity: "advisory",

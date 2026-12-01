@@ -35,6 +35,7 @@
 | Beta calibration 1 (BETA1-5) | PASS | Removing `toHaveBeenCalled` from recognized mock-call matchers made the negative-path fixture score 89 with `unverified-scenario` and emitted `FAIL BETA1-5`. Restoring the matcher returned the fixture to 92 and kept the unverified-block and no-assertions fixtures at 89 (B) and 54 (F). | Calibration 1 |
 | Beta calibration 2 (BETA1-6) | PASS | Charging the full FireEvent weight for one of six interactions made the single-occurrence and whole-suite fixtures tie at 88 and emitted `FAIL BETA1-6`. Restoring the share produced 95 versus 88 for FireEvent and 92 versus 83 for DOM traversal. | Calibration 2 |
 | Beta calibration 3 (1.1, BETA1-3) | PASS | Restoring the 35-point full presence-only deduction returned presence-only and stacked weak assertions to 87 (B) and emitted `FAIL 1.1` and `FAIL BETA1-3`. Restoring 56 points brought both scores to 79 (C) with the 125% cap. | Calibration 3 |
+| Beta calibration amendment (BETA1-7) | PASS | Removing exact-text and negated-call specificity, restoring the 40% floor, and halving the normalized generic mock deduction made `BETA1-7` fail. It reported weak exact-text outcomes, a 40-point deduction for single traversal, mock-call-only at 88, and realistic mixed at 57. Restoring the amendment returned the audit to PASS. | Calibration amendment |
 
 The README quick start printed its first score after 1.11 seconds and finished grading and reporting after 1.85 seconds using a locally packed candidate, installed dependencies, and an empty npm cache in the synthetic sample app.
 

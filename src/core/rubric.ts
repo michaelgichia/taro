@@ -26,9 +26,13 @@ export const GRADING_CAPS: Record<keyof ExistingTestGradeDimensions, number> = {
   maintainability: 20,
 };
 
-export function affectedShare(affected: number, total: number): number {
+export function affectedShare(
+  affected: number,
+  total: number,
+  floor = 0
+): number {
   if (affected === 0 || total === 0) return 0;
-  return Math.min(1, Math.max(0.4, (2 * affected) / total));
+  return Math.min(1, Math.max(floor, (2 * affected) / total));
 }
 
 export function applyDeductions<
@@ -124,6 +128,7 @@ const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
 // These measured findings use their full normalized weight in the hybrid rubric.
 const fullAnalyzerWeights = new Set([
   "fire-event-usage",
+  "generic-mock-call-assertions",
   "implementation-detail-assertions",
   "layout-coupled-selectors",
   "presence-only-assertions",

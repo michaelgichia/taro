@@ -73,7 +73,7 @@ describe("gradeExistingTest", () => {
           renderWithProviders(<EditItemForm {...buildProps()} />);
           screen.getByLabelText('Item name');
           screen.getByText('Edit item');
-          expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+          expect(screen.getByRole('button')).toBeInTheDocument();
         });
       });
     `);

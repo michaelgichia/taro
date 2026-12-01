@@ -23,6 +23,7 @@ import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
+import { hasTraceableDimensions } from "../dist/core/rubric.js";
 import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
@@ -55,6 +56,7 @@ const stories = [
   ["BETA1-3", "Overlap cap for weak assertions", 7],
   ["BETA1-5", "Scenario assertions and scoped deductions", 7],
   ["BETA1-6", "Advisory deductions reflect affected share", 7],
+  ["BETA1-7", "Specific outcomes and mixed-file calibration", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -187,20 +189,23 @@ async function gradeRubricFixtures(projectRoot) {
 }
 
 const calibrationBands = {
-  gold: { min: 95, grades: ["A"] },
+  gold: { min: 100, grades: ["A"] },
   "fire-event": { min: 80, max: 88, grades: ["B"], blocker: false },
   "regex-matchers": { min: 80, max: 88, grades: ["B"], blocker: false },
   "loose-payload": { min: 80, max: 88, grades: ["B"], blocker: false },
   "class-assertions": { min: 80, max: 88, grades: ["B"], blocker: false },
   "dom-traversal": { max: 79, grades: ["C", "D", "F"], blocker: true },
-  "presence-only": { max: 79, grades: ["C", "D", "F"] },
   "stacked-weak-assertions": { max: 79 },
   "no-assertions": { grades: ["F"] },
   "fire-event-single": { min: 90, grades: ["A"] },
-  "dom-traversal-single": { min: 85, max: 92 },
-  "negative-path-mock": { min: 92 },
+  "dom-traversal-single": { min: 90, blocker: true },
+  "negative-path-mock": { min: 95 },
   "unverified-block": { min: 86, max: 90, grades: ["B"] },
   "multi-issue": { grades: ["D", "F"] },
+  "absence-assertion": { min: 95 },
+  "exact-text-presence": { min: 90 },
+  "mock-call-only": { max: 79 },
+  "realistic-mixed": { min: 60, max: 78 },
 };
 
 function checkCalibrationBand(scores, name) {
@@ -223,16 +228,6 @@ function checkCalibrationBand(scores, name) {
       `${name} ${overall}/${grade} outside ${min}–${max} ${grades?.join("/") ?? ""} (blockers: ${blockers.map(({ code }) => code).join(", ") || "none"})`,
     ];
   return [];
-}
-
-function checkStackedWeakBand(scores) {
-  const presence = scores.get("presence-only");
-  const stacked = scores.get("stacked-weak-assertions");
-  if (!presence || !stacked)
-    return "Missing weak-assertion comparison fixtures";
-  if (presence.overall - stacked.overall > 5)
-    return `Stacked weak ${stacked.overall} is more than 5 points below presence-only ${presence.overall}`;
-  return null;
 }
 
 check("1.1", "Single overall score", async ({ projectRoot }) => {
@@ -262,11 +257,9 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
   const bandFailures = Object.keys(calibrationBands).flatMap((name) =>
     checkCalibrationBand(scores, name)
   );
-  const relationFailure = checkStackedWeakBand(scores);
-  if (relationFailure) bandFailures.push(relationFailure);
   return {
     pass:
-      scores.size === 14 &&
+      scores.size === 18 &&
       gold.grade === "A" &&
       gold.overall === computed &&
       internalGold.overall === computed &&
@@ -292,10 +285,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 16)
+  if (files.length !== 20)
     return {
       pass: false,
-      detail: `Expected sixteen graded RTL fixtures, received ${files.length}`,
+      detail: `Expected twenty graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -333,9 +326,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 17 && tests.numTotalTests === 17,
+    pass: tests.numPassedTests === 21 && tests.numTotalTests === 21,
     detail:
-      "The rubric deduction invariant suite must cover all seventeen test fixtures",
+      "The rubric deduction invariant suite must cover all twenty-one test fixtures",
   };
 });
 
@@ -449,7 +442,6 @@ check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
 check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
   const scores = await gradeRubricFixtures(projectRoot);
   const mixed = scores.get("stacked-weak-assertions");
-  const presence = scores.get("presence-only");
   const negative =
     mixed?.reasons.filter(({ impact }) => impact === "negative") ?? [];
   const codes = negative.map(({ code }) => code).sort();
@@ -459,11 +451,7 @@ check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
     "visibility-assertions-only",
     "weak-assertions-only",
   ];
-  const bandFailures = ["presence-only", "stacked-weak-assertions"].flatMap(
-    (name) => checkCalibrationBand(scores, name)
-  );
-  const relationFailure = checkStackedWeakBand(scores);
-  if (relationFailure) bandFailures.push(relationFailure);
+  const bandFailures = checkCalibrationBand(scores, "stacked-weak-assertions");
   return {
     pass:
       mixed &&
@@ -474,7 +462,7 @@ check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
       ) &&
       Math.abs(loss - 56 * 1.25) < 0.001 &&
       Math.abs(100 - mixed.dimensions.assertions - loss) <= 0.051,
-    detail: `Mixed score ${mixed?.overall}/${mixed?.grade}, presence-only ${presence?.overall}/${presence?.grade}, assertions loss ${loss}, reasons ${codes.join(", ")}, band failures ${bandFailures.join(", ") || "none"}`,
+    detail: `Mixed score ${mixed?.overall}/${mixed?.grade}, assertions loss ${loss}, reasons ${codes.join(", ")}, band failures ${bandFailures.join(", ") || "none"}`,
   };
 });
 
@@ -515,7 +503,7 @@ check(
     import { expect, it } from "vitest";
     it("checks a collaborator", () => {
       render(<Form />);
-      expect(save).not.toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledTimes(1);
     });
     it("uses an unclassified matcher", () => {
       render(<Form />);
@@ -541,9 +529,12 @@ check(
 
     return {
       pass:
-        mock?.overall >= 92 &&
+        mock?.overall >= 95 &&
         !reason(mock, unverified) &&
-        isOneOfThree(reason(mock, generic)) &&
+        !mock.reasons.some(
+          ({ dimension, impact }) =>
+            dimension === "assertions" && impact === "negative"
+        ) &&
         partial?.overall >= 86 &&
         partial.overall <= 90 &&
         partial.grade === "B" &&
@@ -598,6 +589,104 @@ check(
             `${name} ${full?.overall} → ${single?.overall}, ${fullReason?.message} ${singleReason?.message}`,
           ];
     });
+    return { pass: failures.length === 0, detail: failures.join(" | ") };
+  }
+);
+
+check(
+  "BETA1-7",
+  "Specific outcomes and mixed-file calibration",
+  async ({ projectRoot }) => {
+    const scores = await gradeRubricFixtures(projectRoot);
+    const failures = [
+      "absence-assertion",
+      "exact-text-presence",
+      "mock-call-only",
+      "realistic-mixed",
+      "dom-traversal-single",
+      "negative-path-mock",
+    ].flatMap((name) => checkCalibrationBand(scores, name));
+    const negatives = (name) =>
+      scores.get(name)?.reasons.filter(({ impact }) => impact === "negative") ??
+      [];
+    const weakCodes = new Set([
+      "weak-assertions-only",
+      "presence-only-assertions",
+      "visibility-assertions-only",
+    ]);
+    const weakReasons = (name) =>
+      negatives(name).filter(({ code }) => weakCodes.has(code));
+    const reasonsFor = (name, code) =>
+      negatives(name).find((reason) => reason.code === code);
+    if (
+      weakReasons("absence-assertion").length ||
+      weakReasons("exact-text-presence").length
+    )
+      failures.push("An exact-text outcome was counted as weak");
+    if (
+      negatives("negative-path-mock").some(
+        ({ dimension }) => dimension === "assertions"
+      )
+    )
+      failures.push("The negative mock-path fixture lost assertion points");
+
+    const singleDom = scores.get("dom-traversal-single");
+    const fullDom = scores.get("dom-traversal");
+    const singleDomReason = reasonsFor(
+      "dom-traversal-single",
+      "layout-coupled-selectors"
+    );
+    const fullDomReason = reasonsFor(
+      "dom-traversal",
+      "layout-coupled-selectors"
+    );
+    if (
+      !singleDom?.requiresReview ||
+      !fullDom ||
+      singleDom.overall - fullDom.overall < 5 ||
+      !singleDomReason ||
+      !fullDomReason ||
+      Math.abs(singleDomReason.weight - fullDomReason.weight / 3) > 0.001
+    )
+      failures.push(
+        `Traversal single ${singleDom?.overall}, all ${fullDom?.overall}, single weight ${singleDomReason?.weight}, review ${singleDom?.requiresReview}`
+      );
+
+    const presence = scores.get("presence-only");
+    const stacked = scores.get("stacked-weak-assertions");
+    const presenceWeakReasons = weakReasons("presence-only");
+    if (
+      !presence ||
+      !stacked ||
+      presence.overall < stacked.overall ||
+      !hasTraceableDimensions(presence.dimensions, presence.reasons) ||
+      presenceWeakReasons.length !== weakCodes.size ||
+      presenceWeakReasons.some(
+        ({ message }) => !message.includes("1 of 2 test blocks")
+      )
+    )
+      failures.push(
+        `Presence ${presence?.overall}, stacked ${stacked?.overall}, weak scope ${presenceWeakReasons.map(({ message }) => message).join(" ")}`
+      );
+
+    const mockOnlyReason = reasonsFor(
+      "mock-call-only",
+      "generic-mock-call-assertions"
+    );
+    if (
+      !mockOnlyReason ||
+      mockOnlyReason.weight < 70 ||
+      negatives("mock-call-only").length !== 1
+    )
+      failures.push(
+        `Mock-call-only generic deduction ${mockOnlyReason?.weight}`
+      );
+    const mixed = scores.get("realistic-mixed");
+    const noAssertions = scores.get("no-assertions");
+    if (!mixed || !noAssertions || mixed.overall - noAssertions.overall < 8)
+      failures.push(
+        `Realistic mixed ${mixed?.overall}, no assertions ${noAssertions?.overall}`
+      );
     return { pass: failures.length === 0, detail: failures.join(" | ") };
   }
 );

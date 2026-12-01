@@ -75,7 +75,13 @@ export function getCalleeName(node?: t.Node | null): string | undefined {
   return undefined;
 }
 
-export function getExpectMatcherName(node: t.CallExpression): string | null {
+export function getExpectMatcher(
+  node: t.CallExpression
+): {
+  name: string;
+  negated: boolean;
+  subject: t.CallExpression["arguments"][number] | undefined;
+} | null {
   const callee = node.callee;
   if (!t.isMemberExpression(callee)) return null;
   const matcherName =
@@ -85,11 +91,23 @@ export function getExpectMatcherName(node: t.CallExpression): string | null {
         ? callee.property.value
         : null;
   let object = callee.object;
-  while (t.isMemberExpression(object)) object = object.object;
-  return t.isCallExpression(object) &&
+  let negated = false;
+  while (t.isMemberExpression(object)) {
+    const property = object.computed
+      ? getStringLiteralValue(object.property)
+      : getCalleeName(object);
+    negated ||= property === "not";
+    object = object.object;
+  }
+  return matcherName &&
+    t.isCallExpression(object) &&
     t.isIdentifier(object.callee, { name: "expect" })
-    ? matcherName
+    ? { name: matcherName, negated, subject: object.arguments[0] }
     : null;
+}
+
+export function getExpectMatcherName(node: t.CallExpression): string | null {
+  return getExpectMatcher(node)?.name ?? null;
 }
 
 export function getObjectPropertyNames(

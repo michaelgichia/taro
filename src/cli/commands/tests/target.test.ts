@@ -517,15 +517,34 @@ describe("createTargetCommand", () => {
     await writeFile(
       componentPath,
       [
+        "import { LayoutShell } from './LayoutShell'",
+        "",
         "export default function CheckoutForm() {",
-        "  return (",
-        "    <form>",
-        "      <label htmlFor='email'>Email</label>",
-        "      <input id='email' type='email' />",
-        "      <button type='submit'>Submit order</button>",
-        "    </form>",
-        "  )",
+        "  return <LayoutShell />",
         "}",
+        "",
+      ].join("\n"),
+      "utf-8"
+    );
+    await writeFile(
+      join(root, "src", "LayoutShell.tsx"),
+      "export function LayoutShell() { return <button>Submit order</button> }\n",
+      "utf-8"
+    );
+
+    const outputPath = join(root, "src", "tests", "CheckoutForm.test.tsx");
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(
+      outputPath,
+      [
+        "import { render, screen } from '@testing-library/react'",
+        "import { expect, it } from 'vitest'",
+        "import CheckoutForm from '../CheckoutForm'",
+        "",
+        "it('renders the checkout form', () => {",
+        "  render(<CheckoutForm />)",
+        "  expect(screen.getByRole('button')).toBeInTheDocument()",
+        "})",
         "",
       ].join("\n"),
       "utf-8"

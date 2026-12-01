@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import { summarizeRubric } from "#core/rubric.ts";
+import { hasTraceableDimensions, summarizeRubric } from "#core/rubric.ts";
+import { analyzeTestCode } from "#core/scorer.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 
 function readFixture(name: string) {
@@ -40,7 +41,7 @@ function expectAdvisoryBand({
 
 describe("rubric golden fixtures", () => {
   it("scores the gold test in A without review", () => {
-    expect(gold.overall).toBeGreaterThanOrEqual(95);
+    expect(gold.overall).toBe(100);
     expect(gold.grade).toBe("A");
     expect(gold.requiresReview).toBe(false);
   });
@@ -83,20 +84,29 @@ describe("rubric golden fixtures", () => {
     );
   });
 
-  it("keeps a material deduction for presence-only assertions after capping overlap", () => {
+  it("counts only the unnamed role block as weak in the presence fixture", () => {
     const { score, reasons } = evaluate("presence-only");
-    expect(score.overall).toBeLessThanOrEqual(79);
-    expect(["C", "D", "F"]).toContain(score.grade);
+    const weakCodes = new Set([
+      "presence-only-assertions",
+      "visibility-assertions-only",
+      "weak-assertions-only",
+    ]);
+    const weakReasons = reasons.filter(({ code }) => weakCodes.has(code));
+    expect(weakReasons).toHaveLength(3);
     expect(
-      reasons.some(({ code }) =>
-        ["presence-only-assertions", "weak-assertions-only"].includes(code)
-      )
+      weakReasons.every(({ message }) => message.includes("1 of 2 test blocks"))
     ).toBe(true);
+    expect(score.overall).toBeGreaterThanOrEqual(
+      evaluate("stacked-weak-assertions").score.overall
+    );
+    const summary = summarizeRubric(score);
+    expect(hasTraceableDimensions(summary.dimensions, summary.reasons)).toBe(
+      true
+    );
   });
 
   it("caps overlapping visibility and presence deductions while keeping each reason", () => {
     const { score: mixed } = evaluate("stacked-weak-assertions");
-    const { score: presenceOnly } = evaluate("presence-only");
     const negatives = summarizeRubric(mixed).reasons.filter(
       ({ impact }) => impact === "negative"
     );
@@ -110,7 +120,6 @@ describe("rubric golden fixtures", () => {
       56 * 1.25
     );
     expect(mixed.overall).toBeLessThanOrEqual(79);
-    expect(mixed.overall).toBeGreaterThanOrEqual(presenceOnly.overall - 5);
   });
 
   it("grades a test with no assertions F and requires review", () => {
@@ -170,5 +179,46 @@ describe("rubric golden fixtures", () => {
     );
     expect(score.overall).toBe(100);
     expect(score.families.generation.signals.strongAssertionCount).toBe(1);
+  });
+
+  it.each([
+    ['screen.queryByText("Saved")', true],
+    ["await screen.findByText(`Saved ${name}`)", true],
+    ['screen.getAllByText("Saved")[0]', true],
+    ['screen.getByRole("button", { name: "Save" })', true],
+    ['getByLabelText("Name")', true],
+    ['screen.getByDisplayValue("Ada")', true],
+    ['screen.getByTitle("Profile")', true],
+    ['screen.getByAltText("Profile avatar")', true],
+    ['screen.getByRole("button")', false],
+    ['screen.getByRole("button", { name: /save/i })', false],
+    ["screen.getByText(/saved/i)", false],
+    ['screen.getByText("Saved", { exact: false })', false],
+    ['screen.getByTestId("saved")', false],
+    ['container.querySelector("p")', false],
+    ['screen.getByText("Saved").closest("form")', false],
+    ['within(container.querySelector("form")).getByText("Saved")', false],
+  ])("classifies presence assertions on %s", (subject, specific) => {
+    const analysis = analyzeTestCode(
+      `it("checks the outcome", async () => { expect(${subject}).not.toBeInTheDocument(); });`
+    );
+    expect(analysis.strongAssertionCount).toBe(specific ? 1 : 0);
+    expect(analysis.weakOnlyTestCount).toBe(specific ? 0 : 1);
+  });
+
+  it.each([
+    "toHaveBeenCalled()",
+    "toHaveBeenCalledTimes(1)",
+    "toHaveBeenCalledOnce()",
+    'toHaveBeenCalledWith("Ada")',
+    'toHaveBeenLastCalledWith("Ada")',
+    'toHaveBeenNthCalledWith(1, "Ada")',
+  ])("classifies a negated %s as a specific outcome", (matcher) => {
+    const analysis = analyzeTestCode(
+      `it("checks no call", () => { expect(save).not.${matcher}; });`
+    );
+    expect(analysis.strongAssertionCount).toBe(1);
+    expect(analysis.genericMockOnlyTestCount).toBe(0);
+    expect(analysis.unverifiedScenarioCount).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "rubricVersion": 3,
-  "updatedAt": "2026-12-01T08:04:04.739Z",
+  "updatedAt": "2026-12-01T09:43:16.385Z",
   "entries": {
     "aaeae3eb1fc0": {
       "testFile": "src/components/tests/Greeting.test.tsx",
@@ -9,7 +9,7 @@
     },
     "e07b13b128c8": {
       "testFile": "src/components/tests/Form.test.tsx",
-      "overall": 87
+      "overall": 76
     }
   }
 }

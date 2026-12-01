@@ -34,6 +34,8 @@ Rewards strong, exact matchers. Penalizes vague ones.
 
 - Exact matchers include `toHaveTextContent`, `toHaveValue`, and payload-exact `toHaveBeenCalledWith(...)`.
 - Presence and visibility matchers verify whether an element exists or appears. An exact expectation can also verify the resulting content, value, state, or payload.
+- Presence, visibility, and absence checks are specific when their Testing Library query uses exact content. This includes string or template literals for text queries, a string `name` for role queries, and string literals for label, display value, title, or alt text queries. Test IDs, unnamed roles, regexes, and DOM traversal leave these assertions weak. A block with a specific assertion contributes to none of the three weak-assertion findings.
+- Negated mock-call expectations are specific. The generic mock-call finding applies to blocks that assert only positive call presence or count using `toHaveBeenCalled` or `toHaveBeenCalledTimes`. Its full deduction is 80 assertion points.
 - Anti-patterns (deduct from matcher count):
   - `expect(screen.getBy*(...)).toBeDefined()` — the query already throws, so `.toBeDefined()` adds no information
   - `toHaveBeenCalledWith(expect.any(...))` or `expect.anything()` for payloads the test explicitly typed
@@ -49,7 +51,7 @@ Rewards readable, behavior-focused organization. Penalizes generic or hidden str
 - Penalizes setup helpers that hide `expect()` calls — failures should point at the broken contract, not at a helper
 - Penalizes single-test files when component complexity (branches, branch hints) suggests multiple focused cases
 - Penalizes duplicated inline renders that should share a `renderWithOverrides` helper or a base-props constant
-- A test block is unverified when Taro recognizes no assertion in it. Mock-call matchers verify the block, including negations. Blocks that use only generic mock-call matchers get a separate advisory. Each deduction scales by the affected share of test blocks using `clamp(share * 2, 0.4, 1)`.
+- A test block is unverified when Taro recognizes no assertion in it. Mock-call matchers verify the block, including negations. The unverified-block deduction scales by `clamp(share * 2, 0.4, 1)`.
 
 ### D. Boundary Isolation
 
@@ -62,7 +64,7 @@ Rewards mock contracts that match the real repo. Penalizes drift.
 
 ## Deductions that scale by share
 
-For the findings below, Taro multiplies the full deduction by `clamp(share * 2, 0.4, 1)`. Share is the number of affected items divided by the total of that kind. A finding costs at least 40% of its full deduction, and affecting half or more of the items costs the full amount. The reason includes both counts.
+For the findings below, Taro multiplies the full deduction by `min(share * 2, 1)`. Share is the number of affected items divided by the total of that kind. Affecting half or more of the items costs the full amount. `unverified-scenario` retains a 40% minimum when it applies. The reason includes both counts.
 
 | Finding | Share unit |
 | --- | --- |
