@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Added bulk RTL grading for explicit paths, changed files, and the entire suite. The ratchet catches any drop below a test's saved baseline.
-- Added an offline HTML report with a grade overview, ranked issues, file history and reasons, and an ungraded test list.
+- Replaced the single-file report with the Evidence UI. `taro report` writes a static `taro-report/` folder with five screens. Use `taro report --open` for a local preview. Change any `--output report.html` calls to directory paths.
+- Documented the five Evidence UI screens, how recoverable points are calculated, nightly CI exports, and protected static hosting.
 - Added JSON and Markdown grade output for CI, plus a command that posts or updates a single GitHub pull request comment.
 - Split package profiles and grade history from the rebuildable scan cache. The migration preserves repaired paths and the five most recent snapshots per test.
 - Introduced rubric v2 with four weighted dimensions. Missing Recorder evidence has zero weight, and score deltas compare matching rubric versions.

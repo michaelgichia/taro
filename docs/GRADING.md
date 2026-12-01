@@ -19,6 +19,12 @@ Rubric v3 combines generation and existing-test signals. Each scoring dimension 
 
 The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer normally contributes half that scale before deduplication. Calibrated findings with a full normalized analyzer weight use that weight directly. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
+### Recoverable points
+
+Each negative reason contributes `reason.weight × RUBRIC_WEIGHTS[reason.dimension]` recoverable points. The stored weight already includes occurrence-share scaling and any weak-assertion cap. For example, a 20-point queries deduction costs 5 points overall because queries carry 25% of the score.
+
+The Evidence UI sums these points per file and per pattern using the latest snapshot of each graded test. File-count order counts a pattern once per affected file. Recoverable points use the stored deductions before the overall score is rounded. [Evidence UI metrics](EVIDENCE-UI.md)
+
 ### A. Query Quality
 
 Rewards semantic, accessibility-aligned queries. Penalizes brittle ones.

@@ -33,6 +33,10 @@ Run `taro rules` after the writing grade job to update the managed guidance from
 
 The check exits 1 when a managed block differs from the catalogue and stored run. Pass the same `--top` value to generation and checks if the package uses a custom limit. Run `taro rules --dry-run` to inspect the expected block, then `taro rules` to refresh it. Rule measurements appear once a full-suite run is available.
 
+## Export nightly evidence
+
+Use a separate scheduled job with a writing full-suite grade. Restore the package's previous grading evidence before grading and persist the updated store after the job. Upload `taro-report/` as a CI artifact or serve it on a protected static host. [Nightly commands, artifact upload, and hosting](EVIDENCE-UI.md)
+
 ## JSON output
 
 `taro grade --format json` emits one JSON object when grading completes. A failed gate still emits a report and exits 1. Invalid input or an internal error exits 2 and writes the diagnostic to stderr. Progress also goes to stderr.

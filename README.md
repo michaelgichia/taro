@@ -11,7 +11,7 @@ npx @tr-rtl/cli grade --all
 npx @tr-rtl/cli report
 ```
 
-The first command prints a score and letter grade for each RTL test. Open `taro-report.html` from the repository root to see grade distribution, common issues and fixes, score history, and ungraded RTL tests. The report works offline. With the `taro` executable on your PATH, run `taro report --open` to open it directly.
+The first command prints a score and letter grade for each RTL test. The second writes `taro-report/` in the package root with grade distribution, ranked patterns, a file worklist and fix briefs, rule effects, and suite trends. Run `npx @tr-rtl/cli report --open` to serve the report locally and open it in your browser. [Read the Evidence UI guide](docs/EVIDENCE-UI.md)
 
 Taro scores queries, assertions, test structure, and mock and provider boundaries. [How Taro grades a test](docs/GRADING.md)
 

@@ -47,6 +47,12 @@ If the baseline contains a different rubric version, use `taro grade --all --upd
 
 ## Public and installed commands
 
-Use `taro grade` for explicit paths, `--all`, or `--changed <base-ref>`. Use `taro report` to write the offline HTML report, `taro migrate` to upgrade the store explicitly, and `taro ci comment` to post or update the pull request result. Use `taro init` and `taro refresh` to manage the package profile.
+Use `taro grade` for explicit paths, `--all`, or `--changed <base-ref>`. Use `taro report` to export the Evidence UI, `taro migrate` to upgrade the store explicitly, and `taro ci comment` to post or update the pull request result. Use `taro init` and `taro refresh` to manage the package profile.
 
 Existing agent entrypoints still call `__grade`, `__regrade`, `__init`, `__refresh`, `__target`, `__generate`, and `__overrides`. The CLI manages the split store for these commands.
+
+## Switch report consumers to the static folder
+
+`taro report` now writes `taro-report/` in the package root. If a script uses `--output report.html`, replace it with `--output report` and update any artifact paths to include the whole directory. Passing an HTML filename exits with code 2.
+
+Run `taro report --open` to serve the report on localhost and open the browser. Keep `index.html`, `data.json`, and `_next/` together when hosting it. [Evidence UI guide](EVIDENCE-UI.md)

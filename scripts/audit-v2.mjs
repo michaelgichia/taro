@@ -15,10 +15,9 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { chromium } from "playwright";
 import { parse as parseYaml } from "yaml";
 
 import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
@@ -28,7 +27,6 @@ import { requiresReview } from "../dist/core/review-policy.js";
 import { hasTraceableDimensions } from "../dist/core/rubric.js";
 import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
-import { computeSnapshotId } from "../dist/core/store/ids.js";
 import {
   gradeRunRowSchema,
   gradeSnapshotRowSchema,
@@ -38,10 +36,9 @@ import {
   testFileRowSchema,
 } from "../dist/core/store/schemas.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
-import {
-  buildReportData,
-  reportDataSchema,
-} from "../dist/report/build-data.js";
+import { buildReportData } from "../dist/report/build-data.js";
+import { readExport, visitReport } from "../ui/e2e/browser.mjs";
+import { auditEvidence, auditState } from "../ui/e2e/evidence.spec.mjs";
 import {
   BENCHMARK_BUDGET_SECONDS,
   BENCHMARK_FILES,
@@ -51,7 +48,7 @@ import {
 } from "./bench-grade.mjs";
 import { makeHistoryFixture } from "./make-history-fixture.mjs";
 
-const completedPhase = 7;
+const completedPhase = 8;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
 const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
@@ -86,7 +83,7 @@ const stories = [
   ["5.2", "Report worklist", 6],
   ["5.3", "Report file detail", 6],
   ["5.4", "Report ungraded files", 6],
-  ["BETA1-4", "Weekly trend separates rubrics and counts files", 7],
+  ["BETA1-4", "Suite trend separates rubrics and counts files", 7],
   ["6.1", "README leads with grading", 7],
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
@@ -97,6 +94,9 @@ const stories = [
   ["UI-4", "Source evidence, coverage and project identity", 7],
   ["UI-5", "Catalogue examples agree with the grader", 7],
   ["UI-6", "Managed rules and measured effect", 7],
+  ["UI-7", "Evidence UI static export and browser workflows", 7],
+  ["UI-8", "Evidence UI machine state and validation", 7],
+  ["UI-9", "Evidence UI guides and package contents", 8],
 ];
 const checks = new Map();
 
@@ -899,7 +899,7 @@ check(
         )
       ).trim()
     );
-    const { path, data } = await exportReport(projectRoot, directory);
+    const { output, data } = await exportReport(projectRoot, directory);
     if (
       !text.stdout.includes(scoreLabel) ||
       !markdown.stdout.includes(`| ${scoreLabel} |`) ||
@@ -916,15 +916,20 @@ check(
           "The cap was missing from text, the PR comment, snapshots, or the report",
       };
 
-    await visitReport(path, async (page) => {
-      await page.getByRole("link", { name: "Files", exact: true }).click();
-      await page.getByRole("cell", { name: gradeLabel, exact: true }).waitFor();
-      await page.getByRole("button", { name: testFile, exact: true }).click();
-      await page
-        .getByRole("region", { name: "File details" })
-        .getByText(scoreLabel, { exact: true })
-        .waitFor();
-    });
+    await visitReport(
+      output,
+      async (page) => {
+        await page
+          .getByRole("cell", { name: gradeLabel, exact: true })
+          .waitFor();
+        await page.getByRole("button", { name: testFile, exact: true }).click();
+        await page
+          .getByRole("region", { name: "File details" })
+          .getByText(scoreLabel, { exact: true })
+          .waitFor();
+      },
+      { hash: "#screen-files" }
+    );
     return {
       pass: true,
       detail: `All ${files.length} scores unchanged. ${scoreLabel}`,
@@ -1939,119 +1944,79 @@ async function prepareReport(
 
 async function exportReport(projectRoot, directory) {
   const output = join(directory, "output");
-  await mkdir(output);
-  const path = join(output, "r.html");
-  await runCli(projectRoot, "report", "--output", path);
-  const html = await readFile(path, "utf8");
-  const embedded = html.match(
-    /<script type="application\/json" id="taro-data">([\s\S]*?)<\/script>/u
-  );
-  const data = reportDataSchema.parse(JSON.parse(embedded?.[1] ?? "null"));
-  return { path, output, data, markup: html.replace(embedded[0], "") };
-}
-
-async function visitReport(path, inspect) {
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage({ offline: true });
-    page.setDefaultTimeout(3_000);
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(pathToFileURL(path).href);
-    await inspect(page);
-    if (errors.length) throw new Error(errors.join("\n"));
-  } finally {
-    await browser.close();
-  }
+  await runCli(projectRoot, "report", "--output", output);
+  return { output, data: await readExport(output) };
 }
 
 check(
   "BETA1-4",
-  "Weekly trend separates rubrics and counts files",
+  "Suite trend separates rubrics and counts files",
   async ({ projectRoot, directory }) => {
     await runCli(projectRoot, "grade", "--all");
-    const history = join(projectRoot, ".taro", "grades", "snapshots.jsonl");
-    const rows = (await readFile(history, "utf8"))
-      .trim()
-      .split("\n")
-      .map(JSON.parse);
-    const olderDate = "2026-01-01T09:00:00.000Z";
-    const newerDate = "2026-01-02T09:00:00.000Z";
-    const older = {
-      ...rows[0],
-      snapshotId: computeSnapshotId(
-        rows[0].fileId,
-        olderDate,
-        rows[0].contentHash
-      ),
-      createdAt: olderDate,
+    const path = join(projectRoot, ".taro", "grades", "runs.jsonl");
+    const [run] = await checkedJsonl(path, gradeRunRowSchema);
+    const earlier = {
+      ...run,
+      runId: "11111111-1111-4111-8111-111111111111",
+      createdAt: "2026-01-01T09:00:00.000Z",
       rubricVersion: 1,
-      overall: 70,
-      grade: "C",
+      files: 1,
+      mean: 70,
     };
-    const newer = rows.map((row, index) => ({
-      ...row,
-      snapshotId: computeSnapshotId(row.fileId, newerDate, row.contentHash),
-      createdAt: newerDate,
+    const later = {
+      ...run,
+      createdAt: "2026-01-02T09:00:00.000Z",
       rubricVersion: 2,
-      overall: index === 0 ? 60 : 90,
-      grade: index === 0 ? "D" : "A",
-    }));
-    await writeFile(
-      history,
-      [older, ...newer].map((row) => JSON.stringify(row)).join("\n") + "\n"
-    );
-    const { path, data } = await exportReport(projectRoot, directory);
-    await visitReport(path, async (page) => {
-      const before = page.getByRole("region", {
-        name: "Rubric v1",
-        exact: true,
-      });
-      const after = page.getByRole("region", {
-        name: "Rubric v2",
-        exact: true,
-      });
-      await before
-        .getByText("70 · 1 file", { exact: true })
-        .waitFor({ state: "visible" });
-      await after
-        .getByText("75 · 2 files", { exact: true })
-        .waitFor({ state: "visible" });
-      await after
-        .getByRole("heading", {
-          name: "Rubric v2 from 2026-01-02: scores are not comparable with earlier weeks",
-          exact: true,
-        })
-        .waitFor({ state: "visible" });
-    });
-    const trend = data.summary.trend;
-    return {
-      pass:
-        trend.length === 2 &&
-        trend[0]?.rubricVersion === 1 &&
-        trend[0].fileCount === 1 &&
-        trend[0].mean === 70 &&
-        trend[1]?.rubricVersion === 2 &&
-        trend[1].fileCount === 2 &&
-        trend[1].mean === 75 &&
-        trend[0].week === trend[1].week,
-      detail: `Weekly trend: ${JSON.stringify(trend)}`,
+      files: 2,
+      mean: 75,
     };
+    await writeFile(
+      path,
+      [earlier, later].map((row) => JSON.stringify(row)).join("\n") + "\n"
+    );
+    const { output, data } = await exportReport(projectRoot, directory);
+    assert.deepEqual(
+      data.runs.map(({ rubricVersion, mean, files }) => [
+        rubricVersion,
+        mean,
+        files,
+      ]),
+      [
+        [1, 70, 1],
+        [2, 75, 2],
+      ]
+    );
+    await visitReport(
+      output,
+      async (page) => {
+        const trend = page.getByRole("tabpanel");
+        await trend
+          .getByRole("heading", { name: "Mean score per run" })
+          .waitFor();
+        assert.equal(await trend.locator("[data-rubric-break]").count(), 1);
+        assert.equal(await trend.locator("[data-score-segment]").count(), 0);
+        const rows = await trend
+          .getByRole("table", { name: "Mean score per suite run" })
+          .locator("tbody tr")
+          .allTextContents();
+        assert.deepEqual(rows, [
+          earlier.createdAt + "1701",
+          later.createdAt + "2752",
+        ]);
+      },
+      { hash: "#screen-trend" }
+    );
+    return { pass: true };
   }
 );
 
 check("5.1", "Report overview", async (context) => {
-  const { path, output, data, markup } = await prepareReport(context);
+  const { output, data } = await prepareReport(context);
   const paths = await readdir(output);
-  const snapshots = (
-    await readFile(
-      join(context.projectRoot, ".taro", "grades", "snapshots.jsonl"),
-      "utf8"
-    )
-  )
-    .trim()
-    .split("\n")
-    .map((row) => JSON.parse(row));
+  const snapshots = await checkedJsonl(
+    join(context.projectRoot, ".taro", "grades", "snapshots.jsonl"),
+    gradeSnapshotRowSchema
+  );
   const latest = new Map();
   for (const snapshot of snapshots) {
     const previous = latest.get(snapshot.fileId);
@@ -2061,68 +2026,79 @@ check("5.1", "Report overview", async (context) => {
   const independentlyComputed =
     [...latest.values()].reduce((sum, row) => sum + row.overall, 0) /
     latest.size;
-  await visitReport(path, async (page) => {
-    await page.getByRole("link", { name: "Overview" }).click();
-    await page.getByText("2 of 2", { exact: true }).waitFor();
-    await page.getByRole("heading", { name: "Grade distribution" }).waitFor();
-    await page.getByRole("heading", { name: "Weekly mean scores" }).waitFor();
+  await visitReport(output, async (page) => {
+    const current = page.getByRole("tabpanel");
+    await current.getByText("of 2 RTL files", { exact: true }).waitFor();
+    await current
+      .getByRole("heading", { name: "Grade distribution" })
+      .waitFor();
+    await current
+      .getByRole("heading", { name: "Lines and coverage" })
+      .waitFor();
   });
   return {
     pass:
-      paths.length === 1 &&
-      paths[0] === "r.html" &&
-      !/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\//iu.test(markup) &&
+      paths.includes("index.html") &&
+      paths.includes("data.json") &&
+      paths.includes("_next") &&
       data.summary.gradedCount === 2 &&
       data.summary.rtlTestCount === 2 &&
       data.summary.mean === independentlyComputed,
-    detail: "Expected one offline document, both RTL files and the latest mean",
+    detail: "Expected the static folder, both RTL files and the latest mean",
   };
 });
 
 check("5.2", "Report worklist", async (context) => {
-  const { path, data } = await prepareReport(context);
+  const { output, data } = await prepareReport(context);
   const form = data.files.find((file) => file.testFile === sampleFormTest);
-  const fireEvent = data.blockers.find(
-    (blocker) => blocker.code === "fire-event-usage"
+  const fireEvent = data.patterns.find(
+    (pattern) => pattern.code === "fire-event-usage"
   );
-  await visitReport(path, async (page) => {
-    await page.getByRole("link", { name: "Worklist" }).click();
-    const blocker = page
-      .locator("details")
-      .filter({ hasText: "Uses fireEvent" });
-    await blocker.locator("summary").click();
-    await blocker.getByText(sampleFormTest, { exact: true }).waitFor();
-    await blocker.getByText("Replace fireEvent", { exact: false }).waitFor();
-  });
+  await visitReport(
+    output,
+    async (page) => {
+      const panel = page.getByRole("tabpanel");
+      await panel.getByRole("option", { name: /^Uses fireEvent/u }).click();
+      await panel.getByText(/Replace fireEvent/u).waitFor();
+      await panel.getByRole("button", { name: "List the files" }).click();
+      await panel
+        .getByRole("button", { name: sampleFormTest, exact: true })
+        .waitFor();
+    },
+    { hash: "#screen-patterns" }
+  );
   return {
-    pass:
-      Boolean(form && fireEvent?.fileIds.includes(form.fileId)) &&
-      data.blockers.every(
-        (blocker, index) =>
-          index === 0 ||
-          data.blockers[index - 1].fileIds.length >= blocker.fileIds.length
-      ),
-    detail: "Expected ranked issues and fire-event-usage on the degraded file",
+    pass: Boolean(
+      fireEvent?.files === 1 &&
+      fireEvent.points > 0 &&
+      form?.reasons.some((reason) => reason.code === fireEvent.code)
+    ),
+    detail: "Expected ranked issues and fire-event usage on the degraded file",
   };
 });
 
 check("5.3", "Report file detail", async (context) => {
-  const { path, data } = await prepareReport(context);
+  const { output, data } = await prepareReport(context);
   const form = data.files.find((file) => file.testFile === sampleFormTest);
-  await visitReport(path, async (page) => {
-    await page.getByRole("link", { name: "Files" }).click();
-    await page.getByText("2 of 2 graded files", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Score", exact: true }).click();
-    await page.getByLabel("Reason").selectOption("fire-event-usage");
-    await page.getByText("1 of 2 graded files", { exact: true }).waitFor();
-    await page.getByRole("button", { name: sampleFormTest }).click();
-    const history = page.getByRole("list", { name: "Score history" });
-    await history.getByRole("listitem").nth(1).waitFor();
-    if ((await history.getByRole("listitem").count()) !== 2) {
-      throw new Error("Expected exactly two visible score history points");
-    }
-    await page.getByRole("heading", { name: "Scoring reasons" }).waitFor();
-  });
+  await visitReport(
+    output,
+    async (page) => {
+      const panel = page.getByRole("tabpanel");
+      await panel.getByText("2 of 2 graded files", { exact: true }).waitFor();
+      await panel.getByRole("button", { name: "Score", exact: true }).click();
+      await panel.getByRole("combobox", { name: "Pattern" }).click();
+      await panel
+        .getByRole("option", { name: "Uses fireEvent", exact: true })
+        .click();
+      await panel.getByText("1 of 2 graded files", { exact: true }).waitFor();
+      await panel.getByRole("button", { name: sampleFormTest }).click();
+      const history = panel.getByRole("list", { name: "Score history" });
+      await history.getByRole("listitem").nth(1).waitFor();
+      assert.equal(await history.getByRole("listitem").count(), 2);
+      await panel.getByRole("heading", { name: "Scoring reasons" }).waitFor();
+    },
+    { hash: "#screen-files" }
+  );
   return {
     pass: Boolean(
       form &&
@@ -2136,17 +2112,21 @@ check("5.3", "Report file detail", async (context) => {
 });
 
 check("5.4", "Report ungraded files", async (context) => {
-  const { path, data } = await prepareReport(context, true);
-  await visitReport(path, async (page) => {
-    await page.getByRole("link", { name: "Ungraded" }).click();
-    await page.getByText("1 of 1 ungraded files", { exact: true }).waitFor();
-    await page.getByText(extraRtlTest, { exact: true }).waitFor();
-    await page
-      .getByText("taro grade ./src/components/tests", { exact: true })
-      .waitFor();
-    await page.getByLabel("Folder prefix").fill("elsewhere");
-    await page.getByText("0 of 1 ungraded files", { exact: true }).waitFor();
-  });
+  const { output, data } = await prepareReport(context, true);
+  await visitReport(
+    output,
+    async (page) => {
+      const panel = page.getByRole("tabpanel");
+      await panel.getByText("1 of 1 ungraded files", { exact: true }).waitFor();
+      await panel.getByText(extraRtlTest, { exact: true }).waitFor();
+      await panel
+        .getByText("taro grade ./src/components/tests", { exact: true })
+        .waitFor();
+      await panel.getByRole("searchbox", { name: "Path" }).fill("elsewhere");
+      await panel.getByText("0 of 1 ungraded files", { exact: true }).waitFor();
+    },
+    { hash: "#screen-files" }
+  );
   return {
     pass:
       data.summary.rtlTestCount === 3 &&
@@ -2211,14 +2191,11 @@ check(
       },
       timeout: 300_000,
     });
-    const report = await readFile(
-      join(projectRoot, "taro-report.html"),
-      "utf8"
-    );
+    const report = await readExport(join(projectRoot, "taro-report"));
     return {
       pass:
         /\b\d{1,3}\/100 \([A-DF]\)/u.test(stdout) &&
-        report.includes('id="taro-data"'),
+        report.summary.gradedCount > 0,
       detail:
         "Expected an RTL score and the default report from the documented commands",
     };
@@ -2969,6 +2946,62 @@ check("UI-6", "Managed rules and measured effect", async ({ directory }) => {
   await assert.rejects(() => readFile(claude), { code: "ENOENT" });
   await runCli(root, ...args, "--create");
   assert.equal(rulesBody(await readFile(claude, "utf8")), expectedRemoved);
+  return { pass: true };
+});
+
+check(
+  "UI-7",
+  "Evidence UI static export and browser workflows",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    await auditEvidence(root, directory);
+    return { pass: true };
+  }
+);
+
+check(
+  "UI-8",
+  "Evidence UI machine state and validation",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    await auditState(root, directory);
+    return { pass: true };
+  }
+);
+
+check("UI-9", "Evidence UI guides and package contents", async () => {
+  const { stdout } = await run("pnpm", ["pack", "--json", "--dry-run"], {
+    cwd: repoRoot,
+  });
+  const paths = new Set(JSON.parse(stdout).files.map(({ path }) => path));
+  for (const path of [
+    "docs/EVIDENCE-UI.md",
+    "ui/README.md",
+    "dist/ui/index.html",
+  ]) {
+    assert.ok(paths.has(path), `Package is missing ${path}`);
+  }
+  assert.ok(
+    [...paths].some((path) => /^dist\/ui\/_next\/static\/.*\.js$/u.test(path))
+  );
+  assert.ok(
+    ![...paths].some(
+      (path) =>
+        (path.startsWith("ui/") && path !== "ui/README.md") ||
+        path === "dist/ui/data.json" ||
+        (path.startsWith("dist/ui/") && path.endsWith(".map"))
+    )
+  );
+  const guide = await readFile(join(repoRoot, "docs/EVIDENCE-UI.md"), "utf8");
+  for (const instruction of [
+    "grade --all --coverage coverage/coverage-final.json",
+    "report --output taro-report",
+    "vercel deploy taro-report --prod",
+    "actions/upload-artifact",
+    "protected deployment",
+  ]) {
+    assert.ok(guide.includes(instruction), `Guide is missing ${instruction}`);
+  }
   return { pass: true };
 });
 

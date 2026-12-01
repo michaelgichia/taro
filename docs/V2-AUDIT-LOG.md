@@ -56,3 +56,16 @@ The locally packed candidate passed `npm install --engine-strict` with an empty 
 | UI-4 | PASS | Zeroing Istanbul hits emitted `FAIL UI-4`. The fixture has 4 covered lines out of 7 coverable lines and 2 unlinked sources. The no-coverage and no-Git probes also passed. |
 | UI-5 | PASS | Replacing the good fireEvent example with its bad counterpart emitted `FAIL UI-5`. All 15 original pairs passed across 30 independently graded test files. |
 | UI-6 | PASS | Dropping the original bytes before the managed block emitted `FAIL UI-6`. The restored command preserved both files, removed exactly one rule, detected a stale block, and matched independently counted rule cohorts. |
+| UI-7 | PASS | Replacing relative asset URLs in the built index with absolute paths returned `FAIL UI-7` at the nested mount. Restoring the relative URLs passed the root and nested Chromium checks. |
+| UI-8 | PASS | Adding a forbidden React effect import to the trend machine returned `FAIL UI-8`. After restoration, lint rejected both forms of every prohibited hook, the six machine suites passed, and Chromium showed named errors for missing or invalid data. |
+| UI-9 | PASS | Removing the Evidence UI guide from the package allowlist returned `FAIL UI-9`. The restored allowlist includes both guides and the static app. |
+
+### Evidence export measurements
+
+The 1,500-file and 60-run store exported **2,404,629 bytes** of JSON. Chromium paged through at most 48 files at once and rendered at most 97 table rows including the header and collapsed details. Cold navigation to visible file rows took **190–194 ms** with a median of **192 ms** on this Apple Silicon machine using Playwright Chromium and localhost.
+
+The initial route references **1,003,499 bytes** of uncompressed JavaScript and CSS. The static output contained **1,408,876 bytes** of JavaScript and CSS across all chunks. A separate source-mapped production build attributed **279,623 bytes** of initial JavaScript to UI SDK and **56,951 bytes** to Zod v3. The deployed package excludes source maps.
+
+The Phase 7 package measured **1.11 MB** compressed, up **0.44 MB** from main. The pack check included `dist/ui/index.html` and its compiled assets. The packed CLI also served a fixture report on Node 18.20.8 at the requested port, passed the URL to the platform opener, and shut down on SIGINT.
+
+The final tarball with both guides measured **1,109,485 bytes** compressed, an increase of **446,938 bytes** over main. The sample JSON remained available to the developer preview and was excluded from the package during the final build.
