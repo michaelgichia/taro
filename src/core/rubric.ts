@@ -13,6 +13,30 @@ export const RUBRIC_WEIGHTS = {
   boundaries: 0.25,
 } as const;
 
+export function reasonPoints(reason: SnapshotReason): number {
+  return reason.impact === "negative"
+    ? reason.weight * RUBRIC_WEIGHTS[reason.dimension]
+    : 0;
+}
+
+export function summarizePatternPoints(
+  reasonsByFile: Iterable<readonly SnapshotReason[]>
+): Record<string, { files: number; points: number }> {
+  const patterns = new Map<string, { files: number; points: number }>();
+  for (const reasons of reasonsByFile) {
+    const seen = new Set<string>();
+    for (const reason of reasons) {
+      if (reason.impact !== "negative") continue;
+      const counts = patterns.get(reason.code) ?? { files: 0, points: 0 };
+      counts.points += reasonPoints(reason);
+      if (!seen.has(reason.code)) counts.files += 1;
+      seen.add(reason.code);
+      patterns.set(reason.code, counts);
+    }
+  }
+  return Object.fromEntries(patterns);
+}
+
 export const GENERATION_CAPS: Record<keyof ScoreDimensions, number> = {
   queryQuality: 100,
   assertionSpecificity: 100,
@@ -175,23 +199,17 @@ function collectRubricReasons(
     });
   }
   for (const reason of generation?.reasons ?? []) {
-    const { code, dimension, impact, weight, severity } = reason;
+    const { dimension, message: _message, ...reasonDetails } = reason;
     add(
-      {
-        code,
-        dimension: generationDimensions[dimension],
-        impact,
-        weight,
-        severity,
-      },
+      { ...reasonDetails, dimension: generationDimensions[dimension] },
       share
     );
   }
   for (const reason of grading?.reasons ?? []) {
-    const { code, dimension, impact, weight, severity } = reason;
+    const { dimension, message: _message, ...reasonDetails } = reason;
     const target = gradingDimensions[dimension];
     const scale = (target === "structure" ? 50 : 100) / GRADING_CAPS[dimension];
-    add({ code, dimension: target, impact, weight, severity }, scale * share);
+    add({ ...reasonDetails, dimension: target }, scale * share);
   }
   return [...combined.values()];
 }

@@ -1,33 +1,20 @@
+import type { z } from "zod";
+
+import type {
+  manifestSchema,
+  snapshotReasonSchema,
+  testFileRowSchema,
+} from "#core/store/schemas.ts";
 import type { ScoreGradeLetter } from "#types/score.ts";
 import type { TaroPackageProfile } from "#types/state.ts";
 
-export interface TaroManifest {
-  schemaVersion: 3;
-  taroVersion: string;
-  rubricVersion: number;
-  createdAt: string;
-  updatedAt: string;
-  files: Record<
-    | "grades/files.jsonl"
-    | "grades/snapshots.jsonl"
-    | "grades/baseline.json"
-    | "profile/packages.json",
-    { schemaVersion: 1 }
-  >;
-}
+export type TaroManifest = z.infer<typeof manifestSchema>;
 
 export type TestFileSource =
   | { kind: "recording" | "component"; path: string }
   | { kind: "none"; path: null };
 
-export interface TestFileRow {
-  schemaVersion: 1;
-  fileId: string;
-  packagePath: string;
-  testFile: string;
-  source: TestFileSource;
-  firstGradedAt: string;
-}
+export type TestFileRow = z.infer<typeof testFileRowSchema>;
 
 export interface GradeDimensions {
   queries: number;
@@ -36,13 +23,7 @@ export interface GradeDimensions {
   boundaries: number;
 }
 
-export interface SnapshotReason {
-  code: string;
-  dimension: keyof GradeDimensions;
-  impact: "positive" | "negative" | "neutral";
-  weight: number;
-  severity?: "info" | "advisory" | "blocker";
-}
+export type SnapshotReason = z.infer<typeof snapshotReasonSchema>;
 
 export interface GradeSnapshotRow {
   schemaVersion: 1;

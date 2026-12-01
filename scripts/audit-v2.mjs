@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmod,
   cp,
@@ -27,8 +29,19 @@ import { hasTraceableDimensions } from "../dist/core/rubric.js";
 import { analyzeTestCode } from "../dist/core/scorer.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { computeSnapshotId } from "../dist/core/store/ids.js";
+import {
+  gradeRunRowSchema,
+  gradeSnapshotRowSchema,
+  manifestSchema,
+  ruleChangeSchema,
+  sourceRowSchema,
+  testFileRowSchema,
+} from "../dist/core/store/schemas.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
-import { reportDataSchema } from "../dist/report/build-data.js";
+import {
+  buildReportData,
+  reportDataSchema,
+} from "../dist/report/build-data.js";
 import {
   BENCHMARK_BUDGET_SECONDS,
   BENCHMARK_FILES,
@@ -36,6 +49,7 @@ import {
   measureGradeBenchmark,
   prepareGradeBenchmark,
 } from "./bench-grade.mjs";
+import { makeHistoryFixture } from "./make-history-fixture.mjs";
 
 const completedPhase = 7;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -76,6 +90,13 @@ const stories = [
   ["6.1", "README leads with grading", 7],
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
+  ["UI-0", "Synthetic package with grading history", 7],
+  ["UI-1", "Append-only grading runs", 7],
+  ["UI-2", "Structured findings preserve rubric scores", 7],
+  ["UI-3", "Recoverable points reconcile to scores", 7],
+  ["UI-4", "Source evidence, coverage and project identity", 7],
+  ["UI-5", "Catalogue examples agree with the grader", 7],
+  ["UI-6", "Managed rules and measured effect", 7],
 ];
 const checks = new Map();
 
@@ -2245,7 +2266,717 @@ async function runCheck(verify) {
   }
 }
 
+async function checkedJsonl(path, schema) {
+  return (await readFile(path, "utf8"))
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => schema.parse(JSON.parse(line)));
+}
+
+check(
+  "UI-0",
+  "Synthetic package with grading history",
+  async ({ directory }) => {
+    const { root, runs } = await makeHistoryFixture(directory);
+    const store = join(root, ".taro");
+    manifestSchema.parse(
+      JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+    );
+    const files = await checkedJsonl(
+      join(store, "grades/files.jsonl"),
+      testFileRowSchema
+    );
+    const snapshots = await checkedJsonl(
+      join(store, "grades/snapshots.jsonl"),
+      gradeSnapshotRowSchema
+    );
+    const timeline = [
+      ...new Set(snapshots.map(({ createdAt }) => createdAt)),
+    ].sort();
+    const commits = (
+      await run("git", ["rev-list", "--count", "HEAD"], { cwd: root })
+    ).stdout.trim();
+    return {
+      pass:
+        runs.length >= 4 &&
+        Number(commits) === runs.length &&
+        files.length === 12 &&
+        timeline.length === runs.length &&
+        runs.every(
+          ({ at, result }, index) =>
+            timeline[index] === at &&
+            result.files.length === 6 + 2 * index &&
+            result.summary.graded === (index === 0 ? 6 : 2)
+        ),
+      detail: `Expected 12 test files and at least four run dates, saw ${files.length} files, ${runs.length} runs and ${timeline.length} snapshot dates`,
+    };
+  }
+);
+
+check("UI-1", "Append-only grading runs", async ({ directory }) => {
+  const { root, runs: history } = await makeHistoryFixture(directory);
+  const store = join(root, ".taro");
+  const path = join(store, "grades/runs.jsonl");
+  const initial = await checkedJsonl(path, gradeRunRowSchema);
+  assert.deepEqual(
+    initial.map(({ createdAt }) => createdAt),
+    history.map(({ at }) => at)
+  );
+  assert.equal(initial.length, 4);
+  const manifest = manifestSchema.parse(
+    JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+  );
+  assert.equal(manifest.files["grades/runs.jsonl"]?.schemaVersion, 1);
+  const attribute = await run(
+    "git",
+    ["check-attr", "merge", ".taro/grades/runs.jsonl"],
+    { cwd: root }
+  );
+  assert.equal(
+    attribute.stdout.trim(),
+    ".taro/grades/runs.jsonl: merge: union"
+  );
+
+  for (let i = 0; i < 2; i += 1) {
+    const { stdout } = await runCli(root, "grade", "--all", "--format", "json");
+    const { summary } = gradeResultSchema.parse(JSON.parse(stdout));
+    assert.equal(summary.unchanged, 12);
+  }
+  const before = await readFile(path, "utf8");
+  await runCli(root, "grade", "--all", "--no-write");
+  assert.equal(await readFile(path, "utf8"), before);
+  const runs = await checkedJsonl(path, gradeRunRowSchema);
+  assert.equal(runs.length, 6);
+  assert.equal(new Set(runs.map(({ runId }) => runId)).size, 6);
+
+  const snapshots = await checkedJsonl(
+    join(store, "grades/snapshots.jsonl"),
+    gradeSnapshotRowSchema
+  );
+  const latest = [
+    ...new Map(
+      snapshots.map((snapshot) => [snapshot.fileId, snapshot])
+    ).values(),
+  ];
+  const scores = latest.map(({ overall }) => overall).sort((a, b) => a - b);
+  const grades = Object.fromEntries(
+    ["A", "B", "C", "D", "F"].map((grade) => [
+      grade,
+      latest.filter((row) => row.grade === grade).length,
+    ])
+  );
+  const reasonFiles = {};
+  for (const row of latest)
+    for (const code of new Set(
+      row.reasons
+        .filter(({ impact }) => impact === "negative")
+        .map(({ code }) => code)
+    ))
+      reasonFiles[code] = (reasonFiles[code] ?? 0) + 1;
+  const commit = (
+    await run("git", ["rev-parse", "--short=7", "HEAD"], { cwd: root })
+  ).stdout.trim();
+  for (const row of runs.slice(-2)) {
+    assert.equal(row.scope, "all");
+    assert.equal(row.commit, commit);
+    assert.equal(row.files, latest.length);
+    assert.equal(
+      row.mean,
+      scores.reduce((sum, score) => sum + score, 0) / latest.length
+    );
+    assert.equal(row.median, (scores[5] + scores[6]) / 2);
+    assert.deepEqual(row.grades, grades);
+    assert.equal(
+      row.cleanFiles,
+      latest.filter(({ reasons }) =>
+        reasons.every(({ impact }) => impact !== "negative")
+      ).length
+    );
+    assert.equal(
+      row.cappedFiles,
+      latest.filter(({ gradeCappedBy }) => gradeCappedBy).length
+    );
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(row.reasons).map(([code, counts]) => [
+          code,
+          counts.files,
+        ])
+      ),
+      reasonFiles
+    );
+  }
+  return { pass: true };
+});
+
+const scaledFindings = {
+  "fire-event-usage": "interactions",
+  "regex-text-matcher": "queries",
+  "loose-payload": "payload-assertions",
+  "implementation-detail-assertions": "assertions",
+  "layout-coupled-selectors": "queries",
+  "test-id-queries": "queries",
+  "placeholder-queries": "queries",
+  "recorded-query-stability": "queries",
+  "presence-only-assertions": "blocks",
+  "weak-assertions-only": "blocks",
+  "visibility-assertions-only": "blocks",
+  "static-render-assertions": "blocks",
+  "hardcoded-fixture": "blocks",
+  "unverified-scenario": "blocks",
+  "generic-mock-call-assertions": "blocks",
+  "marker-placement-corrections": "assertions",
+};
+
+check(
+  "UI-2",
+  "Structured findings preserve rubric scores",
+  async ({ directory }) => {
+    const { root, runs } = await makeHistoryFixture(directory);
+    const expected = JSON.parse(
+      await readFile(
+        new URL(
+          "../tests/fixtures/history-app/grade-contract-v2.0.0.json",
+          import.meta.url
+        ),
+        "utf8"
+      )
+    );
+    const last = gradeResultSchema.parse(runs.at(-1).result);
+    const snapshots = await checkedJsonl(
+      join(root, ".taro/grades/snapshots.jsonl"),
+      gradeSnapshotRowSchema
+    );
+    const latest = new Map(snapshots.map((row) => [row.fileId, row]));
+    assert.equal(last.files.length, Object.keys(expected).length);
+    for (const file of last.files) {
+      const { overall, grade, gradeCappedBy, requiresReview, dimensions } =
+        file;
+      const reasons = file.reasons.map(
+        ({ code, dimension, impact, weight, severity }) => ({
+          code,
+          dimension,
+          impact,
+          weight,
+          severity,
+        })
+      );
+      const actual = createHash("sha256")
+        .update(
+          JSON.stringify({
+            overall,
+            grade,
+            gradeCappedBy,
+            requiresReview,
+            dimensions,
+            reasons,
+          })
+        )
+        .digest("hex");
+      assert.equal(
+        actual,
+        expected[file.testFile],
+        `Rubric output changed for ${file.testFile}`
+      );
+      const source = await readFile(join(root, file.testFile), "utf8");
+      const maxLine = source.trimEnd().split(/\r?\n/u).length;
+      for (const reason of latest.get(file.fileId).reasons) {
+        if (reason.impact !== "negative" || !scaledFindings[reason.code])
+          continue;
+        const label = `${file.testFile} ${reason.code}`;
+        assert.equal(reason.unit, scaledFindings[reason.code], label);
+        assert.ok(
+          reason.affected > 0 && reason.affected <= reason.total,
+          label
+        );
+        assert.equal(
+          reason.lines?.length,
+          Math.min(reason.affected, 20),
+          label
+        );
+        assert.ok(
+          reason.lines.every((line) => line >= 1 && line <= maxLine),
+          label
+        );
+      }
+    }
+    return { pass: true };
+  }
+);
+
+check(
+  "UI-3",
+  "Recoverable points reconcile to scores",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    const runs = await checkedJsonl(
+      join(root, ".taro/grades/runs.jsonl"),
+      gradeRunRowSchema
+    );
+    const { files } = await buildReportData(root);
+    const weights = {
+      queries: 0.25,
+      assertions: 0.3,
+      structure: 0.2,
+      boundaries: 0.25,
+    };
+    const pointsByCode = {};
+    for (const file of files) {
+      let expected = 0;
+      for (const reason of file.reasons) {
+        if (reason.impact !== "negative") continue;
+        const points = reason.weight * weights[reason.dimension];
+        expected += points;
+        pointsByCode[reason.code] = (pointsByCode[reason.code] ?? 0) + points;
+      }
+      assert.ok(Math.abs(expected - file.points) < 1e-9, file.testFile);
+      assert.ok(Math.abs(100 - file.overall - file.points) <= 1, file.testFile);
+    }
+    assert.equal(files.length, 12);
+    const patterns = runs.at(-1).reasons;
+    assert.deepEqual(
+      Object.keys(patterns).sort(),
+      Object.keys(pointsByCode).sort()
+    );
+    for (const [code, points] of Object.entries(pointsByCode))
+      assert.ok(Math.abs(patterns[code].points - points) < 1e-9, code);
+    return { pass: true };
+  }
+);
+
+check(
+  "UI-4",
+  "Source evidence, coverage and project identity",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    const store = join(root, ".taro");
+    await run(
+      "git",
+      [
+        "remote",
+        "add",
+        "origin",
+        "git@example.invalid:fixtures/history-app.git",
+      ],
+      { cwd: root }
+    );
+    const sampleCoverage = join(root, "coverage/coverage-final.json");
+    const override = join(directory, "istanbul.json");
+    const coverage = JSON.parse(await readFile(sampleCoverage, "utf8"));
+    for (const row of Object.values(coverage)) row.path = join(root, row.path);
+    await writeFile(override, JSON.stringify(coverage));
+    await runCli(root, "grade", "--all", "--coverage", override);
+    const runsPath = join(store, "grades/runs.jsonl");
+    const sourcesPath = join(store, "grades/sources.jsonl");
+    const runRow = (await checkedJsonl(runsPath, gradeRunRowSchema)).at(-1);
+    const sources = await checkedJsonl(sourcesPath, sourceRowSchema);
+    assert.deepEqual(
+      sources.filter((row) => !row.testFileIds.length).map(({ path }) => path),
+      ["src/format-label.ts", "src/is-complete.ts"]
+    );
+    assert.ok(
+      sources
+        .filter((row) => row.testFileIds.length)
+        .every(({ link }) => link === "name")
+    );
+    assert.equal(runRow.sourceFiles, 4);
+    assert.equal(runRow.sourceFilesWithoutTest, 2);
+    assert.equal(
+      runRow.sourceLines,
+      sources.reduce((sum, row) => sum + row.lines, 0)
+    );
+    let coveredLines = 0;
+    let coverable = 0;
+    for (const row of Object.values(coverage)) {
+      const statements = Object.entries(row.statementMap);
+      coverable += new Set(statements.map(([, value]) => value.start.line))
+        .size;
+      coveredLines += new Set(
+        statements
+          .filter(([id]) => row.s[id] > 0)
+          .map(([, value]) => value.start.line)
+      ).size;
+    }
+    assert.equal(runRow.coveredLines, coveredLines);
+    assert.equal(runRow.coverable, coverable);
+    const manifest = manifestSchema.parse(
+      JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+    );
+    assert.deepEqual(manifest.project, {
+      name: "taro-history-app",
+      root: ".",
+      repo: "example.invalid/fixtures/history-app",
+    });
+    assert.equal(manifest.files["grades/sources.jsonl"]?.schemaVersion, 1);
+    const files = await checkedJsonl(
+      join(store, "grades/files.jsonl"),
+      testFileRowSchema
+    );
+    let testLines = 0;
+    for (const file of files) {
+      const lines = (await readFile(join(root, file.testFile), "utf8"))
+        .split("\n")
+        .slice(0, -1).length;
+      assert.equal(file.lines, lines, file.testFile);
+      testLines += lines;
+      const { stdout } = await run(
+        "git",
+        [
+          "log",
+          "--no-renames",
+          "--diff-filter=A",
+          "--format=%aI",
+          "--",
+          file.testFile,
+        ],
+        { cwd: root }
+      );
+      assert.equal(file.createdAt, stdout.trim(), file.testFile);
+    }
+    assert.equal(runRow.testLines, testLines);
+    for (const source of sources) {
+      const { stdout } = await run(
+        "git",
+        ["log", "--since=90 days ago", "--format=%h", "--", source.path],
+        { cwd: root }
+      );
+      assert.equal(
+        source.churn90d,
+        stdout.trim().split("\n").filter(Boolean).length,
+        source.path
+      );
+    }
+    assert.equal(await findAbsoluteStatePath(store, [root, directory]), null);
+    await rm(sampleCoverage);
+    await runCli(root, "grade", "--all");
+    const noCoverage = (await checkedJsonl(runsPath, gradeRunRowSchema)).at(-1);
+    assert.equal(noCoverage.coveredLines, undefined);
+    assert.equal(noCoverage.coverable, undefined);
+    for (const row of await checkedJsonl(sourcesPath, sourceRowSchema)) {
+      assert.equal(row.coveredLines, undefined);
+      assert.equal(row.coverable, undefined);
+    }
+
+    const plain = join(directory, "without-git");
+    await cp(
+      new URL("../tests/fixtures/history-app/", import.meta.url),
+      plain,
+      { recursive: true }
+    );
+    await runCli(plain, "grade", "--all");
+    const plainStore = join(plain, ".taro");
+    const plainManifest = manifestSchema.parse(
+      JSON.parse(await readFile(join(plainStore, "manifest.json"), "utf8"))
+    );
+    assert.deepEqual(plainManifest.project, { name: "taro-history-app" });
+    assert.equal(
+      (
+        await checkedJsonl(
+          join(plainStore, "grades/runs.jsonl"),
+          gradeRunRowSchema
+        )
+      ).at(-1).commit,
+      null
+    );
+    assert.ok(
+      (
+        await checkedJsonl(
+          join(plainStore, "grades/files.jsonl"),
+          testFileRowSchema
+        )
+      ).every(({ createdAt }) => createdAt === undefined)
+    );
+    assert.ok(
+      (
+        await checkedJsonl(
+          join(plainStore, "grades/sources.jsonl"),
+          sourceRowSchema
+        )
+      ).every(({ churn90d }) => churn90d === undefined)
+    );
+    assert.equal(
+      await findAbsoluteStatePath(plainStore, [plain, directory]),
+      null
+    );
+    return { pass: true };
+  }
+);
+
+const catalogueExampleWrapper = `import "@testing-library/jest-dom/vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+function ProfileForm({ onSave }: { onSave?: (profile: { name: string }) => void }) {
+  const [saved, setSaved] = useState(false);
+  return <form>
+    <label htmlFor="name">Profile name</label>
+    <input id="name" placeholder="Profile name" defaultValue="Ada" />
+    <button type="button" data-testid="save" className="primary" onClick={() => {
+      onSave?.({ name: "Ada" });
+      setSaved(true);
+    }}>Save</button>
+    {saved && <p role="status">Profile saved</p>}
+  </form>;
+}
+describe("Profile form", () => {
+  it("verifies saving a profile", async () => {
+    __EXAMPLE__
+  });
+});
+`;
+
+check(
+  "UI-5",
+  "Catalogue examples agree with the grader",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    const history = (
+      await checkedJsonl(
+        join(root, ".taro/grades/runs.jsonl"),
+        gradeRunRowSchema
+      )
+    ).at(-1);
+    const mostCommon = Object.entries(history.reasons)
+      .sort(
+        ([aCode, a], [bCode, b]) =>
+          b.files - a.files || aCode.localeCompare(bCode)
+      )
+      .slice(0, 15);
+    for (const [code] of mostCommon)
+      assert.ok(REASON_CATALOG[code]?.example, code);
+
+    const examples = Object.entries(REASON_CATALOG).filter(
+      ([, reason]) => reason.example
+    );
+    assert.ok(
+      examples.length >= 15,
+      `Expected at least 15 catalogue examples, saw ${examples.length}`
+    );
+    const exampleProject = join(directory, "examples");
+    await mkdir(exampleProject);
+    await writeFile(
+      join(exampleProject, "package.json"),
+      '{"name":"catalogue-examples","private":true}\n'
+    );
+    for (const [code, { example }] of examples) {
+      for (const [variant, snippet] of Object.entries(example)) {
+        await writeFile(
+          join(exampleProject, `${code}-${variant}.test.tsx`),
+          catalogueExampleWrapper.replace("__EXAMPLE__", () =>
+            snippet.replaceAll("\n", "\n    ")
+          )
+        );
+      }
+    }
+    const { stdout } = await runCli(
+      exampleProject,
+      "grade",
+      "--all",
+      "--no-write",
+      "--format",
+      "json"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const byName = new Map(files.map((file) => [file.testFile, file]));
+    function negativeCodes(code, variant) {
+      const name = `${code}-${variant}.test.tsx`;
+      const file = byName.get(name);
+      assert.ok(file, `The grader did not recognize ${name}`);
+      return file.reasons
+        .filter(({ impact }) => impact === "negative")
+        .map(({ code }) => code);
+    }
+
+    assert.equal(files.length, examples.length * 2);
+    for (const [code] of examples) {
+      assert.ok(
+        negativeCodes(code, "bad").includes(code),
+        `Bad example missed ${code}`
+      );
+      assert.deepEqual(
+        negativeCodes(code, "good"),
+        [],
+        `Good example for ${code} has deductions`
+      );
+    }
+    return { pass: true };
+  }
+);
+
+const rulesStart = "<!-- taro:rules:start -->";
+const rulesEnd = "<!-- taro:rules:end -->";
+
+function rulesBody(contents) {
+  return contents
+    .slice(
+      contents.indexOf(rulesStart) + rulesStart.length,
+      contents.indexOf(rulesEnd)
+    )
+    .trim();
+}
+
+function expectedRuleSection(code, runRow) {
+  const { title, fix, example } = REASON_CATALOG[code];
+  const affected = runRow.reasons[code]?.files ?? 0;
+  return [
+    `### ${title}`,
+    `Found in ${affected} of ${runRow.files} test files (${((100 * affected) / runRow.files).toFixed(1)}%), measured on ${runRow.createdAt.slice(0, 10)}`,
+    fix,
+    ...(example
+      ? [
+          "Bad",
+          "```tsx\n" + example.bad + "\n```",
+          "Good",
+          "```tsx\n" + example.good + "\n```",
+        ]
+      : []),
+  ].join("\n\n");
+}
+
+check("UI-6", "Managed rules and measured effect", async ({ directory }) => {
+  const { root } = await makeHistoryFixture(directory);
+  const store = join(root, ".taro");
+  const agents = join(root, "AGENTS.md");
+  const claude = join(root, "CLAUDE.md");
+  const historyPath = join(store, "grades/rules.jsonl");
+
+  await cp(
+    join(root, "src/ProfileForm.test.tsx"),
+    join(root, "src/untracked.test.tsx")
+  );
+  await runCli(root, "grade", "--all");
+  const report = await buildReportData(root);
+  const initialChanges = await checkedJsonl(historyPath, ruleChangeSchema);
+  const files = await checkedJsonl(
+    join(store, "grades/files.jsonl"),
+    testFileRowSchema
+  );
+  const live = new Set(report.files.map(({ fileId }) => fileId));
+  const snapshots = await checkedJsonl(
+    join(store, "grades/snapshots.jsonl"),
+    gradeSnapshotRowSchema
+  );
+  const latest = new Map(snapshots.map((row) => [row.fileId, row]));
+  assert.ok(report.ruleEffects.some(({ code }) => code === "fire-event-usage"));
+  for (const effect of report.ruleEffects) {
+    const event = initialChanges.find(
+      (row) => row.code === effect.code && row.action === "add"
+    );
+    assert.equal(effect.at, event.at);
+    const dated = files.filter(
+      (file) => live.has(file.fileId) && file.createdAt
+    );
+    const before = dated.filter(
+      ({ createdAt }) => Date.parse(createdAt) < Date.parse(event.at)
+    );
+    const since = dated.filter(
+      ({ createdAt }) => Date.parse(createdAt) >= Date.parse(event.at)
+    );
+    const count = (selected) =>
+      selected.filter(({ fileId }) =>
+        latest
+          .get(fileId)
+          .reasons.some(
+            (reason) =>
+              reason.code === effect.code && reason.impact === "negative"
+          )
+      ).length;
+    const cohort = (selected) => ({
+      files: selected.length,
+      affected: count(selected),
+      share: selected.length ? count(selected) / selected.length : null,
+    });
+    assert.deepEqual(effect.before, cohort(before));
+    assert.deepEqual(effect.since, cohort(since));
+    assert.equal(effect.verdict, "too-early");
+    assert.equal(effect.excludedWithoutCreationDate, 1);
+  }
+
+  const prefix = "# Keep guidance 📝\r\n\r\n";
+  const suffix = "\r\n\r\nKeep this tail without a final newline.";
+  await writeFile(
+    claude,
+    prefix + rulesStart + "\r\nold\r\n" + rulesEnd + suffix
+  );
+  const code = "placeholder-queries";
+  const args = ["rules", "--top", "1"];
+  await runCli(root, ...args, "--add", code);
+  const managedAgents = await readFile(agents, "utf8");
+  const managedClaude = await readFile(claude, "utf8");
+  const managedHistory = await readFile(historyPath, "utf8");
+  assert.ok(managedClaude.startsWith(prefix + rulesStart));
+  assert.ok(managedClaude.endsWith(rulesEnd + suffix));
+  assert.equal(
+    rulesBody(managedAgents),
+    rulesBody(managedClaude).replaceAll("\r\n", "\n")
+  );
+  assert.ok(managedAgents.startsWith("# Test guidance\n" + rulesStart));
+
+  const runRow = (
+    await checkedJsonl(join(store, "grades/runs.jsonl"), gradeRunRowSchema)
+  ).at(-1);
+  const [top] = Object.entries(runRow.reasons).sort(
+    ([aCode, a], [bCode, b]) =>
+      b.points - a.points || aCode.localeCompare(bCode)
+  )[0];
+  const originalCodes = [...new Set([top, "fire-event-usage", code])];
+  const sections = originalCodes.map((selected) =>
+    expectedRuleSection(selected, runRow)
+  );
+  assert.equal(rulesBody(managedAgents), sections.join("\n\n"));
+
+  await runCli(root, ...args, "--add", code);
+  assert.equal(await readFile(agents, "utf8"), managedAgents);
+  assert.equal(await readFile(claude, "utf8"), managedClaude);
+  assert.equal(await readFile(historyPath, "utf8"), managedHistory);
+  assert.equal((await runCliWithStatus(root, ...args, "--check")).code, 0);
+
+  const dry = await runCli(root, ...args, "--remove", code, "--dry-run");
+  const expectedRemoved = sections.slice(0, -1).join("\n\n");
+  assert.equal(rulesBody(dry.stdout), expectedRemoved);
+  assert.equal(await readFile(agents, "utf8"), managedAgents);
+  assert.equal(await readFile(claude, "utf8"), managedClaude);
+  assert.equal(await readFile(historyPath, "utf8"), managedHistory);
+
+  await runCli(root, ...args, "--remove", code);
+  const updated = await readFile(agents, "utf8");
+  assert.equal(rulesBody(updated), expectedRemoved);
+  assert.equal(
+    rulesBody(await readFile(claude, "utf8")).replaceAll("\r\n", "\n"),
+    expectedRemoved
+  );
+  const updatedHistory = await checkedJsonl(historyPath, ruleChangeSchema);
+  assert.deepEqual(updatedHistory.at(-1), {
+    code,
+    action: "remove",
+    at: updatedHistory.at(-1).at,
+    commit: runRow.commit,
+  });
+  const manifest = manifestSchema.parse(
+    JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+  );
+  assert.equal(manifest.files["grades/rules.jsonl"]?.schemaVersion, 1);
+  await writeFile(
+    agents,
+    updated.replace(rulesEnd, "Manual change\n" + rulesEnd)
+  );
+  assert.equal((await runCliWithStatus(root, ...args, "--check")).code, 1);
+  await rm(claude);
+  await runCli(root, ...args);
+  await assert.rejects(() => readFile(claude), { code: "ENOENT" });
+  await runCli(root, ...args, "--create");
+  assert.equal(rulesBody(await readFile(claude, "utf8")), expectedRemoved);
+  return { pass: true };
+});
+
+const only = process.argv[2];
+if (only && !stories.some(([id]) => id === only))
+  throw new Error(`Unknown audit ID: ${only}`);
 for (const [id, storyName, phase] of stories) {
+  if (only && id !== only) continue;
   const entry = checks.get(id);
   if (!entry) {
     if (phase === null || phase > completedPhase) {

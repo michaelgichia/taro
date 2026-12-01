@@ -44,3 +44,15 @@ The README quick start printed its first score after 1.11 seconds and finished g
 ## Clean Node 18 install
 
 The locally packed candidate passed `npm install --engine-strict` with an empty npm cache on Node 18.20.8 and npm 10.8.2 (macOS ARM64). The standalone install resolved 28 packages. In a separate fresh sample app, the installed CLI migrated the synthetic legacy state, graded two RTL files, produced an offline report, and ran `init` and `refresh`. All seven internal commands loaded via `--help`. The package contained no compiled learner or orchestrator files, and the installed dependency trees contained neither SQLite nor `ts-morph`.
+
+## Evidence phases
+
+| Audit | Result | Failure confirmed before restoring |
+| --- | --- | --- |
+| UI-0 | PASS | Limiting the fixture to three commits and grade invocations emitted `FAIL UI-0` with ten test files and three snapshot dates. |
+| UI-1 | PASS | Adding one to the recorded file count emitted `FAIL UI-1` when the audit compared the run with the snapshots. |
+| UI-2 | PASS | Setting affected counts above their denominators emitted `FAIL UI-2`. All 12 score projections matched hashes captured with the 2.0.0 CLI. |
+| UI-3 | PASS | Using undimensioned reason weights emitted `FAIL UI-3`. The largest fixture difference between recoverable points and rounded overall loss was 0.4286 points against a 1-point limit. |
+| UI-4 | PASS | Zeroing Istanbul hits emitted `FAIL UI-4`. The fixture has 4 covered lines out of 7 coverable lines and 2 unlinked sources. The no-coverage and no-Git probes also passed. |
+| UI-5 | PASS | Replacing the good fireEvent example with its bad counterpart emitted `FAIL UI-5`. All 15 original pairs passed across 30 independently graded test files. |
+| UI-6 | PASS | Dropping the original bytes before the managed block emitted `FAIL UI-6`. The restored command preserved both files, removed exactly one rule, detected a stale block, and matched independently counted rule cohorts. |

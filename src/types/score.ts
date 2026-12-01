@@ -1,3 +1,4 @@
+import type { FindingScope } from "#core/finding-scope.ts";
 import type { ExistingTestGradeResult } from "#types/existing-test-grade.ts";
 import type {
   TaroBoundaryGuardrailReason,
@@ -68,7 +69,7 @@ export interface ScoreSignals {
   hasStandaloneUtilityDescribe: boolean;
 }
 
-export interface ScoreReason {
+export interface ScoreReason extends Partial<FindingScope> {
   code: string;
   dimension: keyof ScoreDimensions;
   impact: "positive" | "negative" | "neutral";

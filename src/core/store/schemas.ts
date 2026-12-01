@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { findingScopeSchema } from "#core/finding-scope.ts";
 import {
   packageProfileSchema,
   taroStateSchema,
@@ -9,6 +10,9 @@ export const STORE_SCHEMA_VERSION = 3;
 export const STORE_FILE_VERSIONS = {
   testFiles: 1,
   snapshots: 1,
+  runs: 1,
+  rules: 1,
+  sources: 1,
   baseline: 1,
   profile: 1,
   scanCache: 1,
@@ -39,7 +43,19 @@ const source = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none"), path: z.null() }),
 ]);
 
+const count = z.number().int().nonnegative();
+
+export const projectIdentitySchema = z.object({
+  name: z.string().min(1),
+  repo: z
+    .string()
+    .regex(/^[^/\s]+\/[^\s]+$/u)
+    .optional(),
+  root: packageRelativePathSchema.optional(),
+});
+
 export const manifestSchema = z.object({
+  project: projectIdentitySchema.optional(),
   schemaVersion: z.literal(STORE_SCHEMA_VERSION),
   taroVersion: z.string(),
   rubricVersion,
@@ -52,6 +68,15 @@ export const manifestSchema = z.object({
     "grades/snapshots.jsonl": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.snapshots),
     }),
+    "grades/rules.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.rules) })
+      .optional(),
+    "grades/runs.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.runs) })
+      .optional(),
+    "grades/sources.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.sources) })
+      .optional(),
     "grades/baseline.json": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.baseline),
     }),
@@ -68,6 +93,8 @@ export const testFileRowSchema = z.object({
   testFile: testPath,
   source,
   firstGradedAt: z.string(),
+  lines: count.optional(),
+  createdAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const gradeDimensionsSchema = z.object({
@@ -78,6 +105,7 @@ export const gradeDimensionsSchema = z.object({
 });
 
 export const snapshotReasonSchema = z.object({
+  ...findingScopeSchema.partial().shape,
   code: z.string(),
   dimension: gradeDimensionsSchema.keyof(),
   impact: z.enum(["positive", "negative", "neutral"]),
@@ -104,6 +132,62 @@ export const gradeSnapshotRowSchema = z.object({
   dimensions: gradeDimensionsSchema,
   reasons: z.array(snapshotReasonSchema),
 });
+
+export const runSizeSchema = z.object({
+  sourceLines: count.optional(),
+  testLines: count.optional(),
+  coveredLines: count.optional(),
+  coverable: count.optional(),
+  sourceFiles: count.optional(),
+  sourceFilesWithoutTest: count.optional(),
+});
+
+export const sourceRowSchema = z.object({
+  schemaVersion: z.literal(STORE_FILE_VERSIONS.sources),
+  path: testPath,
+  lines: count,
+  coveredLines: count.optional(),
+  coverable: count.optional(),
+  testFileIds: z.array(fileId),
+  link: z.enum(["declared", "name"]).optional(),
+  churn90d: count.optional(),
+});
+export type SourceRow = z.infer<typeof sourceRowSchema>;
+
+const shortCommit = z
+  .string()
+  .regex(/^[a-f0-9]{7,64}$/u)
+  .nullable();
+export const ruleChangeSchema = z.object({
+  code: z.string().min(1),
+  action: z.enum(["add", "remove"]),
+  at: z.string().datetime(),
+  commit: shortCommit,
+  automatic: z.literal(true).optional(),
+});
+export type RuleChange = z.infer<typeof ruleChangeSchema>;
+
+export const gradeRunRowSchema = z.object({
+  schemaVersion: z.literal(STORE_FILE_VERSIONS.runs),
+  runId: z.string().uuid(),
+  createdAt: z.string().datetime(),
+  taroVersion: z.string(),
+  rubricVersion,
+  commit: shortCommit,
+  scope: z.enum(["all", "changed", "paths"]),
+  ...runSizeSchema.shape,
+  files: count,
+  mean: score.nullable(),
+  median: score.nullable(),
+  grades: z.object({ A: count, B: count, C: count, D: count, F: count }),
+  cleanFiles: count,
+  cappedFiles: count,
+  reasons: z.record(
+    z.object({ files: count, points: z.number().finite().nonnegative() })
+  ),
+});
+
+export type GradeRunRow = z.infer<typeof gradeRunRowSchema>;
 
 export const baselineSchema = z.object({
   schemaVersion: z.literal(STORE_FILE_VERSIONS.baseline),

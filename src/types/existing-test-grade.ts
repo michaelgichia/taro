@@ -1,3 +1,5 @@
+import type { FindingScope } from "#core/finding-scope.ts";
+
 export type ExistingTestGradeLetter = "A" | "B" | "C" | "D" | "F";
 
 export interface ExistingTestGradeDimensions {
@@ -8,7 +10,7 @@ export interface ExistingTestGradeDimensions {
   maintainability: number;
 }
 
-export interface ExistingTestGradeReason {
+export interface ExistingTestGradeReason extends Partial<FindingScope> {
   code: string;
   dimension: keyof ExistingTestGradeDimensions;
   impact: "positive" | "negative";

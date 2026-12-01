@@ -17,6 +17,7 @@ export type GradeOptions = {
   force: boolean;
   format: "text" | "json" | "markdown";
   output?: string;
+  coverage?: string;
   write: boolean;
   concurrency: number;
 };
@@ -68,6 +69,7 @@ function parseGradeOptions(paths: string[], flags: GradeFlags): GradeOptions {
     force: Boolean(flags.force),
     format,
     output: flags.output,
+    coverage: flags.coverage,
     write: flags.write,
     concurrency,
   };
@@ -100,7 +102,11 @@ export function createPublicGradeCommand(
       "text"
     )
     .option("--output <file>", "Write the formatted result to this file")
-    .option("--no-write", "Skip writing grade snapshots")
+    .option(
+      "--coverage <path>",
+      "Read Istanbul coverage for a writing --all run"
+    )
+    .option("--no-write", "Skip writing grade snapshots and run history")
     .option(
       "--concurrency <n>",
       "Maximum concurrent grading tasks",

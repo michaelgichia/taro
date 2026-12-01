@@ -29,6 +29,7 @@ export async function upsertTestFiles(
     byId.set(
       row.fileId,
       testFileRowSchema.parse({
+        ...existing,
         ...row,
         firstGradedAt:
           existing && existing.firstGradedAt < row.firstGradedAt
