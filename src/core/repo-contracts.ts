@@ -51,7 +51,7 @@ const ISSUE_MESSAGES: Record<RepoContractIssueCode, string> = {
   "dynamic-prop-shape-dispatcher":
     "Avoid dispatching next/dynamic mocks by prop shape - use module-identity placeholders or per-module mocks instead of guessing the child from props.",
   "duplicate-const-source":
-    "Avoid duplicate constant declarations in a generated test - keep one source of truth for shared IDs, roles, and labels.",
+    "Declare each constant once so shared IDs, roles, and labels have one source of truth.",
   "overloaded-hoisted-state":
     "Avoid a single vi.hoisted state bag doing constants, spies, mutable query state, and reset helpers at once - split those concerns into separate sections.",
 };

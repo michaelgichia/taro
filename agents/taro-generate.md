@@ -48,7 +48,7 @@ Read only the files that apply to the current problem:
 - `references/assertion-markers.md` for converting semantic `dblClick` checkpoints into explicit assertions
 - `references/entry-path-fidelity.md` when deciding parent trigger flow versus direct dialog/form harnesses
 - `references/component-targeting.md` when generating from a resolved component target or when prop/setup intent is unclear
-- `references/conventions-schema.md` when interpreting `.taro/state.json`, `.taro/overrides.json`, or convention drift
+- `references/conventions-schema.md` when interpreting the package profile, scan cache, `.taro/overrides.json`, or convention drift
 - `references/mock-store.md` when deciding fixture reuse or persistent mock storage
 - `references/quality-scoring.md` when explaining score changes, grade drops, or blocker priorities
 - `references/verification-gate.md` when deciding whether generated output is acceptable to hand off
@@ -152,7 +152,7 @@ Read these references when interpreting output quality:
 Minimum reporting standard after generation:
 
 - generated file path
-- resolved package root and package-owned `.taro/state.json` path
+- resolved package root and package-owned `.taro/manifest.json` path
 - score and grade
 - whether manual review is still required
 - top blockers

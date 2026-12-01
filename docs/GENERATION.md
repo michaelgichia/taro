@@ -1,6 +1,6 @@
 # How tr Decides What to Write
 
-When the same recording produces a different test in two different repos — or when generation suddenly switches style after a new sibling test is added — the behavior looks like nondeterminism. It isn't. The output is a deterministic function of (a) the recording, (b) what's currently in the repo, and (c) what `.taro/state.json` has learned from past tests. This document explains that function, so a contributor reading a generated test can reason about _why it looks the way it does_ and trace any surprise back to a specific input.
+When the same recording produces a different test in two different repos — or when generation suddenly switches style after a new sibling test is added — the behavior looks like nondeterminism. It isn't. The output is a deterministic function of (a) the recording, (b) what's currently in the repo, and (c) what `.taro/` has learned from past tests. This document explains that function, so a contributor reading a generated test can reason about _why it looks the way it does_ and trace any surprise back to a specific input.
 
 For the strict module-order contract (which file runs in which stage), see [`PIPELINE.md`](./PIPELINE.md). This document layers two things on top of that contract: what evidence each stage consumes, and the disproportionate role past tests play in shaping the output.
 
@@ -10,7 +10,7 @@ For the strict module-order contract (which file runs in which stage), see [`PIP
 
 **1. Intake.** Validate the Testing Library Recorder `.js` export, parse it via AST (not regex), normalize it into Taro's JS baseline. Produces a parsed, normalized recording.
 
-**2. State bootstrap.** Load `.taro/state.json`, layer `.taro/overrides.json` on top, resolve auth inputs. Produces the bootstrapped state, a candidate package profile, the override policy, and the runtime auth config. Every downstream stage reads from this.
+**2. State bootstrap.** Load `.taro/`, layer `.taro/overrides.json` on top, resolve auth inputs. Produces the bootstrapped state, a candidate package profile, the override policy, and the runtime auth config. Every downstream stage reads from this.
 
 **3. Visual preflight.** If the recording has a URL, drive Playwright to the recorded page _before_ the repo is searched. Confirms landmarks, recovers from auth walls, captures a starting-point or auth-checkpoint screenshot. Without this stage, repo grounding would search against the recording's intent alone — Playwright proves that intent against the live DOM and discards selector candidates that don't survive the round trip.
 
@@ -41,30 +41,22 @@ Five evidence sources feed Emission. They are layered — later sources refine o
 | The recording | User-level intent: clicks, types, navigation, semantic `dblClick` assertion checkpoints, ordered selector chains | `.js` recorder export → `ParsedStep` → `InteractionIntent` |
 | Visual preflight | Live confirmation that the recorded page rendered; live role/label/text evidence; selector validation before the generator trusts them | `src/core/resolver.ts`; screenshots in `.taro/` |
 | Repo grounding | Which file owns this flow; its real props and collaborators; sibling tests that already exist; mocks they use | `src/core/semantic-marker-enrichment.ts`; ranked context matches |
-| Learned package conventions | Import style, runner, folder pattern, file extension, render helpers actually used in this package, provider wrappers, repeated mock targets, shared mock factories | `.taro/state.json` → `packages.<packagePath>` |
+| Learned package conventions | Import style, runner, folder pattern, file extension, render helpers actually used in this package, provider wrappers, repeated mock targets, shared mock factories | `.taro/` → `packages.<packagePath>` |
 | Explicit overrides | User corrections that take priority over learned conventions for one run | `.taro/overrides.json` |
 
 ## Past tests as the dominant signal
 
-Of the five sources above, past tests are the heaviest weight on the output. The recording determines _what_ the test asserts; past tests determine _how it's written_. This section is the largest in the document because the past-test learning subsystem is the part most likely to surprise a reader — it's invisible behavior driven by files (`.taro/state.json`, SQLite) that look like opaque state.
+Of the five sources above, past tests are the heaviest weight on the output. The recording determines _what_ the test asserts; past tests determine _how it's written_. This section is the largest in the document because the past-test learning subsystem is the part most likely to surprise a reader — it's invisible behavior driven by the package profile and local scan cache.
 
 There are three distinct learning paths, and they feed different stages.
 
 ### Convention learning
 
-`src/learner/` walks every existing test file in the repo and ASTs it. From that walk it derives `TestConvention` records covering:
-
-- **Import style** — ESM vs CJS, named vs default, the path aliases this project actually uses
-- **Matcher preferences** — does the codebase reach for `toHaveTextContent` or `toHaveProperty('textContent', ...)`; `toBeInTheDocument` or `toBeTruthy`
-- **Query preferences** — which RTL queries dominate; whether `findByRole` is preferred over `getByRole` + `waitFor`
-- **Naming patterns** — `describe` title style, `it` title style, file-naming pattern (`*.test.tsx` vs `*.spec.tsx`)
-- **Structure conventions** — one `describe` per file or nested; `beforeEach` setup or per-test setup; helper naming (`setup`, `build*`, `render*`)
-
-Conventions persist in SQLite for fast lookup across runs. The result: if your existing tests prefer `findByRole` for async work, new generations match that — even though "use `findByRole`" is nowhere in Taro's own code.
+Taro scans existing tests during initialization, refresh, and generation bootstrap. The scanner records import and mock styles, render helpers, provider wrappers, fixture roots, and evidence from nearby tests. High-quality stored grades give the corresponding examples more influence when the package profile is refreshed.
 
 ### Package profile learning
 
-For each package (monorepo-aware), `.taro/state.json` stores observed concrete artifacts under `packages.<packagePath>`:
+Taro records package signals in `.taro/profile/packages.json` and writes detailed boundary evidence to `.taro/cache/scan/`. Together they describe artifacts such as:
 
 ```jsonc
 {
@@ -85,7 +77,7 @@ When confidence is low, the generator falls back deterministically (typically to
 
 Beyond convention learning, Taro grades every existing test using a richer regex+AST scorer (`src/core/existing-test-grader.ts`) than the standard quality gates. It counts strong vs presence assertions, role/label/text/test-id query counts, shared-mock-import patterns, passthrough `vi.mock` patterns, render-helper imports, setup-helper detection, `beforeEach` and mock-reset detection, and `BASE_PROPS`/`DEFAULT_PROPS` constants.
 
-Each grade lands in `.taro/state.json` under `gradedTests` (and under `generatedTests` for tests Taro authored). The history is used three ways:
+Each grade lands in `.taro/` under `gradedTests` (and under `generatedTests` for tests Taro authored). The history is used three ways:
 
 - **High-graded tests become exemplars.** When the generator needs a pattern for "how does this package handle async form submission?" it pulls the highest-graded sibling test for that component family and mirrors its shape.
 - **Low-graded tests become warnings.** Patterns that appear _only_ in low-graded tests get deprioritized. The generator won't propagate a smell just because the smell is already in the repo.
@@ -98,7 +90,7 @@ This is the table that lets you trace a behavior back to a stage when something 
 | Source | Enters at | Used by |
 | --- | --- | --- |
 | Recording (intent) | Stage 1 (Intake) | Stages 3, 4, 6, 7, 8 |
-| `.taro/state.json` (state, conventions, ledgers) | Stage 2 (State bootstrap) | Every downstream stage |
+| `.taro/` (state, conventions, ledgers) | Stage 2 (State bootstrap) | Every downstream stage |
 | `.taro/overrides.json` | Stage 2 (State bootstrap) | Stages 5, 7, 8 |
 | Playwright DOM | Stage 3 (Visual preflight) | Stages 4, 7 |
 | Repo file matches | Stage 4 (Repo grounding) | Stages 5, 6, 7, 8 |
@@ -112,7 +104,7 @@ If a generation picked the wrong render helper, the answer is in Stage 5 or 7 �
 
 Taro's output looks deterministic from the inside (it is) and stochastic from the outside (until you know the inputs). Without a single document mapping evidence sources to pipeline stages, three failure modes are common:
 
-- A contributor "fixes" generation behavior by patching the generator when the real fix is to refresh `.taro/state.json` or correct a convention.
+- A contributor "fixes" generation behavior by patching the generator when the real fix is to refresh `.taro/` or correct a convention.
 - A user sees the generator change its style after one new test lands in the repo and assumes Taro is broken.
 - A reviewer of a generation-stage change can't tell which downstream stages still hold the invariants the old code relied on.
 

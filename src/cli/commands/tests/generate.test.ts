@@ -516,7 +516,7 @@ describe("createGenerateCommand", () => {
     );
     expect(result.logs).toContain("State profile: package=.");
     expect(result.logs).toContain("[taro] ✓ post-write verified");
-    expect(result.logs).toContain("Updated .taro/state.json for package .");
+    expect(result.logs).toContain("Updated .taro/grades/ for package .");
     expect(result.logs).toContain("Created:");
     expect(result.logs).toContain("sample/FeatureFlow.test.tsx");
     expect(written).toContain("import FeatureFlow from './FeatureFlow'");
@@ -2105,7 +2105,8 @@ test('Example flow', async () => {
     const existingTest = `
 describe('Example flow', () => {
   it('covers the full example flow', async () => {
-    render(<FeatureFlow />)
+    const { container } = render(<FeatureFlow />)
+    container.querySelector('form')
     await user.click(screen.getByRole('button', { name: 'Open Example Flow' }))
     await user.type(screen.getByRole('textbox', { name: 'Customer Reference' }), 'ABC-123')
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -2200,7 +2201,10 @@ describe('Example flow', () => {
     );
 
     expect(result.exitCode).toBe(2);
-    expect(result.errors).toContain("File not found or not accessible");
+    expect(result.errors).toBe("");
+    expect(result.logs.match(/^Error: .+$/gmu)).toEqual([
+      expect.stringContaining("File not found or not accessible: "),
+    ]);
   });
 
   it("exits with code 2 when the recording file cannot be parsed", async () => {
@@ -2229,7 +2233,7 @@ describe('Example flow', () => {
     void loadInputMock;
   });
 
-  it("logs bootstrapped state message when .taro/state.json does not exist yet", async () => {
+  it("logs bootstrapped state message when the Taro manifest does not exist yet", async () => {
     const fixture = await createRecordingFixture("bootstrap-state");
 
     const result = await runGenerate(
@@ -2239,7 +2243,7 @@ describe('Example flow', () => {
 
     expect(result.thrown).toBeUndefined();
     expect(result.logs).toContain(
-      "Bootstrapped .taro/state.json from current repo tests."
+      "Bootstrapped .taro/ from current repo tests."
     );
   });
 
@@ -2830,7 +2834,7 @@ describe('Example flow', () => {
 
     expect(result.thrown).toBeUndefined();
     expect(result.warnings).toContain(
-      "Visual auth: storageState was saved, but persisting it in .taro/state.json failed."
+      "Visual auth: storageState was saved, but persisting it in .taro/profile/packages.json failed."
     );
   });
 

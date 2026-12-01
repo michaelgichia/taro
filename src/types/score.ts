@@ -3,6 +3,7 @@ import type {
   TaroBoundaryGuardrailReason,
   TaroBoundaryKind,
 } from "#types/state.ts";
+import type { GradeDimensions } from "#types/store.ts";
 
 export type ScoreGradeLetter = "A" | "B" | "C" | "D" | "F";
 
@@ -70,10 +71,10 @@ export interface ScoreSignals {
 export interface ScoreReason {
   code: string;
   dimension: keyof ScoreDimensions;
-  impact: "positive" | "negative";
+  impact: "positive" | "negative" | "neutral";
   weight: number;
   message: string;
-  severity?: "advisory" | "blocker";
+  severity?: "advisory" | "blocker" | "info";
 }
 
 export interface MarkerCoverageTotals {
@@ -111,6 +112,7 @@ export interface GenerationScoreResult {
   reasons: ScoreReason[];
   blockers: string[];
   requiresReview: boolean;
+  repoContractIssueCount?: number;
   markerCoverage: MarkerCoverageTotals;
   markerDiagnostics: MarkerReviewDiagnostics;
   markerQualityGate: MarkerQualityGateState;
@@ -133,6 +135,8 @@ export interface ScoreResult {
   requiresReview: boolean;
   blockers: string[];
   families: ScoreFamilies;
+  rubricDimensions: GradeDimensions;
+  evidence: "recording" | "code-only";
   // Compatibility mirrors for generation-family reporting code.
   dimensions: ScoreDimensions;
   signals: ScoreSignals;

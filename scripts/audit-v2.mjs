@@ -1,0 +1,1586 @@
+import { execFile } from "node:child_process";
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+import { chromium } from "playwright";
+import { parse as parseYaml } from "yaml";
+
+import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
+import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
+import { requiresReview } from "../dist/core/review-policy.js";
+import { appendGeneratedTestRecord } from "../dist/core/state.js";
+import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
+import { reportDataSchema } from "../dist/report/build-data.js";
+import {
+  BENCHMARK_BUDGET_SECONDS,
+  BENCHMARK_FILES,
+  interruptGradeDuringBenchmark,
+  measureGradeBenchmark,
+  prepareGradeBenchmark,
+} from "./bench-grade.mjs";
+
+const completedPhase = 7;
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+const sampleApp = new URL("../tests/fixtures/sample-app/", import.meta.url);
+const rubricFixtures = new URL("../tests/fixtures/rubric/", import.meta.url);
+const cli = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const run = promisify(execFile);
+const stories = [
+  ["BUG-R1", "Relative paths and portable scores", 1],
+  ["BUG-R16", "CLI version matches package version", 1],
+  ["1.1", "Single overall score", 3],
+  ["1.2", "No Recorder penalty", 3],
+  ["1.3", "Selective review flag", 3],
+  ["1.4", "Rubric version in score history", 3],
+  ["1.5", "Every deduction has a reason", 3],
+  ["2.1", "Grade history separate from scan cache", 2],
+  ["2.2", "Package-relative paths", 2],
+  ["2.3", "Automatic state migration with backup", 2],
+  ["3.1", "Grade the whole suite", 4],
+  ["3.2", "Score ratchet", 4],
+  ["3.3", "Exclude files from grading", 4],
+  ["4.1", "Grade changed tests in CI", 5],
+  ["4.2", "Sticky PR comment", 5],
+  ["4.3", "Example CI workflow", 5],
+  ["CI-GATE", "Required workflow checks", 5],
+  ["5.1", "Report overview", 6],
+  ["5.2", "Report worklist", 6],
+  ["5.3", "Report file detail", 6],
+  ["5.4", "Report ungraded files", 6],
+  ["6.1", "README leads with grading", 7],
+  ["6.2", "Migration guide", 7],
+  ["6.3", "Recorder decision recorded", null],
+];
+const checks = new Map();
+
+function copySampleApp(destination) {
+  return cp(sampleApp, destination, {
+    recursive: true,
+    filter: (path) => basename(path) !== ".taro",
+  });
+}
+
+function check(id, name, verify) {
+  if (!stories.some(([storyId]) => storyId === id) || checks.has(id)) {
+    throw new Error(`Unknown or duplicate audit story: ${id}`);
+  }
+  checks.set(id, { name, verify });
+}
+
+async function findAbsoluteStatePath(directory, forbiddenPaths) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      const nested = await findAbsoluteStatePath(path, forbiddenPaths);
+      if (nested) return nested;
+    } else if (entry.isFile()) {
+      const content = await readFile(path, "utf8");
+      if (!/\.jsonl?$/u.test(entry.name)) {
+        if (forbiddenPaths.some((forbidden) => content.includes(forbidden)))
+          return path;
+        continue;
+      }
+      const pending = (
+        entry.name.endsWith(".jsonl")
+          ? content.trim().split("\n").filter(Boolean)
+          : [content]
+      ).map((line) => JSON.parse(line));
+      while (pending.length > 0) {
+        const value = pending.pop();
+        if (typeof value === "string") {
+          if (
+            /^(?:\/|[a-z]:[\\/])/i.test(value) ||
+            forbiddenPaths.some((forbidden) => value.includes(forbidden))
+          ) {
+            return path;
+          }
+        } else if (value && typeof value === "object") {
+          pending.push(...Object.values(value));
+        }
+      }
+    }
+  }
+  return null;
+}
+
+async function runCli(root, ...args) {
+  return run(process.execPath, [cli, ...args], {
+    cwd: root,
+    env: { ...process.env, NO_COLOR: "1" },
+    maxBuffer: 32 * 1024 * 1024,
+  });
+}
+
+function parseSingleScore(result) {
+  return (result.stdout + result.stderr).match(/Score: (\d+)\/100/)?.[1];
+}
+
+async function scoreRubricFixtures() {
+  const names = (await readdir(rubricFixtures)).filter((name) =>
+    name.endsWith(".test.tsx")
+  );
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (file) => {
+        const code = await readFile(new URL(file, rubricFixtures), "utf8");
+        return [
+          file.replace(".test.tsx", ""),
+          scoreTestQuality(code, { queryEvidencePolicy: "code-only" }),
+        ];
+      })
+    )
+  );
+}
+
+async function* runtimeSourceFiles(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory() && entry.name !== "tests")
+      yield* runtimeSourceFiles(path);
+    if (
+      entry.isFile() &&
+      entry.name.endsWith(".ts") &&
+      !entry.name.endsWith(".test.ts")
+    )
+      yield path;
+  }
+}
+
+check("1.1", "Single overall score", async ({ projectRoot }) => {
+  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "rubric",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const scores = new Map(
+    files.map((file) => [basename(file.testFile, ".test.tsx"), file])
+  );
+  const gold = scores.get("gold");
+  if (!gold)
+    return { pass: false, detail: "The golden fixture was unavailable" };
+  const { queries, assertions, structure, boundaries } = gold.dimensions;
+  const computed = Math.round(
+    queries * 0.25 + assertions * 0.3 + structure * 0.2 + boundaries * 0.25
+  );
+  const goldCode = await readFile(
+    new URL("gold.test.tsx", rubricFixtures),
+    "utf8"
+  );
+  const internalGold = scoreTestQuality(goldCode, {
+    queryEvidencePolicy: "code-only",
+  });
+  const gradeLadders = [];
+  let gradeDefinitions = 0;
+  const src = fileURLToPath(new URL("../src", import.meta.url));
+  for await (const file of runtimeSourceFiles(src)) {
+    const source = await readFile(file, "utf8");
+    gradeDefinitions += (source.match(/\bfunction toGrade\(/gu) ?? []).length;
+    if (/\btotal >= (?:90|80|70|60)\b/u.test(source)) gradeLadders.push(file);
+  }
+  const minimumGaps = {
+    "fire-event": 6,
+    "regex-matchers": 6,
+    "loose-payload": 6,
+    "class-assertions": 6,
+    "dom-traversal": 10,
+  };
+  const gapFailures = Object.entries(minimumGaps).flatMap(
+    ([name, required]) => {
+      const fixture = scores.get(name);
+      if (!fixture) return [`${name} missing`];
+      const gap = gold.overall - fixture.overall;
+      const hasBlocker = fixture.reasons.some(
+        ({ impact, severity }) =>
+          impact === "negative" && severity === "blocker"
+      );
+      return gap < required || hasBlocker !== (name === "dom-traversal")
+        ? [`${name} gap ${gap}/${required}, blocker ${hasBlocker}`]
+        : [];
+    }
+  );
+  const presenceGrade = scores.get("presence-only")?.grade;
+  const noAssertionsGrade = scores.get("no-assertions")?.grade;
+  return {
+    pass:
+      files.length === 8 &&
+      gold.overall >= 93 &&
+      gold.grade === "A" &&
+      gold.overall === computed &&
+      internalGold.overall === computed &&
+      internalGold.grade === "A" &&
+      Object.keys(gold.dimensions).length === 4 &&
+      Object.keys(internalGold.rubricDimensions).length === 4 &&
+      gradeDefinitions === 1 &&
+      gradeLadders.length === 1 &&
+      gradeLadders[0] === join(src, "core", "score-utils.ts") &&
+      ["C", "D", "F"].includes(presenceGrade) &&
+      noAssertionsGrade === "F" &&
+      gapFailures.length === 0,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presenceGrade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
+  };
+});
+
+check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
+  await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--no-write",
+    "--format",
+    "json"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  if (files.length !== 10)
+    return {
+      pass: false,
+      detail: `Expected ten graded RTL fixtures, received ${files.length}`,
+    };
+
+  for (const file of files) {
+    const negative = file.reasons.filter(
+      (reason) => reason.impact === "negative"
+    );
+    if (file.overall < 90 && !negative.some(({ weight }) => weight > 0))
+      return {
+        pass: false,
+        detail: `${file.testFile} scored below 90 without a negative reason`,
+      };
+    for (const [dimension, value] of Object.entries(file.dimensions)) {
+      const loss = negative
+        .filter((reason) => reason.dimension === dimension)
+        .reduce((sum, reason) => sum + reason.weight, 0);
+      if (
+        Math.abs(100 - value - loss) > 0.051 ||
+        value !== Math.round(value * 10) / 10
+      )
+        return {
+          pass: false,
+          detail: `${file.testFile} has an unexplained ${dimension} deduction`,
+        };
+    }
+  }
+  const { stdout: suite } = await run(
+    process.execPath,
+    [
+      join(repoRoot, "node_modules/vitest/vitest.mjs"),
+      "run",
+      "src/core/tests/rubric-points.test.ts",
+      "--reporter=json",
+    ],
+    { cwd: repoRoot }
+  );
+  const tests = JSON.parse(suite);
+  return {
+    pass: tests.numPassedTests === 11 && tests.numTotalTests === 11,
+    detail:
+      "The rubric deduction invariant suite must cover all eleven test fixtures",
+  };
+});
+
+async function gradeAcrossCopies(projectRoot, directory, testFile) {
+  const otherRoot = join(directory, "relocated");
+  await copySampleApp(otherRoot);
+  await cp(join(projectRoot, ".taro"), join(otherRoot, ".taro"), {
+    recursive: true,
+  });
+  return Promise.all([
+    runCli(projectRoot, "__grade", testFile).then(parseSingleScore),
+    runCli(otherRoot, "__grade", testFile).then(parseSingleScore),
+  ]);
+}
+
+check("1.2", "No Recorder penalty", async () => {
+  const { gold } = await scoreRubricFixtures();
+  const note = gold.reasons.find(
+    ({ code }) => code === "code-only-query-scoring"
+  );
+  const isBlocker = gold.blockers.some((blocker) =>
+    blocker.includes("Recorder query evidence")
+  );
+  return {
+    pass:
+      gold.evidence === "code-only" &&
+      note?.impact === "neutral" &&
+      note.weight === 0 &&
+      note.severity === "info" &&
+      !isBlocker,
+    detail: `Evidence ${gold.evidence}, note ${JSON.stringify(note)}, Recorder blocker ${isBlocker}`,
+  };
+});
+
+check("BUG-R1", "Relative paths and portable scores", async (context) => {
+  const { directory, projectRoot } = context;
+  const sourceFile = "src/components/Greeting.tsx";
+  const testFile = "src/components/tests/Greeting.test.tsx";
+  const code = await readFile(join(projectRoot, testFile), "utf8");
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: join(projectRoot, testFile),
+    recordingFile: join(projectRoot, sourceFile),
+    scoreResult: scoreTestQuality(code),
+  });
+
+  const stateDirectory = join(projectRoot, ".taro");
+  const absolutePathFile = await findAbsoluteStatePath(stateDirectory, [
+    directory,
+    homedir(),
+  ]);
+  if (absolutePathFile) {
+    return {
+      pass: false,
+      detail: `Absolute path found in ${absolutePathFile}`,
+    };
+  }
+  const row = JSON.parse(
+    await readFile(join(stateDirectory, "grades", "files.jsonl"), "utf8")
+  );
+  if (row.source.path !== sourceFile) {
+    return { pass: false, detail: "Package-relative source was not retained" };
+  }
+
+  const [original, relocated] = await gradeAcrossCopies(
+    projectRoot,
+    directory,
+    testFile
+  );
+  return {
+    pass: original !== undefined && original === relocated,
+    detail: `Original score: ${original}, relocated score: ${relocated}`,
+  };
+});
+
+check(
+  "2.1",
+  "Grade history separate from scan cache",
+  async ({ projectRoot }) => {
+    const testFile = "src/components/tests/Greeting.test.tsx";
+    const git = (...args) => run("git", args, { cwd: projectRoot });
+    const read = (file) => readFile(join(projectRoot, ".taro", file), "utf8");
+    await git("init", "--quiet");
+    await runCli(projectRoot, "__init");
+    const initialScore = parseSingleScore(
+      await runCli(projectRoot, "__grade", testFile)
+    );
+    const [files, snapshots, manifest, profile, legacyState] =
+      await Promise.all([
+        read("grades/files.jsonl"),
+        read("grades/snapshots.jsonl"),
+        read("manifest.json"),
+        read("profile/packages.json"),
+        read("state.json").catch((error) =>
+          error.code === "ENOENT" ? null : Promise.reject(error)
+        ),
+      ]);
+    if (
+      !initialScore ||
+      !files ||
+      !snapshots ||
+      !manifest ||
+      !profile ||
+      legacyState !== null
+    ) {
+      return {
+        pass: false,
+        detail: "Unexpected split store layout after init and grade",
+      };
+    }
+    await git("check-ignore", ".taro/cache/scan/_root/conventions.json");
+    const gradesIgnored = await git(
+      "check-ignore",
+      ".taro/grades/snapshots.jsonl"
+    ).then(
+      () => true,
+      (error) => (error.code === 1 ? false : Promise.reject(error))
+    );
+    if (gradesIgnored)
+      return { pass: false, detail: "Grade history was ignored" };
+    await git("add", "--", ".");
+    await git(
+      "-c",
+      "user.name=Taro audit",
+      "-c",
+      "user.email=audit@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      "Snapshot audit fixture"
+    );
+    await runCli(projectRoot, "__grade", testFile);
+    const { stdout } = await git("status", "--porcelain", ".taro");
+    const expected = [
+      "M .taro/grades/snapshots.jsonl",
+      "M .taro/manifest.json",
+    ];
+    if (
+      stdout
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .join("\n") !== expected.join("\n")
+    ) {
+      return {
+        pass: false,
+        detail: `Unexpected files changed after a second grade: ${stdout.trim()}`,
+      };
+    }
+    await rm(join(projectRoot, ".taro", "cache"), { recursive: true });
+    const withoutCache = parseSingleScore(
+      await runCli(projectRoot, "__grade", testFile)
+    );
+    const scanRebuilt = await read("cache/scan/_root/conventions.json").then(
+      () => true,
+      (error) => (error.code === "ENOENT" ? false : Promise.reject(error))
+    );
+    return {
+      pass: initialScore === withoutCache && !scanRebuilt,
+      detail: `With cache ${initialScore}, without cache ${withoutCache}, scan rebuilt ${scanRebuilt}`,
+    };
+  }
+);
+
+check(
+  "BUG-R16",
+  "CLI version matches package version",
+  async ({ projectRoot }) => {
+    const { version } = JSON.parse(
+      await readFile(new URL("../package.json", import.meta.url), "utf8")
+    );
+    const result = await run(process.execPath, [cli, "--version"], {
+      cwd: projectRoot,
+    });
+    const actual = result.stdout.trim();
+    return {
+      pass: actual === version,
+      detail: `Expected ${version}, got ${actual}`,
+    };
+  }
+);
+
+check("2.2", "Package-relative paths", async ({ projectRoot, directory }) => {
+  await runCli(projectRoot, "__init");
+  const testFile = "src/components/tests/Greeting.test.tsx";
+  const sourceFile = "src/components/Greeting.tsx";
+  const code = await readFile(join(projectRoot, testFile), "utf8");
+  const scoreResult = scoreTestQuality(code);
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: join(projectRoot, testFile),
+    source: { kind: "component", path: join(projectRoot, sourceFile) },
+    scoreResult,
+  });
+  await appendGeneratedTestRecord(projectRoot, {
+    packagePath: ".",
+    testFile: "src/components/tests/Form.test.tsx",
+    source: { kind: "recording", path: join(directory, "outside.js") },
+    scoreResult,
+  });
+  const state = join(projectRoot, ".taro");
+  const rows = (await readFile(join(state, "grades", "files.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const greeting = rows.find((row) => row.testFile === testFile);
+  const form = rows.find((row) => row.testFile.endsWith("/Form.test.tsx"));
+  if (
+    greeting?.source.kind !== "component" ||
+    greeting.source.path !== sourceFile ||
+    form?.source.kind !== "none" ||
+    form.source.path !== null
+  ) {
+    return {
+      pass: false,
+      detail: "Stored source kinds or package-relative paths were incorrect",
+    };
+  }
+  const [original, relocated] = await gradeAcrossCopies(
+    projectRoot,
+    directory,
+    testFile
+  );
+  const absolutePathFile = await findAbsoluteStatePath(state, [
+    directory,
+    homedir(),
+  ]);
+  if (absolutePathFile)
+    return {
+      pass: false,
+      detail: `Absolute path found in ${absolutePathFile}`,
+    };
+  return {
+    pass: original !== undefined && original === relocated,
+    detail: `Original score: ${original}, relocated score: ${relocated}`,
+  };
+});
+
+check(
+  "2.3",
+  "Automatic state migration with backup",
+  async ({ projectRoot, directory }) => {
+    const legacy = await readFile(
+      new URL(
+        "../tests/fixtures/state/v2-absolute-paths.json",
+        import.meta.url
+      ),
+      "utf8"
+    );
+    const testFile = "src/components/tests/Greeting.test.tsx";
+    const oldStateName = ".taro/state.json";
+    await mkdir(join(projectRoot, ".taro"));
+    await writeFile(join(projectRoot, oldStateName), legacy);
+    const dryRun = await runCli(projectRoot, "migrate", "--dry-run");
+    const dryRunFiles = await readdir(join(projectRoot, ".taro"));
+    if (
+      !dryRun.stdout.includes("2 files, 4 snapshots, 2 paths repaired") ||
+      dryRunFiles.length !== 1 ||
+      dryRunFiles[0] !== "state.json"
+    ) {
+      return {
+        pass: false,
+        detail: "Dry-run counts or read-only behavior were incorrect",
+      };
+    }
+    await runCli(projectRoot, "__grade", testFile);
+    const stateDir = join(projectRoot, ".taro");
+    const manifest = JSON.parse(
+      await readFile(join(stateDir, "manifest.json"), "utf8")
+    );
+    const backup = await readdir(join(stateDir, "backup"));
+    const legacyStillExists = (await readdir(stateDir)).includes("state.json");
+    const snapshots = (
+      await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
+    )
+      .trim()
+      .split("\n");
+    if (
+      manifest.schemaVersion !== 3 ||
+      backup.length !== 1 ||
+      legacyStillExists ||
+      snapshots.length !== JSON.parse(legacy).generatedTests.length + 1
+    ) {
+      return {
+        pass: false,
+        detail:
+          "Migrated manifest, backup, state removal, or snapshot count was incorrect",
+      };
+    }
+    const leak = await findAbsoluteStatePath(stateDir, [directory, homedir()]);
+    if (leak)
+      return {
+        pass: false,
+        detail: `Migrated state contains an absolute path in ${leak}`,
+      };
+
+    const failingRoot = join(directory, "blocked-app");
+    await copySampleApp(failingRoot);
+    await mkdir(join(failingRoot, ".taro"));
+    await writeFile(join(failingRoot, oldStateName), legacy);
+    await writeFile(join(failingRoot, ".taro", "grades"), "blocked", {
+      mode: 0o444,
+    });
+    let code = 0;
+    try {
+      await runCli(failingRoot, "__grade", testFile);
+    } catch (error) {
+      code = error.code;
+    }
+    const unaffected = await readFile(join(failingRoot, oldStateName), "utf8");
+    const failedNames = await readdir(join(failingRoot, ".taro"));
+    return {
+      pass:
+        code === 2 &&
+        unaffected === legacy &&
+        !failedNames.includes("manifest.json") &&
+        !failedNames.some((name) => name.startsWith(".migration-")),
+      detail: `Failure code ${code}; original preserved ${unaffected === legacy}; artifacts ${failedNames.join(", ")}`,
+    };
+  }
+);
+
+check("1.3", "Selective review flag", async () => {
+  const scores = await scoreRubricFixtures();
+  const flags = new Set(
+    Object.values(scores).map((score) => score.requiresReview)
+  );
+  const blocker = requiresReview({
+    overall: 95,
+    reasons: [{ impact: "negative", severity: "blocker" }],
+  });
+  const advisory = requiresReview({
+    overall: 72,
+    reasons: [{ impact: "negative", severity: "advisory" }],
+  });
+  return {
+    pass:
+      scores.gold.requiresReview === false &&
+      scores["no-assertions"].requiresReview === true &&
+      flags.size === 2 &&
+      blocker &&
+      !advisory,
+    detail: `Gold review ${scores.gold.requiresReview}, no-assertions review ${scores["no-assertions"].requiresReview}, blocker ${blocker}, advisory ${advisory}`,
+  };
+});
+
+check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
+  const stateDir = join(projectRoot, ".taro");
+  await mkdir(stateDir);
+  await cp(
+    new URL("../tests/fixtures/state/v2-absolute-paths.json", import.meta.url),
+    join(stateDir, "state.json")
+  );
+  const result = await runCli(
+    projectRoot,
+    "__grade",
+    "src/components/tests/Greeting.test.tsx"
+  );
+  const files = (
+    await readFile(join(stateDir, "grades", "files.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const greeting = files.find((row) =>
+    row.testFile.endsWith("/Greeting.test.tsx")
+  );
+  const snapshots = (
+    await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const versions = new Set(
+    snapshots
+      .filter((row) => row.fileId === greeting?.fileId)
+      .map((row) => row.rubricVersion)
+  );
+  const output = result.stdout + result.stderr;
+  return {
+    pass:
+      versions.has(1) &&
+      versions.has(2) &&
+      output.includes("rubric changed (v1 to v2), delta not comparable") &&
+      !output.includes("Delta:"),
+    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}`,
+  };
+});
+
+check("3.3", "Exclude files from grading", async ({ projectRoot }) => {
+  const stateDir = join(projectRoot, ".taro");
+  await mkdir(stateDir);
+  await writeFile(
+    join(stateDir, "overrides.json"),
+    JSON.stringify({
+      grade: { ignore: ["src/components/tests/Form.test.tsx"] },
+    })
+  );
+  const result = await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--format",
+    "json"
+  );
+  const output = JSON.parse(result.stdout);
+  const files = output.files.map(({ testFile }) => testFile);
+  return {
+    pass:
+      files.length === 1 &&
+      files[0] === "src/components/tests/Greeting.test.tsx",
+    detail: `Unexpected graded files: ${files.join(", ")}`,
+  };
+});
+
+check("3.1", "Grade the whole suite", async ({ projectRoot, directory }) => {
+  await runCli(
+    projectRoot,
+    "grade",
+    "--all",
+    "--format",
+    "json",
+    "--output",
+    "out.json"
+  );
+  const first = JSON.parse(
+    await readFile(join(projectRoot, "out.json"), "utf8")
+  );
+  const gradeDir = join(projectRoot, ".taro", "grades");
+  const fileRows = (await readFile(join(gradeDir, "files.jsonl"), "utf8"))
+    .trim()
+    .split("\n");
+  const history = await readFile(join(gradeDir, "snapshots.jsonl"), "utf8");
+  const expected = [
+    "src/components/tests/Form.test.tsx",
+    "src/components/tests/Greeting.test.tsx",
+  ];
+  if (
+    first.summary.graded !== 2 ||
+    fileRows.length !== 2 ||
+    JSON.stringify(first.files.map((file) => file.testFile)) !==
+      JSON.stringify(expected)
+  ) {
+    return {
+      pass: false,
+      detail:
+        "Discovered files or persisted rows did not match the two RTL tests",
+    };
+  }
+  const second = JSON.parse(
+    (await runCli(projectRoot, "grade", "--all", "--format", "json")).stdout
+  );
+  const unchanged =
+    second.summary.unchanged === 2 &&
+    second.files.every((file) => file.status === "unchanged");
+  const unmodified =
+    history === (await readFile(join(gradeDir, "snapshots.jsonl"), "utf8"));
+  if (!unchanged || !unmodified)
+    return {
+      pass: false,
+      detail: `Unchanged ${unchanged}, history intact ${unmodified}`,
+    };
+  const measured = await measureGradeBenchmark(join(directory, "performance"));
+  const interrupted = join(directory, "resume");
+  await prepareGradeBenchmark(interrupted);
+  await interruptGradeDuringBenchmark(interrupted);
+  const resumed = JSON.parse(
+    (await runCli(interrupted, "grade", "--all", "--format", "json")).stdout
+  );
+  return {
+    pass:
+      measured.seconds < BENCHMARK_BUDGET_SECONDS &&
+      resumed.summary.unchanged > 0 &&
+      resumed.summary.unchanged < BENCHMARK_FILES &&
+      resumed.summary.graded + resumed.summary.unchanged === BENCHMARK_FILES,
+    detail: `Benchmark ${measured.seconds.toFixed(2)}s, resumed ${resumed.summary.unchanged} unchanged of ${BENCHMARK_FILES}`,
+  };
+});
+
+const sampleFormTest = "src/components/tests/Form.test.tsx";
+
+function useFireEvent(code) {
+  return code
+    .replace("{ render, screen }", "{ fireEvent, render, screen }")
+    .replace('import userEvent from "@testing-library/user-event";\n', "")
+    .replace("  const user = userEvent.setup();\n", "")
+    .replace("return { user, ...renderResult };", "return renderResult;")
+    .replace("    const { user } = setup(onSubmit);", "    setup(onSubmit);")
+    .replace(
+      'await user.type(screen.getByRole("textbox", { name: "Name" }), "Ada");',
+      'fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Ada" } });'
+    )
+    .replace("await user.click(", "fireEvent.click(");
+}
+
+async function runCliWithStatus(root, ...args) {
+  try {
+    return { ...(await runCli(root, ...args)), code: 0 };
+  } catch (error) {
+    if (typeof error.code !== "number") throw error;
+    return { stdout: error.stdout, stderr: error.stderr, code: error.code };
+  }
+}
+
+check("3.2", "Score ratchet", async ({ projectRoot }) => {
+  const form = join(projectRoot, sampleFormTest);
+  const baselinePath = join(projectRoot, ".taro", "grades", "baseline.json");
+  const baseline = async () => JSON.parse(await readFile(baselinePath, "utf8"));
+  const formScore = (value) =>
+    Object.values(value.entries).find(
+      (entry) => entry.testFile === sampleFormTest
+    )?.overall;
+  const original = await readFile(form, "utf8");
+  const missing = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    sampleFormTest,
+    "--ratchet",
+    "--no-write"
+  );
+  if (
+    missing.code !== 2 ||
+    !missing.stderr.includes(".taro/grades/baseline.json") ||
+    !missing.stderr.includes("taro grade --all --update-baseline")
+  )
+    return {
+      pass: false,
+      detail: `Missing baseline exit ${missing.code}: ${missing.stderr}`,
+    };
+
+  const legacyPath = join(projectRoot, ".taro", "state.json");
+  const legacy = await readFile(
+    new URL("../tests/fixtures/state/v2-absolute-paths.json", import.meta.url)
+  );
+  await mkdir(join(projectRoot, ".taro"), { recursive: true });
+  await writeFile(legacyPath, legacy);
+  const legacyResults = await Promise.all([
+    runCliWithStatus(
+      projectRoot,
+      "grade",
+      sampleFormTest,
+      "--no-write",
+      "--ratchet"
+    ),
+    runCliWithStatus(
+      projectRoot,
+      "grade",
+      sampleFormTest,
+      "--no-write",
+      "--min-score",
+      "0"
+    ),
+    runCliWithStatus(projectRoot, "grade", sampleFormTest, "--no-write"),
+  ]);
+  const diagnostics = legacyResults.map(
+    ({ stderr }) =>
+      stderr.split("\n").filter((line) => line.includes("taro migrate")).length
+  );
+  if (
+    legacyResults.map(({ code }) => code).join() !== "2,2,0" ||
+    diagnostics.join() !== "1,1,1" ||
+    !legacy.equals(await readFile(legacyPath)) ||
+    (await readdir(join(projectRoot, ".taro"))).join() !== "state.json"
+  )
+    return {
+      pass: false,
+      detail: `Unexpected legacy-state exits or diagnostics: ${JSON.stringify(diagnostics)}`,
+    };
+  await rm(legacyPath);
+
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  const initial = await baseline();
+  const initialScore = formScore(initial);
+  if (Object.keys(initial.entries).length !== 2 || initialScore === undefined) {
+    return {
+      pass: false,
+      detail: "Baseline did not have one row per RTL test",
+    };
+  }
+
+  const newTest = join(projectRoot, "src/components/tests/New.test.tsx");
+  await writeFile(newTest, original);
+  const newRatchet = await Promise.all(
+    ["text", "markdown", "json"].map((format) =>
+      runCliWithStatus(
+        projectRoot,
+        "grade",
+        "--all",
+        "--ratchet",
+        "--no-write",
+        "--format",
+        format
+      )
+    )
+  );
+  await rm(newTest);
+  if (
+    newRatchet.some(({ code }) => code !== 0) ||
+    newRatchet
+      .slice(0, 2)
+      .some(
+        ({ stdout }) =>
+          !stdout.includes("new, no baseline") ||
+          !stdout.includes("(2 compared, 1 new)")
+      ) ||
+    gradeResultSchema.parse(JSON.parse(newRatchet[2].stdout)).summary
+      .compared !== 2 ||
+    JSON.parse(newRatchet[2].stdout).summary.new !== 1
+  )
+    return {
+      pass: false,
+      detail:
+        "The ratchet did not report two comparisons and one unbaselined file",
+    };
+
+  await writeFile(form, useFireEvent(original));
+  const regression = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet"
+  );
+  const regressionJson = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet",
+    "--no-write",
+    "--format",
+    "json"
+  );
+  const detail = gradeResultSchema.parse(JSON.parse(regressionJson.stdout));
+  const regressedForm = detail.files.find(
+    ({ testFile }) => testFile === sampleFormTest
+  );
+  if (
+    regression.code !== 1 ||
+    !regression.stdout.includes(`FAIL ${sampleFormTest}`) ||
+    regressionJson.code !== 1 ||
+    !detail.failures.some(
+      ({ testFile, regressedFromBaseline }) =>
+        testFile === sampleFormTest && regressedFromBaseline
+    ) ||
+    !regressedForm?.reasons.some(
+      ({ code, impact, weight }) =>
+        code === "fire-event-usage" && impact === "negative" && weight > 0
+    )
+  ) {
+    return {
+      pass: false,
+      detail: `Ratchet exit ${regression.code}. Output: ${regression.stdout}`,
+    };
+  }
+
+  await writeFile(
+    form,
+    original.replace(
+      "expect(onSubmit).toHaveBeenCalledTimes(1);",
+      'expect(onSubmit).toHaveBeenCalledTimes(1);\n    expect(onSubmit).toHaveBeenCalledWith({ name: "Ada" });'
+    )
+  );
+  await runCli(projectRoot, "grade", "--all", "--ratchet", "--update-baseline");
+  const improved = formScore(await baseline());
+  if (!(improved > initialScore))
+    return {
+      pass: false,
+      detail: `Baseline did not rise from ${initialScore} to ${improved}`,
+    };
+
+  await writeFile(form, useFireEvent(original));
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  const preserved = await baseline();
+  if (formScore(preserved) !== improved)
+    return { pass: false, detail: "Unforced update lowered the baseline" };
+  await writeFile(
+    baselinePath,
+    JSON.stringify({ ...preserved, rubricVersion: 1 })
+  );
+  const oldRubric = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--all",
+    "--ratchet"
+  );
+  return {
+    pass:
+      oldRubric.code === 2 &&
+      oldRubric.stderr.includes("Baseline was written with rubric v1"),
+    detail: `Old baseline exit ${oldRubric.code}: ${oldRubric.stderr}`,
+  };
+});
+
+async function prepareChangedTestRepo(projectRoot) {
+  const git = (...args) => run("git", args, { cwd: projectRoot });
+  const commit = async (message) => {
+    await git("add", "--", ".");
+    await git(
+      "-c",
+      "user.name=Taro audit",
+      "-c",
+      "user.email=audit@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      message
+    );
+  };
+  await git("init", "--quiet", "-b", "main");
+  await runCli(projectRoot, "grade", "--all", "--update-baseline");
+  await commit("Set fixture baselines");
+  await git("switch", "-c", "degraded");
+  const form = join(projectRoot, sampleFormTest);
+  await writeFile(form, useFireEvent(await readFile(form, "utf8")));
+  await commit("Degrade form assertions");
+  return git;
+}
+
+check(
+  "4.1",
+  "Grade changed tests in CI",
+  async ({ projectRoot, directory }) => {
+    const git = await prepareChangedTestRepo(projectRoot);
+    const options = [
+      "grade",
+      "--changed",
+      "main",
+      "--ratchet",
+      "--no-write",
+      "--format",
+      "json",
+    ];
+    const result = await runCliWithStatus(projectRoot, ...options);
+    const files = gradeResultSchema.parse(JSON.parse(result.stdout)).files;
+    if (
+      result.code !== 1 ||
+      files.length !== 1 ||
+      files[0].testFile !== sampleFormTest ||
+      (await git("status", "--porcelain")).stdout !== ""
+    ) {
+      return {
+        pass: false,
+        detail: "Changed-only grading or read-only working tree check failed",
+      };
+    }
+    const loader = join(directory, "offline-grade-loader.mjs");
+    await writeFile(
+      loader,
+      `export async function resolve(specifier, context, next) {
+    if (specifier === "playwright" || /\\/commands\\/(?:generate|target)\\.[jt]s$/.test(specifier)) {
+      throw new Error("Grade tried to import " + specifier);
+    }
+    return next(specifier, context);
+  }\n`
+    );
+    let offline;
+    try {
+      await run(
+        process.execPath,
+        ["--experimental-loader", loader, cli, ...options],
+        {
+          cwd: projectRoot,
+          env: {
+            ...process.env,
+            HTTP_PROXY: "http://127.0.0.1:9",
+            HTTPS_PROXY: "http://127.0.0.1:9",
+          },
+        }
+      );
+    } catch (error) {
+      offline = error;
+    }
+    const badRef = await runCliWithStatus(
+      projectRoot,
+      "grade",
+      "--changed",
+      "does-not-exist"
+    );
+    const start = performance.now();
+    await runCli(projectRoot, "--version");
+    const elapsed = performance.now() - start;
+    return {
+      pass:
+        offline?.code === 1 &&
+        offline.stdout === result.stdout &&
+        badRef.code === 2 &&
+        elapsed < 300 &&
+        (await git("status", "--porcelain")).stdout === "",
+      detail: `Offline exit ${offline?.code}, identical output ${offline?.stdout === result.stdout}, invalid ref ${badRef.code}, version startup ${elapsed.toFixed(0)}ms`,
+    };
+  }
+);
+
+check("4.2", "Sticky PR comment", async ({ projectRoot }) => {
+  await prepareChangedTestRepo(projectRoot);
+  const result = await runCliWithStatus(
+    projectRoot,
+    "grade",
+    "--changed",
+    "main",
+    "--ratchet",
+    "--format",
+    "markdown",
+    "--output",
+    "taro.md",
+    "--no-write"
+  );
+  const markdown = await readFile(join(projectRoot, "taro.md"), "utf8");
+  const marker = "<!-- taro-grade -->";
+  const row = markdown
+    .split("\n")
+    .find((line) => line.startsWith(`| ${sampleFormTest} |`));
+  const validMarkdown =
+    result.code === 1 &&
+    markdown.startsWith(marker) &&
+    markdown.includes("FAILED") &&
+    /^-\d+$/u.test(row?.split("|")[4]?.trim() ?? "");
+  const target = {
+    repository: "example/project",
+    pullRequest: 42,
+    token: "test-token",
+  };
+  async function exercise(existing) {
+    const requests = [];
+    const outcome = await postGradeComment(
+      target,
+      markdown,
+      async (url, options) => {
+        requests.push({ url, method: options.method, body: options.body });
+        if (options.method === "GET")
+          return new Response(JSON.stringify(existing));
+        return new Response("{}");
+      }
+    );
+    return { requests, outcome };
+  }
+  const created = await exercise([]);
+  const updated = await exercise([{ id: 15, body: marker }]);
+  const createsOnce =
+    created.outcome === "created" &&
+    created.requests.map(({ method }) => method).join() === "GET,POST";
+  const updatesOnce =
+    updated.outcome === "updated" &&
+    updated.requests.map(({ method }) => method).join() === "GET,PATCH" &&
+    updated.requests[1].url.endsWith("/comments/15");
+  return {
+    pass: validMarkdown && createsOnce && updatesOnce,
+    detail: `Markdown ${validMarkdown}, created once ${createsOnce}, updated once ${updatesOnce}`,
+  };
+});
+
+check("4.3", "Example CI workflow", async ({ projectRoot }) => {
+  const docs = await readFile(
+    new URL("../docs/CI.md", import.meta.url),
+    "utf8"
+  );
+  const snippet = docs.match(/```yaml\n([\s\S]*?)\n```/u)?.[1];
+  const documented = snippet && parseYaml(snippet);
+  if (
+    !Array.isArray(documented) ||
+    snippet.split("\n").length > 10 ||
+    !documented.some(
+      (step) =>
+        step.run?.includes("--changed") && step.run?.includes("--no-write")
+    ) ||
+    !documented.some((step) => step.run?.includes("ci comment"))
+  ) {
+    return {
+      pass: false,
+      detail:
+        "CI example is missing, exceeds 10 lines, or omits grading or commenting",
+    };
+  }
+  const workflow = parseYaml(
+    await readFile(
+      new URL("../.github/workflows/dry-run.yml", import.meta.url),
+      "utf8"
+    )
+  );
+  const gradeArgs = [
+    "grade",
+    "--all",
+    "--ratchet",
+    "--no-write",
+    "--format",
+    "markdown",
+    "--output",
+    "taro-grade.md",
+  ];
+  const dogfood = workflow.jobs?.["grade-dogfood"];
+  const step = dogfood?.steps?.find(
+    (entry) =>
+      entry.run === `node ../../../dist/index.js ${gradeArgs.join(" ")}`
+  );
+  const comment = dogfood?.steps?.find((entry) =>
+    entry.run?.includes("node dist/index.js ci comment --file")
+  );
+  if (
+    !step ||
+    step["continue-on-error"] ||
+    step["working-directory"] !== "tests/fixtures/sample-app"
+  ) {
+    return {
+      pass: false,
+      detail: "The dogfood ratchet step is missing or non-blocking",
+    };
+  }
+  if (
+    dogfood.permissions?.["pull-requests"] !== "write" ||
+    !comment?.if?.includes(
+      "github.event.pull_request.head.repo.full_name == github.repository"
+    ) ||
+    comment.env?.GITHUB_TOKEN !== "${{ github.token }}"
+  ) {
+    return {
+      pass: false,
+      detail:
+        "The dogfood job must publish its sticky comment on same-repository PRs",
+    };
+  }
+  const baseline = new URL(".taro/grades/baseline.json", sampleApp);
+  const baselineEntries = Object.values(
+    JSON.parse(await readFile(baseline, "utf8")).entries
+  );
+  if (
+    baselineEntries.length !== 2 ||
+    baselineEntries.some(({ overall }) => overall <= 0)
+  ) {
+    return {
+      pass: false,
+      detail: "The fixture ratchet needs two nonzero baselines",
+    };
+  }
+  await mkdir(join(projectRoot, ".taro", "grades"), { recursive: true });
+  await cp(baseline, join(projectRoot, ".taro", "grades", "baseline.json"));
+  const result = await runCliWithStatus(projectRoot, ...gradeArgs);
+  const markdown = await readFile(
+    join(projectRoot, "taro-grade.md"),
+    "utf8"
+  ).catch(() => "");
+  return {
+    pass:
+      result.code === 0 &&
+      markdown.startsWith("<!-- taro-grade -->") &&
+      markdown.includes("2 files graded") &&
+      markdown.includes("gate: PASSED"),
+    detail: `Dogfood gate exit ${result.code}. ${result.stderr}`,
+  };
+});
+
+check("CI-GATE", "Required workflow checks", async () => {
+  for (const [file, job] of [
+    ["dry-run.yml", "test-publish"],
+    ["publish.yml", "publish"],
+  ]) {
+    const workflow = parseYaml(
+      await readFile(join(repoRoot, ".github/workflows", file), "utf8")
+    );
+    const steps = workflow.jobs?.[job]?.steps ?? [];
+    const lint = steps.findIndex(
+      (step) => step.run === "pnpm lint:check" && !step["continue-on-error"]
+    );
+    const types = steps.findIndex(
+      (step) => step.run === "pnpm type:check" && !step["continue-on-error"]
+    );
+    const tests = steps.findIndex((step) => step.name === "Run tests");
+    const chromium = steps.findIndex(
+      (step) =>
+        step.run?.startsWith("pnpm exec playwright install") &&
+        !step["continue-on-error"]
+    );
+    const audit = steps.findIndex(
+      (step) => step.run === "pnpm audit:v2" && !step["continue-on-error"]
+    );
+    const publish = steps.findIndex(
+      (step) =>
+        step.name ===
+        (job === "publish"
+          ? "Publish package"
+          : "Verify package publish payload")
+    );
+    if (
+      workflow.jobs?.[job]?.["continue-on-error"] ||
+      lint < 0 ||
+      types < 0 ||
+      tests < 0 ||
+      lint >= tests ||
+      types >= tests ||
+      chromium < 0 ||
+      audit <= chromium ||
+      publish <= audit
+    )
+      return {
+        pass: false,
+        detail: `${file} is missing a required lint, type, browser, or audit step before publishing`,
+      };
+  }
+  return { pass: true, detail: "" };
+});
+
+const extraRtlTest = "src/components/tests/Unscored.test.tsx";
+
+async function prepareReport(
+  { projectRoot, directory },
+  includeUngraded = false
+) {
+  await runCli(projectRoot, "grade", "--all");
+  const form = join(projectRoot, sampleFormTest);
+  await writeFile(form, useFireEvent(await readFile(form, "utf8")));
+  await runCli(projectRoot, "grade", "--all");
+  if (includeUngraded) {
+    await cp(form, join(projectRoot, extraRtlTest));
+  }
+  const output = join(directory, "output");
+  await mkdir(output);
+  const path = join(output, "r.html");
+  await runCli(projectRoot, "report", "--output", path);
+  const html = await readFile(path, "utf8");
+  const embedded = html.match(
+    /<script type="application\/json" id="taro-data">([\s\S]*?)<\/script>/u
+  );
+  const data = reportDataSchema.parse(JSON.parse(embedded?.[1] ?? "null"));
+  return { path, output, data, markup: html.replace(embedded[0], "") };
+}
+
+async function visitReport(path, inspect) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ offline: true });
+    page.setDefaultTimeout(3_000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(pathToFileURL(path).href);
+    await inspect(page);
+    if (errors.length) throw new Error(errors.join("\n"));
+  } finally {
+    await browser.close();
+  }
+}
+
+check("5.1", "Report overview", async (context) => {
+  const { path, output, data, markup } = await prepareReport(context);
+  const paths = await readdir(output);
+  const snapshots = (
+    await readFile(
+      join(context.projectRoot, ".taro", "grades", "snapshots.jsonl"),
+      "utf8"
+    )
+  )
+    .trim()
+    .split("\n")
+    .map((row) => JSON.parse(row));
+  const latest = new Map();
+  for (const snapshot of snapshots) {
+    const previous = latest.get(snapshot.fileId);
+    if (!previous || snapshot.createdAt > previous.createdAt)
+      latest.set(snapshot.fileId, snapshot);
+  }
+  const independentlyComputed =
+    [...latest.values()].reduce((sum, row) => sum + row.overall, 0) /
+    latest.size;
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Overview" }).click();
+    await page.getByText("2 of 2", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Grade distribution" }).waitFor();
+    await page.getByRole("heading", { name: "Weekly mean scores" }).waitFor();
+  });
+  return {
+    pass:
+      paths.length === 1 &&
+      paths[0] === "r.html" &&
+      !/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\//iu.test(markup) &&
+      data.summary.gradedCount === 2 &&
+      data.summary.rtlTestCount === 2 &&
+      data.summary.mean === independentlyComputed,
+    detail: "Expected one offline document, both RTL files and the latest mean",
+  };
+});
+
+check("5.2", "Report worklist", async (context) => {
+  const { path, data } = await prepareReport(context);
+  const form = data.files.find((file) => file.testFile === sampleFormTest);
+  const fireEvent = data.blockers.find(
+    (blocker) => blocker.code === "fire-event-usage"
+  );
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Worklist" }).click();
+    const blocker = page
+      .locator("details")
+      .filter({ hasText: "Uses fireEvent" });
+    await blocker.locator("summary").click();
+    await blocker.getByText(sampleFormTest, { exact: true }).waitFor();
+    await blocker.getByText("Replace fireEvent", { exact: false }).waitFor();
+  });
+  return {
+    pass:
+      Boolean(form && fireEvent?.fileIds.includes(form.fileId)) &&
+      data.blockers.every(
+        (blocker, index) =>
+          index === 0 ||
+          data.blockers[index - 1].fileIds.length >= blocker.fileIds.length
+      ),
+    detail: "Expected ranked issues and fire-event-usage on the degraded file",
+  };
+});
+
+check("5.3", "Report file detail", async (context) => {
+  const { path, data } = await prepareReport(context);
+  const form = data.files.find((file) => file.testFile === sampleFormTest);
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Files" }).click();
+    await page.getByText("2 of 2 graded files", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Score", exact: true }).click();
+    await page.getByLabel("Reason").selectOption("fire-event-usage");
+    await page.getByText("1 of 2 graded files", { exact: true }).waitFor();
+    await page.getByRole("button", { name: sampleFormTest }).click();
+    const history = page.getByRole("list", { name: "Score history" });
+    await history.getByRole("listitem").nth(1).waitFor();
+    if ((await history.getByRole("listitem").count()) !== 2) {
+      throw new Error("Expected exactly two visible score history points");
+    }
+    await page.getByRole("heading", { name: "Scoring reasons" }).waitFor();
+  });
+  return {
+    pass: Boolean(
+      form &&
+      form.history.length === 2 &&
+      Object.keys(form.dimensions).length === 4 &&
+      form.reasons.length &&
+      form.reasons.every(({ weight }) => Number.isFinite(weight))
+    ),
+    detail: "Expected two points, four dimensions, and reasons with weights",
+  };
+});
+
+check("5.4", "Report ungraded files", async (context) => {
+  const { path, data } = await prepareReport(context, true);
+  await visitReport(path, async (page) => {
+    await page.getByRole("link", { name: "Ungraded" }).click();
+    await page.getByText("1 of 1 ungraded files", { exact: true }).waitFor();
+    await page.getByText(extraRtlTest, { exact: true }).waitFor();
+    await page
+      .getByText("taro grade ./src/components/tests", { exact: true })
+      .waitFor();
+    await page.getByLabel("Folder prefix").fill("elsewhere");
+    await page.getByText("0 of 1 ungraded files", { exact: true }).waitFor();
+  });
+  return {
+    pass:
+      data.summary.rtlTestCount === 3 &&
+      data.ungraded.length === 1 &&
+      data.ungraded[0]?.testFile === extraRtlTest,
+    detail:
+      "Expected the new RTL test and no Playwright test in the ungraded list",
+  };
+});
+
+check(
+  "6.1",
+  "README leads with grading",
+  async ({ projectRoot, directory }) => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    const introduction = readme.match(/^# [^\n]+\n+([^\n]+)/u)?.[0] ?? "";
+    const grading = readme.search(/\bgrade\b/iu);
+    const recorder = readme.search(/\bRecorder\b/iu);
+    const quickStart = readme.match(
+      /^## .*quick start[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/imu
+    )?.[1];
+    const commands = quickStart?.match(/```bash\n([\s\S]*?)\n```/u)?.[1];
+    if (!/\bgrade\b/iu.test(introduction) || recorder <= grading || !commands) {
+      return {
+        pass: false,
+        detail:
+          "Expected grading in the introduction before Recorder and a bash quick start",
+      };
+    }
+
+    const { stdout: packed } = await run(
+      "pnpm",
+      ["pack", "--json", "--pack-destination", directory],
+      { cwd: repoRoot }
+    );
+    const archive = resolve(directory, JSON.parse(packed).filename);
+    const installed = join(projectRoot, "node_modules", "@tr-rtl", "cli");
+    const bin = join(projectRoot, "node_modules", ".bin");
+    await Promise.all([
+      mkdir(installed, { recursive: true }),
+      mkdir(bin, { recursive: true }),
+    ]);
+    await run("tar", ["-xf", archive, "-C", installed, "--strip-components=1"]);
+    // Model the package manager's executable link and reuse the checkout's
+    // installed dependencies so npx can exercise the candidate offline.
+    await symlink(
+      join(repoRoot, "node_modules"),
+      join(installed, "node_modules"),
+      "junction"
+    );
+    const launcher = join(installed, "bin", "install.js");
+    await chmod(launcher, 0o755);
+    await symlink(launcher, join(bin, "taro"), "file");
+
+    const { stdout } = await run("bash", ["-e", "-c", commands], {
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        NO_COLOR: "1",
+        npm_config_cache: join(directory, "npm-cache"),
+        npm_config_offline: "true",
+      },
+      timeout: 300_000,
+    });
+    const report = await readFile(
+      join(projectRoot, "taro-report.html"),
+      "utf8"
+    );
+    return {
+      pass:
+        /\b\d{1,3}\/100 \([A-DF]\)/u.test(stdout) &&
+        report.includes('id="taro-data"'),
+      detail:
+        "Expected an RTL score and the default report from the documented commands",
+    };
+  }
+);
+
+check("6.2", "Migration guide", async () => {
+  const guide = "docs/MIGRATING-TO-V2.md";
+  const markdown = await readFile(join(repoRoot, guide), "utf8");
+  const required = [
+    "source",
+    "rubric",
+    "requiresReview",
+    "taro migrate",
+    "baseline",
+  ];
+  const missing = required.filter((term) => !markdown.includes(term));
+  if (missing.length) {
+    return {
+      pass: false,
+      detail: `Missing migration topics: ${missing.join(", ")}`,
+    };
+  }
+  const { stdout } = await run("pnpm", ["pack", "--json", "--dry-run"], {
+    cwd: repoRoot,
+  });
+  const { files } = JSON.parse(stdout);
+  return {
+    pass: files.some(({ path }) => path === guide),
+    detail: "The published package must include the migration guide",
+  };
+});
+
+async function runCheck(verify) {
+  const directory = await mkdtemp(join(tmpdir(), "taro-audit-v2-"));
+  const projectRoot = join(directory, "sample-app");
+
+  try {
+    await copySampleApp(projectRoot);
+    return await verify({ projectRoot, directory });
+  } catch (error) {
+    return { pass: false, detail: String(error) };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+for (const [id, storyName, phase] of stories) {
+  const entry = checks.get(id);
+  if (!entry) {
+    if (phase === null || phase > completedPhase) {
+      console.log(`TODO ${id} ${storyName}`);
+    } else {
+      console.log(`FAIL ${id} ${storyName} (missing check)`);
+      process.exitCode = 1;
+    }
+    continue;
+  }
+
+  const { pass, detail } = await runCheck(entry.verify);
+  if (pass) {
+    console.log(`PASS ${id} ${entry.name}`);
+  } else {
+    console.log(`FAIL ${id} ${entry.name} ${detail.replace(/\s+/g, " ")}`);
+    process.exitCode = 1;
+  }
+}

@@ -1,6 +1,6 @@
 ---
 name: "@tr-rtl/cli-conventions"
-description: "Explain and stabilize how Taro learns project test conventions from `.taro/state.json`, `.taro/overrides.json`, and nearby repo examples. Use when generated output style, imports, file placement, helpers, or mock structure differ from expectations, or when the user wants Taro to follow local testing conventions more closely."
+description: "Explain and stabilize how Taro learns project test conventions from `.taro/profile/packages.json`, `.taro/overrides.json`, and nearby repo examples. Use when generated output style, imports, file placement, helpers, or mock structure differ from expectations, or when the user wants Taro to follow local testing conventions more closely."
 ---
 
 # Taro Conventions
@@ -11,15 +11,15 @@ Invoke this skill with `$@tr-rtl/cli-conventions`.
 
 Resolve the package that owns the target file by walking upward to the nearest `package.json`. Read and write Taro files only under that package root:
 
-- `<package-root>/.taro/state.json`
+- `<package-root>/.taro/profile/packages.json`
 - `<package-root>/.taro/overrides.json`
 - `<package-root>/.taro/directory-loop/`
 
 Run Taro from the owning package root. Never create or reuse `.taro` from a monorepo ancestor or sibling package. If multiple `.taro` directories exist, select only the owning package's directory and report ancestor state as misplaced rather than treating it as a fallback.
 
-## What `.taro/state.json` Controls
+## What `.taro/profile/packages.json` Controls
 
-Taro reads `.taro/state.json` on generation and resolves a package-scoped profile for the target recording/output path. Key learned signals include:
+Taro reads `.taro/profile/packages.json` on generation and resolves a package-scoped profile for the target recording/output path. Key learned signals include:
 
 | Field | Values | Effect |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ Taro reads `.taro/state.json` on generation and resolves a package-scoped profil
 | `packages.<path>.boundaryProfiles[]` | learned from repo | Captures collaborator boundary strategy, canonical support module, confidence, and reusable exports |
 | `packages.<path>.boundaryExemplars[]` | learned from repo | Tells Taro which real tests to derive future boundary structure from |
 
-Taro accumulates this knowledge from existing tests during `init`, `refresh`, and post-generation refresh. Commit the owning package's `.taro/state.json` when you want that learning to persist for all team members.
+Taro accumulates this knowledge from existing tests during `init`, `refresh`, and generation bootstrap. Commit `.taro/profile/` and `.taro/grades/` to share package signals and grades. After cloning, use refresh to rebuild the local scan cache for generation.
 
 ## What `.taro/overrides.json` Controls
 
@@ -49,7 +49,7 @@ When repo evidence is ambiguous, `.taro/overrides.json` can pin package-level po
 
 ## Investigation Workflow
 
-1. Resolve the target's nearest owning package and check whether `<package-root>/.taro/state.json` exists. If it is missing, run `init` from that package root. `gen` can bootstrap lightly, but that is a fallback, not the preferred brownfield workflow.
+1. Resolve the target's nearest owning package and check whether `<package-root>/.taro/profile/packages.json` exists. If it is missing, run `init` from that package root. `gen` can bootstrap lightly, but that is a fallback, not the preferred brownfield workflow.
 2. Sample nearby existing tests when repo context is available.
 3. Compare generated output against local patterns for runner, imports, render helpers, user-event setup, collaborator boundaries, naming, and file placement.
 4. Explain whether the mismatch comes from learned package state, explicit overrides, missing examples, or a current Taro limitation.
@@ -88,5 +88,5 @@ Summarize:
 
 - what package-scoped conventions Taro is currently picking up (runner, importStyle, render helper, file placement, boundary strategy)
 - where the generated output matches or diverges from local patterns
-- whether `.taro/state.json`, `.taro/overrides.json`, or repo examples are driving the current behavior
+- whether `.taro/profile/packages.json`, `.taro/overrides.json`, or repo examples are driving the current behavior
 - the specific field or example the user needs to add or fix to improve future generations

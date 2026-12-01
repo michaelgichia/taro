@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
+import { toPosixPath, toRepoPath } from "#core/state-paths.ts";
 import { getProjectStatePath } from "#project-state.ts";
 
 export type DirectoryLoopStatus =
@@ -29,22 +30,15 @@ export interface DirectoryLoopTracker {
 }
 
 function toDisplayPath(projectRoot: string, targetPath: string): string {
-  const relativePath = relative(projectRoot, targetPath);
-  if (
-    relativePath &&
-    relativePath !== "" &&
-    !relativePath.startsWith("..") &&
-    !relativePath.startsWith("../") &&
-    !relativePath.startsWith("..\\")
-  ) {
-    return relativePath.replaceAll("\\", "/");
-  }
-
-  if (relativePath === "") {
+  if (resolve(projectRoot, toPosixPath(targetPath)) === resolve(projectRoot)) {
     return ".";
   }
 
-  return resolve(targetPath).replaceAll("\\", "/");
+  const relativePath = toRepoPath(projectRoot, targetPath);
+  if (relativePath === null) {
+    throw new Error(`Tracker path is outside the project root: ${targetPath}`);
+  }
+  return relativePath;
 }
 
 function toTrackerBasename(projectRoot: string, directoryPath: string): string {

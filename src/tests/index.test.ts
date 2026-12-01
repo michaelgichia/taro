@@ -19,11 +19,17 @@ const {
   parseOverridesMock: vi.fn(),
   parseRefreshMock: vi.fn(),
   createGenerateCommandMock: vi.fn(() => ({ parseAsync: parseGenerateMock })),
-  createInitCommandMock: vi.fn(() => ({ parseAsync: parseInitMock })),
+  createInitCommandMock: vi.fn(() => ({
+    parseAsync: parseInitMock,
+    name: () => ({ description: () => ({}) }),
+  })),
   createOverridesCommandMock: vi.fn(() => ({ parseAsync: parseOverridesMock })),
-  createRefreshCommandMock: vi.fn(() => ({ parseAsync: parseRefreshMock })),
+  createRefreshCommandMock: vi.fn(() => ({
+    parseAsync: parseRefreshMock,
+    name: () => ({ description: () => ({}) }),
+  })),
   createInstallCommandMock: vi.fn(() => ({ name: () => "install" })),
-  createVersionCommandMock: vi.fn(() => ({ name: () => "version" })),
+  createVersionCommandMock: vi.fn(() => ({ parseAsync: vi.fn() })),
   applyInstallOptionsMock: vi.fn((command) => command),
   runInstallCommandMock: vi.fn().mockResolvedValue(undefined),
 }));
@@ -34,6 +40,18 @@ class MockCommand {
   opts = { codex: true, local: true };
 
   name(): this {
+    return this;
+  }
+
+  argument(): this {
+    return this;
+  }
+
+  option(): this {
+    return this;
+  }
+
+  exitOverride(): this {
     return this;
   }
 
@@ -67,8 +85,8 @@ class MockCommand {
     return this.opts;
   }
 
-  parse(): this {
-    void this.storedAction?.();
+  async parseAsync(): Promise<this> {
+    await this.storedAction?.();
     return this;
   }
 }
@@ -99,6 +117,10 @@ vi.mock("#cli/commands/install.ts", () => ({
 
 vi.mock("#cli/commands/version.ts", () => ({
   createVersionCommand: createVersionCommandMock,
+}));
+
+vi.mock("#cli/commands/migrate.ts", () => ({
+  createMigrateCommand: () => ({ name: () => "migrate" }),
 }));
 
 vi.mock("#version.ts", () => ({ TARO_VERSION: "1.2.3" }));
@@ -154,10 +176,16 @@ describe("src/index.ts", () => {
 
     expect(applyInstallOptionsMock).toHaveBeenCalled();
     expect(createInstallCommandMock).toHaveBeenCalled();
-    expect(createVersionCommandMock).toHaveBeenCalled();
+    expect(createVersionCommandMock).not.toHaveBeenCalled();
     expect(runInstallCommandMock).toHaveBeenCalledWith({
       codex: true,
       local: true,
     });
+  });
+
+  it("loads the version command only when requested", async () => {
+    await importIndexWithArg("version");
+    expect(createVersionCommandMock).toHaveBeenCalledOnce();
+    expect(runInstallCommandMock).not.toHaveBeenCalled();
   });
 });

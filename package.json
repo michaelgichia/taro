@@ -1,7 +1,7 @@
 {
   "name": "@tr-rtl/cli",
   "version": "1.7.1",
-  "description": "Generate high-quality React Testing Library tests from Recorder exports",
+  "description": "Grade and improve your React Testing Library tests",
   "type": "module",
   "bin": {
     "taro": "bin/install.js"
@@ -16,6 +16,8 @@
     "docs/PIPELINE.md",
     "docs/GENERATION.md",
     "docs/GRADING.md",
+    "docs/CI.md",
+    "docs/MIGRATING-TO-V2.md",
     "docs/DESIGN.md",
     "docs/context-monitor.md",
     "taro",
@@ -26,6 +28,7 @@
     "LICENSE"
   ],
   "scripts": {
+    "audit:v2": "pnpm build && node scripts/audit-v2.mjs",
     "build": "node scripts/build-hooks.js && tsc -p tsconfig.build.json",
     "build:claude": "pnpm run build && node scripts/build-claude.js",
     "build:codex": "pnpm run build && node scripts/build-codex.js",
@@ -80,6 +83,9 @@
   "keywords": [
     "testing",
     "react-testing-library",
+    "test-quality",
+    "grade",
+    "github-actions",
     "testing-library-recorder",
     "chrome-recorder",
     "code-generation"
@@ -89,7 +95,6 @@
     "@babel/parser": "^7.29.0",
     "@babel/traverse": "^7.29.0",
     "@babel/types": "^7.29.0",
-    "better-sqlite3": "^12.8.0",
     "commander": "^12.0.0",
     "lodash": "^4.17.23",
     "picocolors": "^1.0.0",
@@ -97,13 +102,16 @@
     "playwright": "^1.58.2",
     "ts-morph": "^27.0.2",
     "ts-pattern": "^5.9.0",
+    "typescript": "^5.7.0",
     "xstate": "^5.28.0",
     "zod": "^3.24.0"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.58.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.23.0",
     "@types/babel__traverse": "^7.20.0",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.0.0",
     "@typescript-eslint/eslint-plugin": "^8.29.0",
     "@typescript-eslint/parser": "^8.29.0",
@@ -116,8 +124,9 @@
     "globals": "^16.0.0",
     "knip": "^5.86.0",
     "prettier": "^3.5.3",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "ts-morph": "^27.0.2",
+    "vitest": "^3.0.0",
+    "yaml": "2.8.2"
   },
   "packageManager": "pnpm@10.32.1+sha512.a706938f0e89ac1456b6563eab4edf1d1faf3368d1191fc5c59790e96dc918e4456ab2e67d613de1043d2e8c81f87303e6b40d4ffeca9df15ef1ad567348f2be"
 }

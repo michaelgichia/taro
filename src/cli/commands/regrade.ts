@@ -23,8 +23,9 @@ import {
   writeDirectoryLoopTracker,
 } from "#cli/commands/target-directory-tracker.ts";
 import { resolveTaroPackageRoot } from "#core/package-root.ts";
-import { runLoadOrBootstrapStateWorkflow } from "#core/state.ts";
 import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import { latestSnapshotByFile, readTestFiles } from "#core/store/grades.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 
 interface RegradeCommandContext {
   runRegradeTestFile?: (params: {
@@ -103,48 +104,31 @@ async function collectRegradeTestFiles(dirPath: string): Promise<string[]> {
 async function readLatestStoredScoreThresholds(
   projectRoot: string
 ): Promise<Map<string, LatestStoredScoreThreshold>> {
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(projectRoot);
+  const [testFiles, snapshots] = await Promise.all([
+    readTestFiles(projectRoot),
+    latestSnapshotByFile(projectRoot),
+  ]);
   const latestThresholds = new Map<string, LatestStoredScoreThreshold>();
 
-  for (const record of bootstrap.state.generatedTests) {
-    const normalizedPath = normalizeGeneratedTestHistoryPath(
-      projectRoot,
-      record.testFile
-    );
-    const createdAtMs = Number.isFinite(Date.parse(record.createdAt))
-      ? Date.parse(record.createdAt)
+  for (const file of testFiles) {
+    const snapshot = snapshots.get(file.fileId);
+    if (!snapshot) continue;
+    const createdAtMs = Number.isFinite(Date.parse(snapshot.createdAt))
+      ? Date.parse(snapshot.createdAt)
       : 0;
-    const previous = latestThresholds.get(normalizedPath);
+    const previous = latestThresholds.get(file.testFile);
 
     if (
       !previous ||
       createdAtMs > previous.createdAtMs ||
       (createdAtMs === previous.createdAtMs &&
-        record.quality.overall >= previous.overall)
+        snapshot.overall >= previous.overall)
     ) {
-      latestThresholds.set(normalizedPath, {
+      latestThresholds.set(file.testFile, {
         createdAtMs,
-        overall: record.quality.overall,
+        overall: snapshot.overall,
       });
     }
-  }
-
-  for (const record of bootstrap.state.gradedTests) {
-    const normalizedPath = normalizeGeneratedTestHistoryPath(
-      projectRoot,
-      record.testFile
-    );
-    if (latestThresholds.has(normalizedPath)) {
-      continue;
-    }
-    const createdAtMs = Number.isFinite(Date.parse(record.createdAt))
-      ? Date.parse(record.createdAt)
-      : 0;
-
-    latestThresholds.set(normalizedPath, {
-      createdAtMs,
-      overall: record.quality.overall,
-    });
   }
 
   return latestThresholds;
@@ -214,7 +198,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             ` File not found or not accessible: ${rawTargetPath}`;
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -232,11 +215,11 @@ export function createRegradeCommand(
             const message =
               pc.red("Error:") +
               " Directory input requires --directory-loop. Pass a single test file to use the same runtime regrade path for one-off regrading.";
-            console.error(message);
             process.stderr.write(message + "\n");
             process.exit(2);
           }
 
+          await migrateStateIfNeeded(projectRoot);
           const testFiles = await collectRegradeTestFiles(resolvedTargetPath);
           let tracker = await buildRegradeDirectoryLoopTracker({
             directoryPath: resolvedTargetPath,
@@ -326,7 +309,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             " --directory-loop is only valid when the target path is a directory.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -335,7 +317,6 @@ export function createRegradeCommand(
           const message =
             pc.red("Error:") +
             " Target file must be an RTL test file ending in .test.* or .spec.*.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -353,6 +334,7 @@ export function createRegradeCommand(
             followUpComments: result.followUpComments,
             matchedHistoryRecord: result.matchedGeneratedTestRecord,
             matchedHistorySource: result.matchedHistorySource,
+            previousRubricVersion: result.previousRubricVersion,
             scoreResult: result.scoreResult,
             testFile: result.testFile,
           },
@@ -376,7 +358,6 @@ export function createRegradeCommand(
           error instanceof Error
             ? error.message
             : "Regrade failed with an unknown error.";
-        console.error(pc.red("Error:") + ` ${message}`);
         process.stderr.write(pc.red("Error:") + ` ${message}\n`);
         process.exit(2);
       }

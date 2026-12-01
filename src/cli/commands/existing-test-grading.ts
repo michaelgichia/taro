@@ -1,5 +1,6 @@
 import pc from "picocolors";
 
+import { RUBRIC_VERSION } from "#core/rubric.ts";
 import type { ScoreResult } from "#types/score.ts";
 import type { TaroState } from "#types/state.ts";
 
@@ -11,17 +12,16 @@ export interface ExistingTestSummaryInput {
   followUpComments: string[];
   matchedHistoryRecord: ExistingTestHistoryRecord | null;
   matchedHistorySource: "graded" | "generated" | null;
+  previousRubricVersion?: number | null;
   scoreResult: ScoreResult;
   testFile: string;
 }
 
-export function isTestFilePath(filePath: string): boolean {
-  return /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(filePath);
-}
+export { isTestFilePath } from "#core/test-discovery.ts";
 
 function formatHistorySource(source: "graded" | "generated" | null): string {
   if (source === "generated") {
-    return "generatedTests";
+    return "grade history";
   }
 
   if (source === "graded") {
@@ -80,11 +80,19 @@ export function buildSingleFileExistingTestSummaryLines(params: {
       `maintainability ${result.scoreResult.families.grading.dimensions.maintainability}`
   );
 
-  if (delta !== null) {
+  if (
+    delta !== null &&
+    result.previousRubricVersion != null &&
+    result.previousRubricVersion !== RUBRIC_VERSION
+  ) {
+    lines.push(
+      `${pc.dim("[taro]")} rubric changed (v${result.previousRubricVersion} to v${RUBRIC_VERSION}), delta not comparable`
+    );
+  } else if (delta !== null) {
     lines.push(`${pc.dim("[taro]")} Delta: ${formatDelta(delta)}`);
   }
 
-  lines.push(`${pc.dim("[taro]")} .taro/state.json updated`);
+  lines.push(`${pc.dim("[taro]")} .taro/grades/ updated`);
 
   for (const comment of result.followUpComments) {
     lines.push(`${pc.dim("[taro]")} Follow-up: ${comment}`);

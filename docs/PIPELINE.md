@@ -192,4 +192,4 @@ When you need the live runtime behavior, read these in order:
 4. `src/core/generator.ts`
 5. `src/core/state.ts`
 
-That path mirrors the runtime contract more closely than the older high-level sketch in `src/core/orchestrator.ts`.
+That path mirrors the state transitions used by the installed generation command.

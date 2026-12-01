@@ -41,6 +41,7 @@ async function runGrade(
   const command = createGradeCommand(context);
   const stderrChunks: string[] = [];
   const stdoutChunks: string[] = [];
+  const consoleErrors: string[] = [];
   const stderrSpy = vi
     .spyOn(process.stderr, "write")
     .mockImplementation((chunk) => {
@@ -59,9 +60,9 @@ async function runGrade(
       throw new ProcessExitSignal(code ?? 0);
     });
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  const errorSpy = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => undefined);
+  const errorSpy = vi.spyOn(console, "error").mockImplementation((message) => {
+    consoleErrors.push(String(message));
+  });
   const originalCwd = process.cwd();
   let thrown: unknown;
   let exitCode: number | undefined;
@@ -86,7 +87,7 @@ async function runGrade(
   }
 
   return {
-    errors: stripVTControlCharacters(errorSpy.mock.calls.flat().join("\n")),
+    errors: stripVTControlCharacters(consoleErrors.join("\n")),
     exitCode,
     logs: stripVTControlCharacters(stderrChunks.join("")),
     stdout: stripVTControlCharacters(stdoutChunks.join("")),
@@ -146,6 +147,8 @@ describe("createGradeCommand", () => {
     expect(result.logs).toContain(
       "Directory input is not supported by __grade"
     );
+    expect(result.logs.trim().split("\n")).toHaveLength(1);
+    expect(result.errors).toBe("");
   });
 
   it("grades a single test file via the shared runtime runner", async () => {
@@ -180,7 +183,7 @@ describe("createGradeCommand", () => {
     expect(result.exitCode).toBe(0);
     expect(result.logs).toContain("Grade single-file mode enabled");
     expect(result.logs).toContain(
-      "Previous snapshot (generatedTests): 72/100 (C)"
+      "Previous snapshot (grade history): 72/100 (C)"
     );
     expect(result.logs).toContain("Score: 84/100 (B)");
     expect(result.logs).toContain("Delta: +12");

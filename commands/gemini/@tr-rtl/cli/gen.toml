@@ -15,9 +15,9 @@ Process:
 8. Treat any requested `--min-score <0-100>` as the final post-review gate, not the first-pass gate.
 9. Parse the final score and work through any required manual fixes.
 
-Scoring dimensions (Grade: A>=90, B>=80, C>=70, D>=60, F<60; below 80, unresolved semantic markers, or QUAL-02 warnings = manual review required):
-- Query (30%): getByRole > getByLabelText > getByText > getByPlaceholderText > getByTestId. Each taro-query-checkpoint: comment deducts 3pts (cap -40).
-- Assertions (25%): toHaveValue/toBeChecked/toHaveTextContent/toBeVisible = full credit. toBeInTheDocument = 30% credit. No assertions = 0.
+Scoring dimensions (Grade: A>=90, B>=80, C>=70, D>=60, F<60; below 60, unresolved semantic markers, or QUAL-02 warnings = manual review required):
+- Query (25%): getByRole > getByLabelText > getByText > getByPlaceholderText > getByTestId. Each taro-query-checkpoint: comment deducts 3pts (cap -40).
+- Assertions (30%): toHaveValue/toBeChecked/toHaveTextContent/toBeVisible = full credit. toBeInTheDocument = 30% credit. No assertions = 0.
 - Structure (20%): render(<App />) -25, taro-boundary-warning: -20, describe() block +20, each extra it() +15.
 - Boundary (25%): leaf-render-boundary -35, inline-hook-mock -30, helper-embedded-assertion -20, positional-control-selection -15.
 

@@ -17,12 +17,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import pc from "picocolors";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type Page,
-} from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 
 import {
   getUnsupportedSelectorReason,
@@ -936,6 +931,13 @@ export async function openCapturePage(params: {
   url: string;
 }): Promise<{ browser: Browser; context: BrowserContext; page: Page }> {
   const { auth, headless, timeoutMs, url } = params;
+  const { chromium } = await import("playwright").catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND")
+      throw error;
+    throw new Error(
+      "Playwright is required for browser capture. Install playwright and run playwright install chromium."
+    );
+  });
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= PLAYWRIGHT_OPEN_RETRY_LIMIT; attempt += 1) {

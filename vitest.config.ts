@@ -12,7 +12,7 @@ export default defineConfig({
       "src/**/*.{test,spec}.tsx",
       "tests/**/*.{test,spec}.ts",
     ],
-    exclude: ["sample/**/*.test.ts", "sample/**/*.test.tsx"],
+    exclude: ["sample/**/*.test.ts", "sample/**/*.test.tsx", "tests/fixtures/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
@@ -56,8 +56,6 @@ export default defineConfig({
         "src/install/utils.ts",
         "src/install/runtimes/constant.ts",
         "src/install/runtimes/utils.ts",
-        "src/learner/constant.ts",
-        "src/learner/utils.ts",
         "src/parser/constant.ts",
         "src/parser/utils.ts",
         "src/parser/steps/constant.ts",

@@ -1,0 +1,304 @@
+{
+  "version": 2,
+  "meta": {
+    "createdAt": "2026-01-01T09:00:00.000Z",
+    "updatedAt": "2026-01-01T09:00:00.000Z",
+    "taroVersion": "1.6.0"
+  },
+  "packages": {
+    ".": {
+      "packagePath": ".",
+      "packageName": "sample-app",
+      "scannedAt": "2026-01-01T09:00:00.000Z",
+      "testFileCount": 2,
+      "conventions": {
+        "scannedAt": "2026-01-01T09:00:00.000Z",
+        "projectRoot": ".",
+        "importStyle": "esm",
+        "mockPattern": "none",
+        "testFiles": [
+          {
+            "path": "src/components/tests/Greeting.test.tsx",
+            "importStyle": "esm",
+            "hasDescribeBlock": true,
+            "mockPattern": "none",
+            "hasHelperWithExpect": false
+          },
+          {
+            "path": "src/components/tests/Form.test.tsx",
+            "importStyle": "esm",
+            "hasDescribeBlock": true,
+            "mockPattern": "none",
+            "hasHelperWithExpect": false
+          }
+        ],
+        "folderPattern": "tests",
+        "fileExtension": "tsx"
+      },
+      "importStyle": {
+        "value": "esm",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "runner": {
+        "value": "vitest",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "jestDomSetup": {
+        "value": "per-test-import",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "mockPattern": {
+        "value": "none",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "folderPattern": {
+        "value": "tests",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "fileExtension": {
+        "value": "tsx",
+        "confidence": "medium",
+        "evidence": [
+          "src/components/tests/Greeting.test.tsx",
+          "src/components/tests/Form.test.tsx"
+        ]
+      },
+      "renderHelpers": [],
+      "providerWrappers": [],
+      "renderTargets": [],
+      "repeatedMockTargets": [],
+      "sharedMockFactories": [],
+      "inlineSafeMockTargets": [],
+      "mutationLifecycles": [],
+      "instabilityWarnings": [],
+      "mockRecommendations": [],
+      "fixtureRoots": [],
+      "exemplars": [],
+      "warnings": []
+    }
+  },
+  "mockStore": { "rootDir": null, "importHint": null, "resources": [] },
+  "generatedTests": [
+    {
+      "createdAt": "2026-01-01T09:01:00.000Z",
+      "packagePath": ".",
+      "recordingFile": "/Users/someone/work/sample-app/src/components/Greeting.tsx",
+      "testFile": "src/components/tests/Greeting.test.tsx",
+      "quality": {
+        "overall": 72,
+        "grade": "C",
+        "overallSource": "legacy-generated",
+        "blockers": [],
+        "families": {
+          "generation": {
+            "total": 72,
+            "grade": "C",
+            "dimensions": {
+              "queryQuality": 80,
+              "assertionSpecificity": 64,
+              "testStructure": 72,
+              "boundaryIsolation": 72
+            },
+            "signals": {},
+            "reasons": [
+              {
+                "code": "code-only-query-scoring",
+                "dimension": "queryQuality",
+                "impact": "negative",
+                "weight": 6,
+                "message": "Recorder query evidence is unavailable.",
+                "severity": "advisory"
+              }
+            ],
+            "requiresReview": true,
+            "markerCoverage": { "detected": 0, "emitted": 0, "unresolved": 0 },
+            "markerDiagnostics": {
+              "canonicalRecoveries": 0,
+              "placementConflicts": 0,
+              "placementCorrections": 0
+            },
+            "markerQualityGate": {
+              "status": "pass",
+              "reason": "no-markers-detected",
+              "failing": false,
+              "message": "No markers detected."
+            }
+          },
+          "grading": null
+        }
+      },
+      "requiresReview": true
+    },
+    {
+      "createdAt": "2026-01-01T09:02:00.000Z",
+      "packagePath": ".",
+      "recordingFile": "C:\\Users\\someone\\sample-app\\src\\components\\Form.tsx",
+      "testFile": "src/components/tests/Form.test.tsx",
+      "quality": {
+        "overall": 72,
+        "grade": "C",
+        "overallSource": "legacy-generated",
+        "blockers": [],
+        "families": {
+          "generation": {
+            "total": 72,
+            "grade": "C",
+            "dimensions": {
+              "queryQuality": 80,
+              "assertionSpecificity": 64,
+              "testStructure": 72,
+              "boundaryIsolation": 72
+            },
+            "signals": {},
+            "reasons": [
+              {
+                "code": "code-only-query-scoring",
+                "dimension": "queryQuality",
+                "impact": "negative",
+                "weight": 6,
+                "message": "Recorder query evidence is unavailable.",
+                "severity": "advisory"
+              }
+            ],
+            "requiresReview": true,
+            "markerCoverage": { "detected": 0, "emitted": 0, "unresolved": 0 },
+            "markerDiagnostics": {
+              "canonicalRecoveries": 0,
+              "placementConflicts": 0,
+              "placementCorrections": 0
+            },
+            "markerQualityGate": {
+              "status": "pass",
+              "reason": "no-markers-detected",
+              "failing": false,
+              "message": "No markers detected."
+            }
+          },
+          "grading": null
+        }
+      },
+      "requiresReview": true
+    },
+    {
+      "createdAt": "2026-01-01T09:03:00.000Z",
+      "packagePath": ".",
+      "recordingFile": "src/components/Greeting.tsx",
+      "testFile": "src/components/tests/Greeting.test.tsx",
+      "quality": {
+        "overall": 72,
+        "grade": "C",
+        "overallSource": "legacy-generated",
+        "blockers": [],
+        "families": {
+          "generation": {
+            "total": 72,
+            "grade": "C",
+            "dimensions": {
+              "queryQuality": 80,
+              "assertionSpecificity": 64,
+              "testStructure": 72,
+              "boundaryIsolation": 72
+            },
+            "signals": {},
+            "reasons": [
+              {
+                "code": "code-only-query-scoring",
+                "dimension": "queryQuality",
+                "impact": "negative",
+                "weight": 6,
+                "message": "Recorder query evidence is unavailable.",
+                "severity": "advisory"
+              }
+            ],
+            "requiresReview": true,
+            "markerCoverage": { "detected": 0, "emitted": 0, "unresolved": 0 },
+            "markerDiagnostics": {
+              "canonicalRecoveries": 0,
+              "placementConflicts": 0,
+              "placementCorrections": 0
+            },
+            "markerQualityGate": {
+              "status": "pass",
+              "reason": "no-markers-detected",
+              "failing": false,
+              "message": "No markers detected."
+            }
+          },
+          "grading": null
+        }
+      },
+      "requiresReview": true
+    },
+    {
+      "createdAt": "2026-01-01T09:04:00.000Z",
+      "packagePath": ".",
+      "recordingFile": null,
+      "testFile": "src/components/tests/Form.test.tsx",
+      "quality": {
+        "overall": 72,
+        "grade": "C",
+        "overallSource": "legacy-generated",
+        "blockers": [],
+        "families": {
+          "generation": {
+            "total": 72,
+            "grade": "C",
+            "dimensions": {
+              "queryQuality": 80,
+              "assertionSpecificity": 64,
+              "testStructure": 72,
+              "boundaryIsolation": 72
+            },
+            "signals": {},
+            "reasons": [
+              {
+                "code": "code-only-query-scoring",
+                "dimension": "queryQuality",
+                "impact": "negative",
+                "weight": 6,
+                "message": "Recorder query evidence is unavailable.",
+                "severity": "advisory"
+              }
+            ],
+            "requiresReview": true,
+            "markerCoverage": { "detected": 0, "emitted": 0, "unresolved": 0 },
+            "markerDiagnostics": {
+              "canonicalRecoveries": 0,
+              "placementConflicts": 0,
+              "placementCorrections": 0
+            },
+            "markerQualityGate": {
+              "status": "pass",
+              "reason": "no-markers-detected",
+              "failing": false,
+              "message": "No markers detected."
+            }
+          },
+          "grading": null
+        }
+      },
+      "requiresReview": true
+    }
+  ],
+  "gradedTests": []
+}

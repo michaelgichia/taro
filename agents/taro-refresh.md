@@ -25,6 +25,6 @@ Run Taro's maintenance entrypoint after `@tr-rtl/cli` is already installed.
 Return:
 
 - the command you ran
-- the resolved package root and package-owned `.taro/state.json` path
+- the resolved package root and package-owned `.taro/manifest.json` path
 - whether refresh completed or what blocked it
 - the next runtime entrypoint to use

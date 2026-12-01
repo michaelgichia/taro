@@ -38,7 +38,6 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
           const message =
             pc.red("Error:") +
             ` File not found or not accessible: ${rawTargetPath}`;
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -55,7 +54,6 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
           const message =
             pc.red("Error:") +
             " Directory input is not supported by __grade. Use __regrade <test-directory> --directory-loop for batch regrading.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -64,7 +62,6 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
           const message =
             pc.red("Error:") +
             " Target file must be an RTL test file ending in .test.* or .spec.*.";
-          console.error(message);
           process.stderr.write(message + "\n");
           process.exit(2);
         }
@@ -82,6 +79,7 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
             followUpComments: result.followUpComments,
             matchedHistoryRecord: result.matchedHistoryRecord,
             matchedHistorySource: result.matchedHistorySource,
+            previousRubricVersion: result.previousRubricVersion,
             scoreResult: result.gradeResult,
             testFile: result.testFile,
           },
@@ -105,7 +103,6 @@ export function createGradeCommand(context: GradeCommandContext = {}): Command {
           error instanceof Error
             ? error.message
             : "Grade failed with an unknown error.";
-        console.error(pc.red("Error:") + ` ${message}`);
         process.stderr.write(pc.red("Error:") + ` ${message}\n`);
         process.exit(2);
       }

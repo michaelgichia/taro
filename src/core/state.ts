@@ -88,7 +88,10 @@ import {
   safeParseTaroOverrides,
   safeParseTaroState,
 } from "#core/state.validation.ts";
-import { normalizeGeneratedTestHistoryPath } from "#core/state-paths.ts";
+import {
+  normalizeGeneratedTestHistoryPath,
+  toRepoPath,
+} from "#core/state-paths.ts";
 import type {
   LoadedLegacyStateResult,
   PackageDescriptor,
@@ -97,6 +100,14 @@ import type {
   ScanStateOptions,
   ScanStateResult,
 } from "#core/state-runtime-types.ts";
+import { migrateStateIfNeeded } from "#core/store/migrate.ts";
+import { qualityFromScore } from "#core/store/snapshot.ts";
+import {
+  persistGradeRecord,
+  readCompatibleState,
+  readLatestHistoryForLearning,
+  writeCompatibleState,
+} from "#core/store/state-compatibility.ts";
 import {
   ensureProjectStateDir,
   findReadableProjectStatePath,
@@ -124,6 +135,7 @@ import type {
   TaroStateSummary,
   TaroTestRunner,
 } from "#types/state.ts";
+import type { TestFileSource } from "#types/store.ts";
 import { TARO_VERSION } from "#version.ts";
 
 async function isReadableFile(filePath: string): Promise<boolean> {
@@ -916,6 +928,9 @@ async function readJsonFile<T>(filePath: string): Promise<T | null> {
 async function readTaroStateWithDiagnostics(
   projectRoot: string
 ): Promise<ReadStateDiagnostics> {
+  const compatible = await readCompatibleState(projectRoot);
+  if (compatible) return { ...compatible, warnings: [] };
+
   const statePath = await findReadableProjectStatePath(
     projectRoot,
     "state.json"
@@ -934,7 +949,7 @@ async function readTaroStateWithDiagnostics(
     };
   }
 
-  const result = safeParseTaroState(parsed);
+  const result = safeParseTaroState(parsed, projectRoot);
   if (!result.success) {
     return {
       state: null,
@@ -944,7 +959,7 @@ async function readTaroStateWithDiagnostics(
     };
   }
 
-  return { state: result.data, warnings: [] };
+  return { state: result.data, warnings: result.warnings };
 }
 
 async function readTaroOverridesWithDiagnostics(
@@ -1061,16 +1076,12 @@ export async function writeTaroState(
   state: TaroState
 ): Promise<void> {
   await ensureProjectStateDir(projectRoot);
-  const statePath = getProjectStatePath(projectRoot, "state.json");
-  const result = safeParseTaroState(state);
+  const result = safeParseTaroState(state, projectRoot);
   if (!result.success) {
-    throw new Error("Refusing to write invalid .taro/state.json payload.");
+    throw new Error("Refusing to write invalid Taro state.");
   }
 
-  const serialized = JSON.stringify(result.data, null, 2);
-  const tempPath = `${statePath}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tempPath, serialized, "utf-8");
-  await rename(tempPath, statePath);
+  await writeCompatibleState(projectRoot, result.data);
   await writeTaroSummary(projectRoot, result.data);
 }
 
@@ -1158,6 +1169,7 @@ const stateActors = createStateActors({
   finalizeScanResult,
   findNearestPackageDescriptor,
   loadLegacyState,
+  readLatestHistoryForLearning,
   readRepoInventory,
   readTaroOverridesWithDiagnostics,
   readTaroStateWithDiagnostics,
@@ -1188,6 +1200,7 @@ async function runScanStateWorkflow(
 export async function runLoadOrBootstrapStateWorkflow(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const actor = createActor(createLoadOrBootstrapStateMachine(stateActors), {
     input: createInitialLoadOrBootstrapStateMachineContext(projectRoot),
   });
@@ -1216,6 +1229,7 @@ async function scanProjectState(
 export async function initTaroState(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const result = await runScanStateWorkflow(projectRoot, {
     detectedAt: "init",
   });
@@ -1226,6 +1240,7 @@ export async function initTaroState(
 export async function refreshTaroState(
   projectRoot: string
 ): Promise<ScanStateResult> {
+  await migrateStateIfNeeded(projectRoot);
   const result = await runScanStateWorkflow(projectRoot, {
     detectedAt: "refresh",
   });
@@ -1630,48 +1645,26 @@ export async function appendGeneratedTestRecord(
   projectRoot: string,
   record: {
     packagePath: string;
+    /** @deprecated Pass source instead. */
     recordingFile?: string | null;
+    source?: TestFileSource;
     testFile: string;
     scoreResult: ScoreResult;
   }
 ): Promise<void> {
-  const bootstrap = await runLoadOrBootstrapStateWorkflow(projectRoot);
-  const createdAt = new Date().toISOString();
-  const normalizedTestFile = normalizeGeneratedTestHistoryPath(
+  await persistGradeRecord(
     projectRoot,
-    record.testFile
-  );
-  const nextState: TaroState = {
-    ...bootstrap.state,
-    meta: {
-      ...bootstrap.state.meta,
-      updatedAt: createdAt,
-      taroVersion: TARO_VERSION,
+    {
+      createdAt: new Date().toISOString(),
+      packagePath: record.packagePath,
+      recordingFile: toRepoPath(projectRoot, record.recordingFile),
+      testFile: record.testFile,
+      quality: qualityFromScore(record.scoreResult),
+      requiresReview: record.scoreResult.requiresReview,
     },
-    generatedTests: trimGeneratedTestHistory(projectRoot, [
-      ...bootstrap.state.generatedTests,
-      {
-        createdAt,
-        packagePath: record.packagePath,
-        recordingFile: record.recordingFile ?? null,
-        testFile: normalizedTestFile,
-        quality: {
-          overall: record.scoreResult.overall,
-          grade: record.scoreResult.grade,
-          overallSource: "hybrid",
-          blockers: record.scoreResult.blockers,
-          families: {
-            generation: record.scoreResult.families.generation,
-            grading: record.scoreResult.families.grading,
-          },
-        },
-        requiresReview: record.scoreResult.requiresReview,
-      },
-    ]),
-  };
-
-  await writeTaroState(projectRoot, nextState);
-  await refreshTaroState(projectRoot);
+    record.source,
+    record.scoreResult.evidence
+  );
 }
 
 export function formatStateSummary(
@@ -1685,7 +1678,7 @@ export function formatStateSummary(
 
   if (summary.migratedLegacyState) {
     lines.push(
-      `${pc.dim("[taro]")} consolidated compatibility .taro convention history into state.json`
+      `${pc.dim("[taro]")} consolidated compatibility .taro convention history into the split store`
     );
   }
   if (summary.overridePackageCount > 0) {

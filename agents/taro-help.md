@@ -16,8 +16,8 @@ Invoke this skill with `$@tr-rtl/cli-help`.
 - `$@tr-rtl/cli-overrides` for scaffolding a starter `.taro/overrides.json` from learned state
 - `$@tr-rtl/cli-gen` for Recorder-to-RTL generation
 - `$@tr-rtl/cli-geni` for Recorder-to-RTL generation that forces interactive auth recovery
-- `$@tr-rtl/cli-grade` for grading an existing test file and storing a new grade snapshot in `.taro/state.json`
-- `$@tr-rtl/cli-regrade` for regrading an existing test file, or regrading every test in one directory with `--directory-loop`, while tracking progress in `.taro/state.json` or `.taro/directory-loop/`
+- `$@tr-rtl/cli-grade` for grading an existing test file and storing a new grade snapshot in `.taro/grades/snapshots.jsonl`
+- `$@tr-rtl/cli-regrade` for regrading an existing test file, or regrading every test in one directory with `--directory-loop`, while tracking progress in `.taro/grades/snapshots.jsonl` or `.taro/directory-loop/`
 - `$@tr-rtl/cli-target` for component-targeted or directory-loop RTL generation, with an optional Recorder file for single-file flows
 - `$@tr-rtl/cli-mocks` for standalone mock and fixture review, and as the bounded second-pass review contract used by single-file generation
 - `$@tr-rtl/cli-conventions` for convention-aware generation guidance
@@ -29,7 +29,7 @@ Invoke this skill with `$@tr-rtl/cli-help`.
 - Use `$@tr-rtl/cli-overrides` when the user wants Taro to scaffold a starter `.taro/overrides.json` from learned package state.
 - Use `$@tr-rtl/cli-gen` when the user already has a Testing Library Recorder `.js` export and wants a test generated.
 - Use `$@tr-rtl/cli-geni` when the user wants the same generation flow but needs interactive auth recovery forced for that run.
-- Use `$@tr-rtl/cli-grade` when the user wants a score for an existing `*.test.*` file and wants that score tracked in `.taro/state.json`.
+- Use `$@tr-rtl/cli-grade` when the user wants a score for an existing `*.test.*` file and wants that score tracked in `.taro/grades/snapshots.jsonl`.
 - Use `$@tr-rtl/cli-regrade` when the user wants to compare a changed test against its latest stored snapshot and append a new stored snapshot, or when they want to batch regrade one test directory with `--directory-loop` and follow progress in `.taro/directory-loop/`.
 - Use `$@tr-rtl/cli-target` when the user wants to point Taro at a specific component file, or at a component directory for directory-loop mode, and optionally also provide a Recorder file for single-file targeting.
 - Use `$@tr-rtl/cli-mocks` when the user wants dedicated mock repair guidance, or when a generated test still has mock-related findings after a single-file generation run.

@@ -95,6 +95,9 @@ export interface StateActorDependencies {
   ): Promise<ScanStateResult>;
   shouldRefreshStateFromGeneratedHistory(state: TaroState): boolean;
   writeTaroState(projectRoot: string, state: TaroState): Promise<void>;
+  readLatestHistoryForLearning(
+    projectRoot: string
+  ): Promise<TaroState["generatedTests"] | null>;
 }
 
 export function createStateActors(deps: StateActorDependencies) {
@@ -119,7 +122,9 @@ export function createStateActors(deps: StateActorDependencies) {
       const generatedHistoryForLearning =
         input.options.preserveGeneratedTests === false
           ? []
-          : (loadedLegacy.state?.generatedTests ?? []);
+          : ((await deps.readLatestHistoryForLearning(input.projectRoot)) ??
+            loadedLegacy.state?.generatedTests ??
+            []);
 
       return {
         detectedAt,
@@ -228,7 +233,8 @@ export function createStateActors(deps: StateActorDependencies) {
         existingStateDiagnostics,
         overridesDiagnostics,
         shouldRefreshExistingState: existingState
-          ? deps.shouldRefreshStateFromGeneratedHistory(existingState)
+          ? Boolean(existingStateDiagnostics.scanIncomplete) ||
+            deps.shouldRefreshStateFromGeneratedHistory(existingState)
           : false,
         existingResult: existingState
           ? deps.buildExistingStateResult(

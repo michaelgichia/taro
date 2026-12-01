@@ -96,7 +96,7 @@ function buildSuggestedOverrides(state: TaroState): TaroOverrides {
         [profile.packagePath, buildPackageOverrides(profile)] as const
     );
 
-  return { packages: Object.fromEntries(packageEntries) };
+  return { packages: Object.fromEntries(packageEntries), grade: { ignore: [] } };
 }
 
 function formatOverridesSummary(overrides: TaroOverrides): string[] {
