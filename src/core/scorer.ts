@@ -214,7 +214,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   },
   "loose-payload": {
     dimension: "assertionSpecificity",
-    weight: 14,
+    weight: 40,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
@@ -234,7 +234,7 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   },
   "regex-text-matcher": {
     dimension: "queryQuality",
-    weight: 32,
+    weight: 64,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -1328,7 +1328,7 @@ function collectReasons(params: {
         "implementation-detail-assertions",
         "assertionSpecificity",
         "negative",
-        40 *
+        64 *
           affectedShare(
             analysis.implementationDetailAssertionCount,
             analysis.assertionCount

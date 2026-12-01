@@ -67,7 +67,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "loose-payload": {
     dimension: "assertionStrength",
-    weight: 5.2,
+    weight: 8,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
@@ -87,7 +87,7 @@ const ISSUE_REASON_CONFIG: Record<
   },
   "regex-text-matcher": {
     dimension: "robustness",
-    weight: 3.5,
+    weight: 8,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
@@ -230,7 +230,7 @@ function collectRobustnessReasons(
       code: "layout-coupled-selectors",
       dimension: "robustness",
       impact: "negative",
-      weight: 20 * affectedShare(signals.querySelectorCount, queryCount),
+      weight: 25 * affectedShare(signals.querySelectorCount, queryCount),
       message: `${signals.querySelectorCount} of ${queryCount} queries use DOM traversal selectors such as querySelector() or closest().`,
       severity: "blocker",
     });
@@ -354,7 +354,7 @@ function collectAssertionReasons(
       dimension: "assertionStrength",
       impact: "negative",
       weight:
-        14 *
+        11.2 *
         affectedShare(
           scenarios.weakOnlyTestCount,
           scenarios.assertionBlockCount

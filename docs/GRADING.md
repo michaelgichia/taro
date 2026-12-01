@@ -39,7 +39,7 @@ Rewards strong, exact matchers. Penalizes vague ones.
   - `toHaveBeenCalledWith(expect.any(...))` or `expect.anything()` for payloads the test explicitly typed
   - `toHaveBeenCalledTimes(...)` and `toHaveBeenCalledWith(...)` split across a `waitFor` boundary instead of co-located inside one callback
 
-Rubric v3 caps the combined deduction for `visibility-assertions-only`, `weak-assertions-only`, and `presence-only-assertions` at 125% of their largest individual deduction. When the cap applies, Taro scales the three weights proportionally and keeps every applicable reason visible. For example, deductions of 5, 30, and 35 assertion points lose 43.75 assertion points in total.
+Rubric v3 caps the combined deduction for `visibility-assertions-only`, `weak-assertions-only`, and `presence-only-assertions` at 125% of their largest individual deduction. When the cap applies, Taro scales the three weights proportionally and keeps every applicable reason visible. The full presence-only deduction is 56 assertion points. Deductions of 5, 30, and 56 assertion points therefore lose 70 assertion points in total.
 
 ### C. Test Structure
 

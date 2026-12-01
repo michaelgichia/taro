@@ -3,12 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
-import {
-  combineRubricDimensions,
-  scoreRubric,
-  summarizeRubric,
-} from "#core/rubric.ts";
-import { toGrade } from "#core/score-utils.ts";
+import { summarizeRubric } from "#core/rubric.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 
 function readFixture(name: string) {
@@ -31,21 +26,49 @@ function evaluate(name: string) {
 
 const gold = evaluate("gold").score;
 
+function expectAdvisoryBand({
+  overall,
+  grade,
+}: {
+  overall: number;
+  grade: string;
+}) {
+  expect(overall).toBeGreaterThanOrEqual(80);
+  expect(overall).toBeLessThanOrEqual(88);
+  expect(grade).toBe("B");
+}
+
 describe("rubric golden fixtures", () => {
   it("scores the gold test in A without review", () => {
-    expect(gold.overall).toBeGreaterThanOrEqual(93);
+    expect(gold.overall).toBeGreaterThanOrEqual(95);
     expect(gold.grade).toBe("A");
     expect(gold.requiresReview).toBe(false);
   });
 
-  it.each([
-    ["fire-event", "fire-event-usage", 6, "advisory"],
-    ["dom-traversal", "layout-coupled-selectors", 10, "blocker"],
-  ])("penalizes %s and identifies the reason", (name, code, gap, severity) => {
-    const { score, reasons } = evaluate(name);
-    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(gap);
+  it("grades FireEvent usage B and identifies the advisory", () => {
+    const { score, reasons } = evaluate("fire-event");
+    expectAdvisoryBand(score);
     expect(reasons).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code, severity })])
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "fire-event-usage",
+          severity: "advisory",
+        }),
+      ])
+    );
+  });
+
+  it("grades DOM traversal C or below and identifies the blocker", () => {
+    const { score, reasons } = evaluate("dom-traversal");
+    expect(score.overall).toBeLessThanOrEqual(79);
+    expect(["C", "D", "F"]).toContain(score.grade);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "layout-coupled-selectors",
+          severity: "blocker",
+        }),
+      ])
     );
   });
 
@@ -54,7 +77,7 @@ describe("rubric golden fixtures", () => {
     ["loose-payload", "loose-payload"],
   ])("penalizes %s and identifies the repo contract issue", (name, code) => {
     const { score, issues } = evaluate(name);
-    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(6);
+    expectAdvisoryBand(score);
     expect(issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ code })])
     );
@@ -62,10 +85,8 @@ describe("rubric golden fixtures", () => {
 
   it("keeps a material deduction for presence-only assertions after capping overlap", () => {
     const { score, reasons } = evaluate("presence-only");
-    const uncapped = scoreRubric(combineRubricDimensions(score));
-    expect(["C", "D", "F"]).toContain(toGrade(uncapped));
-    expect(score.overall).toBe(87);
-    expect(score.grade).toBe("B");
+    expect(score.overall).toBeLessThanOrEqual(79);
+    expect(["C", "D", "F"]).toContain(score.grade);
     expect(
       reasons.some(({ code }) =>
         ["presence-only-assertions", "weak-assertions-only"].includes(code)
@@ -74,16 +95,8 @@ describe("rubric golden fixtures", () => {
   });
 
   it("caps overlapping visibility and presence deductions while keeping each reason", () => {
-    const code = readFixture("stacked-weak-assertions");
-    const score = (text: string) =>
-      scoreTestQuality(text, { queryEvidencePolicy: "code-only" });
-    const mixed = score(code);
-    const visibilityOnly = score(
-      code.replaceAll("toBeInTheDocument()", "toBeVisible()")
-    );
-    const presenceOnly = score(
-      code.replaceAll("toBeVisible()", "toBeInTheDocument()")
-    );
+    const { score: mixed } = evaluate("stacked-weak-assertions");
+    const { score: presenceOnly } = evaluate("presence-only");
     const negatives = summarizeRubric(mixed).reasons.filter(
       ({ impact }) => impact === "negative"
     );
@@ -94,12 +107,10 @@ describe("rubric golden fixtures", () => {
     ]);
     expect(negatives.every(({ weight }) => weight > 0)).toBe(true);
     expect(negatives.reduce((sum, { weight }) => sum + weight, 0)).toBeCloseTo(
-      43.75
+      56 * 1.25
     );
-    const overallCapMargin = Math.ceil(35 * 0.25 * 0.3);
-    expect(mixed.overall).toBeGreaterThanOrEqual(
-      Math.min(visibilityOnly.overall, presenceOnly.overall) - overallCapMargin
-    );
+    expect(mixed.overall).toBeLessThanOrEqual(79);
+    expect(mixed.overall).toBeGreaterThanOrEqual(presenceOnly.overall - 5);
   });
 
   it("grades a test with no assertions F and requires review", () => {
@@ -118,7 +129,7 @@ describe("rubric golden fixtures", () => {
 
   it("scores class-name assertions below outcome assertions", () => {
     const { score, reasons } = evaluate("class-assertions");
-    expect(gold.overall - score.overall).toBeGreaterThanOrEqual(6);
+    expectAdvisoryBand(score);
     expect(reasons).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

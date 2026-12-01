@@ -186,6 +186,55 @@ async function gradeRubricFixtures(projectRoot) {
   );
 }
 
+const calibrationBands = {
+  gold: { min: 95, grades: ["A"] },
+  "fire-event": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "regex-matchers": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "loose-payload": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "class-assertions": { min: 80, max: 88, grades: ["B"], blocker: false },
+  "dom-traversal": { max: 79, grades: ["C", "D", "F"], blocker: true },
+  "presence-only": { max: 79, grades: ["C", "D", "F"] },
+  "stacked-weak-assertions": { max: 79 },
+  "no-assertions": { grades: ["F"] },
+  "fire-event-single": { min: 90, grades: ["A"] },
+  "dom-traversal-single": { min: 85, max: 92 },
+  "negative-path-mock": { min: 92 },
+  "unverified-block": { min: 86, max: 90, grades: ["B"] },
+  "multi-issue": { grades: ["D", "F"] },
+};
+
+function checkCalibrationBand(scores, name) {
+  const { min = 0, max = 100, grades, blocker } = calibrationBands[name];
+  const fixture = scores.get(name);
+  if (!fixture) return [`${name} missing`];
+  const { overall, grade, reasons } = fixture;
+  const blockers = reasons.filter(
+    ({ impact, severity }) => impact === "negative" && severity === "blocker"
+  );
+  if (
+    overall < min ||
+    overall > max ||
+    (grades && !grades.includes(grade)) ||
+    (blocker === false && blockers.length > 0) ||
+    (blocker === true &&
+      !blockers.some(({ code }) => code === "layout-coupled-selectors"))
+  )
+    return [
+      `${name} ${overall}/${grade} outside ${min}–${max} ${grades?.join("/") ?? ""} (blockers: ${blockers.map(({ code }) => code).join(", ") || "none"})`,
+    ];
+  return [];
+}
+
+function checkStackedWeakBand(scores) {
+  const presence = scores.get("presence-only");
+  const stacked = scores.get("stacked-weak-assertions");
+  if (!presence || !stacked)
+    return "Missing weak-assertion comparison fixtures";
+  if (presence.overall - stacked.overall > 5)
+    return `Stacked weak ${stacked.overall} is more than 5 points below presence-only ${presence.overall}`;
+  return null;
+}
+
 check("1.1", "Single overall score", async ({ projectRoot }) => {
   const scores = await gradeRubricFixtures(projectRoot);
   const gold = scores.get("gold");
@@ -210,33 +259,14 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
     gradeDefinitions += (source.match(/\bfunction toGrade\(/gu) ?? []).length;
     if (/\btotal >= (?:90|80|70|60)\b/u.test(source)) gradeLadders.push(file);
   }
-  const minimumGaps = {
-    "fire-event": 6,
-    "regex-matchers": 6,
-    "loose-payload": 6,
-    "class-assertions": 6,
-    "dom-traversal": 10,
-  };
-  const gapFailures = Object.entries(minimumGaps).flatMap(
-    ([name, required]) => {
-      const fixture = scores.get(name);
-      if (!fixture) return [`${name} missing`];
-      const gap = gold.overall - fixture.overall;
-      const hasBlocker = fixture.reasons.some(
-        ({ impact, severity }) =>
-          impact === "negative" && severity === "blocker"
-      );
-      return gap < required || hasBlocker !== (name === "dom-traversal")
-        ? [`${name} gap ${gap}/${required}, blocker ${hasBlocker}`]
-        : [];
-    }
+  const bandFailures = Object.keys(calibrationBands).flatMap((name) =>
+    checkCalibrationBand(scores, name)
   );
-  const presence = scores.get("presence-only");
-  const noAssertionsGrade = scores.get("no-assertions")?.grade;
+  const relationFailure = checkStackedWeakBand(scores);
+  if (relationFailure) bandFailures.push(relationFailure);
   return {
     pass:
-      scores.size === 13 &&
-      gold.overall >= 93 &&
+      scores.size === 14 &&
       gold.grade === "A" &&
       gold.overall === computed &&
       internalGold.overall === computed &&
@@ -246,11 +276,8 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
       gradeDefinitions === 1 &&
       gradeLadders.length === 1 &&
       gradeLadders[0] === join(src, "core", "score-utils.ts") &&
-      presence?.overall === 87 &&
-      presence.grade === "B" &&
-      noAssertionsGrade === "F" &&
-      gapFailures.length === 0,
-    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, presence-only ${presence?.overall}/${presence?.grade}, no-assertions ${noAssertionsGrade}, gap failures ${gapFailures.join(", ") || "none"}`,
+      bandFailures.length === 0,
+    detail: `Gold ${gold.overall}/${gold.grade}, recomputed ${computed}, threshold definitions ${gradeDefinitions}, band failures ${bandFailures.join(", ") || "none"}`,
   };
 });
 
@@ -265,10 +292,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 15)
+  if (files.length !== 16)
     return {
       pass: false,
-      detail: `Expected fifteen graded RTL fixtures, received ${files.length}`,
+      detail: `Expected sixteen graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -306,9 +333,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 16 && tests.numTotalTests === 16,
+    pass: tests.numPassedTests === 17 && tests.numTotalTests === 17,
     detail:
-      "The rubric deduction invariant suite must cover all sixteen test fixtures",
+      "The rubric deduction invariant suite must cover all seventeen test fixtures",
   };
 });
 
@@ -347,16 +374,8 @@ check(
   "BETA1-1",
   "One deduction per canonical finding",
   async ({ projectRoot }) => {
-    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
-    const { stdout } = await runCli(
-      projectRoot,
-      "grade",
-      "rubric",
-      "--format",
-      "json",
-      "--no-write"
-    );
-    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const scores = await gradeRubricFixtures(projectRoot);
+    const files = [...scores.values()];
     const titles = Object.values(REASON_CATALOG).map(({ title }) => title);
     const repeated = files.filter(({ reasons }) => {
       const negative = reasons.filter(({ impact }) => impact === "negative");
@@ -375,7 +394,7 @@ check(
         repeated.length === 0 &&
         regexDeductions?.length === 1 &&
         regexDeductions[0].code === "regex-text-matcher" &&
-        regexDeductions[0].weight === 23,
+        checkCalibrationBand(scores, "regex-matchers").length === 0,
       detail: `Regex deductions: ${JSON.stringify(regexDeductions)}. Files with repeated titles: ${repeated.map(({ testFile }) => testFile).join(", ")}`,
     };
   }
@@ -428,36 +447,9 @@ check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
 });
 
 check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
-  const folder = join(projectRoot, "weak");
-  const mixedCode = await readFile(
-    new URL("stacked-weak-assertions.test.tsx", rubricFixtures),
-    "utf8"
-  );
-  await mkdir(folder);
-  await Promise.all([
-    writeFile(join(folder, "mixed.test.tsx"), mixedCode),
-    writeFile(
-      join(folder, "visibility.test.tsx"),
-      mixedCode.replaceAll("toBeInTheDocument()", "toBeVisible()")
-    ),
-    writeFile(
-      join(folder, "presence.test.tsx"),
-      mixedCode.replaceAll("toBeVisible()", "toBeInTheDocument()")
-    ),
-  ]);
-  const { stdout } = await runCli(
-    projectRoot,
-    "grade",
-    "weak",
-    "--format",
-    "json",
-    "--no-write"
-  );
-  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  const mixed = files.find(
-    ({ testFile }) => basename(testFile) === "mixed.test.tsx"
-  );
-  const single = files.filter((file) => file !== mixed);
+  const scores = await gradeRubricFixtures(projectRoot);
+  const mixed = scores.get("stacked-weak-assertions");
+  const presence = scores.get("presence-only");
   const negative =
     mixed?.reasons.filter(({ impact }) => impact === "negative") ?? [];
   const codes = negative.map(({ code }) => code).sort();
@@ -467,18 +459,22 @@ check("BETA1-3", "Overlap cap for weak assertions", async ({ projectRoot }) => {
     "visibility-assertions-only",
     "weak-assertions-only",
   ];
+  const bandFailures = ["presence-only", "stacked-weak-assertions"].flatMap(
+    (name) => checkCalibrationBand(scores, name)
+  );
+  const relationFailure = checkStackedWeakBand(scores);
+  if (relationFailure) bandFailures.push(relationFailure);
   return {
     pass:
       mixed &&
-      single.length === 2 &&
-      mixed.overall >= Math.min(...single.map(({ overall }) => overall)) - 3 &&
+      bandFailures.length === 0 &&
       codes.join() === expected.join() &&
       negative.every(
         ({ dimension, weight }) => dimension === "assertions" && weight > 0
       ) &&
-      Math.abs(loss - 43.75) < 0.001 &&
+      Math.abs(loss - 56 * 1.25) < 0.001 &&
       Math.abs(100 - mixed.dimensions.assertions - loss) <= 0.051,
-    detail: `Mixed score ${mixed?.overall}, single-matcher scores ${single.map(({ overall }) => overall).join(", ")}, assertions loss ${loss}, reasons ${codes.join(", ")}`,
+    detail: `Mixed score ${mixed?.overall}/${mixed?.grade}, presence-only ${presence?.overall}/${presence?.grade}, assertions loss ${loss}, reasons ${codes.join(", ")}, band failures ${bandFailures.join(", ") || "none"}`,
   };
 });
 

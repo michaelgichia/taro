@@ -116,8 +116,8 @@ const gradingDimensions = {
 
 // These findings share a single deduction across the two analyzer budgets.
 const sharedReasonWeights: Readonly<Partial<Record<string, number>>> = {
-  "regex-text-matcher": 23,
-  "loose-payload": 20,
+  "regex-text-matcher": 48,
+  "loose-payload": 40,
   "no-assertions": 100,
 };
 
@@ -126,6 +126,7 @@ const fullAnalyzerWeights = new Set([
   "fire-event-usage",
   "implementation-detail-assertions",
   "layout-coupled-selectors",
+  "presence-only-assertions",
   "unverified-scenario",
 ]);
 
