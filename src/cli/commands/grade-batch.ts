@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
-import { realpath, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
+
+import { z } from "zod";
 
 import { formatGradeResult } from "#cli/commands/grade-format.ts";
 import {
@@ -11,7 +13,14 @@ import {
 } from "#cli/commands/grade-gates.ts";
 import { scoreExistingTest } from "#cli/commands/grade-runner.ts";
 import type { GradeOptions } from "#cli/commands/public-grade.ts";
-import { findGitRoot, listGitChangedPaths } from "#core/git-paths.ts";
+import {
+  findGitRoot,
+  gitSourceChurn,
+  gitTestCreationDates,
+  listGitChangedPaths,
+  normalizedGitOrigin,
+  shortGitCommit,
+} from "#core/git-paths.ts";
 import { resolveTaroPackageScope } from "#core/package-root.ts";
 import { createPathMatcher } from "#core/path-globs.ts";
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
@@ -41,12 +50,15 @@ import { touchManifest } from "#core/store/manifest.ts";
 import { migrateStateIfNeeded } from "#core/store/migrate.ts";
 import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
+import { appendGradeRun } from "#core/store/runs.ts";
+import { projectIdentitySchema } from "#core/store/schemas.ts";
 import {
   gradeForSnapshot,
   makeSnapshotRow,
   makeTestFileRow,
   qualityFromScore,
 } from "#core/store/snapshot.ts";
+import { countSourceLines, writeSourceRows } from "#core/store/sources.ts";
 import { serializeStoreWrite } from "#core/store/state-compatibility.ts";
 import {
   findTestFiles,
@@ -106,6 +118,47 @@ type NewGrade = {
 };
 
 const BATCH_SIZE = 100;
+const projectPackageSchema = z.object({ name: z.string().min(1) });
+
+async function readProjectIdentity(root: string, gitRoot: string | null) {
+  const content = await readFile(resolve(root, "package.json"), "utf8").catch(
+    (error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  );
+  if (!content) return undefined;
+  const pkg = projectPackageSchema.safeParse(JSON.parse(content));
+  if (!pkg.success) return undefined;
+  const project = projectIdentitySchema.safeParse({
+    name: pkg.data.name,
+    repo: gitRoot ? await normalizedGitOrigin(root) : undefined,
+    root: gitRoot ? (toRepoPath(gitRoot, root) ?? ".") : undefined,
+  });
+  if (!project.success) throw new Error("Invalid Taro project identity.");
+  return project.data;
+}
+
+async function writeTestMetadata(
+  root: string,
+  tests: ParsedTest[],
+  dates?: Map<string, string>
+): Promise<TestFileRow[]> {
+  const active = new Map(
+    tests.map(({ absolutePath, code }) => [
+      normalizeGeneratedTestHistoryPath(root, absolutePath),
+      countSourceLines(code.toString("utf8")),
+    ])
+  );
+  const rows = (await readTestFiles(root)).flatMap((row) => {
+    const lines = active.get(row.testFile);
+    return lines === undefined
+      ? []
+      : [{ ...row, lines, createdAt: dates?.get(row.testFile) }];
+  });
+  await upsertTestFiles(root, rows);
+  return rows;
+}
 
 async function mapConcurrent<Input, Output>(
   inputs: Input[],
@@ -182,7 +235,11 @@ async function selectCandidates(
       }
     }
   }
-  if (groups.size === 0 && scope.workspacePatterns === null && options.ratchet)
+  if (
+    groups.size === 0 &&
+    scope.workspacePatterns === null &&
+    (options.ratchet || options.write)
+  )
     add(scope.root, []);
   return { outputRoot: gitRoot, groups };
 }
@@ -309,6 +366,8 @@ export async function runGradeBatch(
         byPath,
         latest,
         profiles,
+        sourceConfig: overrides?.sources,
+        commit: options.write ? await shortGitCommit(root) : null,
         baseline: baseline?.rubricVersion === RUBRIC_VERSION ? baseline : null,
         tests: parsed.filter((test): test is ParsedTest => test !== null),
       };
@@ -419,6 +478,44 @@ export async function runGradeBatch(
           force: options.force,
         })
       );
+    }
+    if (options.write) {
+      await serializeStoreWrite(pkg.root, async () => {
+        const at = new Date().toISOString();
+        await ensureStoreGitFiles(pkg.root);
+        const gitRoot = await findGitRoot(pkg.root).catch(() => null);
+        const [dates, project, churn] = await Promise.all([
+          pkg.commit ? gitTestCreationDates(pkg.root) : undefined,
+          readProjectIdentity(pkg.root, gitRoot),
+          pkg.commit && options.selection.kind === "all"
+            ? gitSourceChurn(pkg.root, Date.parse(at))
+            : undefined,
+        ]);
+        const tests = await writeTestMetadata(pkg.root, pkg.tests, dates);
+        const sizes =
+          options.selection.kind === "all"
+            ? await writeSourceRows({
+                projectRoot: pkg.root,
+                config: pkg.sourceConfig,
+                coveragePath: options.coverage,
+                tests,
+                churn,
+              })
+            : {
+                testLines: tests.reduce(
+                  (sum, file) => sum + (file.lines ?? 0),
+                  0
+                ),
+              };
+        await appendGradeRun(
+          pkg.root,
+          options.selection.kind,
+          pkg.commit,
+          at,
+          sizes
+        );
+        await touchManifest(pkg.root, at, project);
+      });
     }
     files.push(...packageFiles);
   }

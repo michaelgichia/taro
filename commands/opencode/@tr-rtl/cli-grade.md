@@ -37,3 +37,7 @@ Grade an existing React Testing Library test file using the same ScoreResult sco
 ## Response
 
 Report: target file, surface scan summary, previous stored score + grade when present, per-dimension scores, total + grade, whether `.taro/grades/snapshots.jsonl` was updated, manual review status, top blockers, and the smallest next fixes ordered by impact.
+
+## Managed test rules
+
+For package-wide guidance, run `taro grade --all` and preview the result with `taro rules --dry-run`. Run `taro rules` to refresh the managed block in existing instruction files. Use `--create` to create missing files, `--top <n>` to change the ranked selection, `--add <code>` to pin a pattern, or `--remove <code>` to exclude it. Use `taro rules --check` to check freshness without writing.

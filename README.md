@@ -21,6 +21,12 @@ Upgrading an existing Taro project? [Migrate your state and baseline](docs/MIGRA
 
 Run `taro grade --changed origin/main --ratchet --no-write` to check changed RTL tests against their saved baselines. Add a Markdown pull request comment or use JSON in your CI tooling. [CI setup, baseline commands, and the JSON format](docs/CI.md)
 
+## Manage agent test rules
+
+After `taro grade --all`, run `taro rules --dry-run` to preview the five highest-cost patterns. Run `taro rules` to update the managed block in the package's existing `AGENTS.md` and `CLAUDE.md`. Use `--create` to create missing instruction files and `--top <n>` to choose how many ranked patterns to include.
+
+Pin a pattern with `taro rules --add fire-event-usage` or exclude it with `taro rules --remove fire-event-usage`. Taro keeps these choices in `.taro/grades/rules.jsonl`. Run `taro rules --check` in CI to detect stale blocks.
+
 ## Generate from a Recorder export
 
 After [installing Taro in your agent](#install-taro-in-an-agent) and running `init`, use the runtime-native entrypoint for your agent:

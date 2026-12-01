@@ -1,20 +1,128 @@
 import type { GradeDimensions } from "#types/store.ts";
 
+type ReasonExample = { bad: string; good: string };
+
 interface ReasonDescription {
   title: string;
   dimension: keyof GradeDimensions;
   defaultSeverity: "info" | "advisory" | "blocker";
   fix: string;
+  example?: ReasonExample;
 }
 
 function entry(
   title: string,
   dimension: ReasonDescription["dimension"],
   defaultSeverity: ReasonDescription["defaultSeverity"],
-  fix: string
+  fix: string,
+  example?: ReasonExample
 ): ReasonDescription {
-  return { title, dimension, defaultSeverity, fix };
+  return {
+    title,
+    dimension,
+    defaultSeverity,
+    fix,
+    ...(example && { example }),
+  };
 }
+
+const button = 'screen.getByRole("button", { name: "Save" })';
+const input = 'screen.getByRole("textbox", { name: "Profile name" })';
+const user = "const user = userEvent.setup();";
+const render = "render(<ProfileForm />);";
+const click = `await user.click(${button});`;
+const status =
+  'expect(screen.getByRole("status")).toHaveTextContent("Profile saved");';
+const save = [user, render, click, status].join("\n");
+const onSave =
+  "const onSave = vi.fn();\nrender(<ProfileForm onSave={onSave} />);";
+const publish = [user, onSave, click].join("\n");
+const payload = 'expect(onSave).toHaveBeenCalledWith({ name: "Ada" });';
+const examples = {
+  "fire-event-usage": {
+    bad: [render, `fireEvent.click(${button});`, status].join("\n"),
+    good: save,
+  },
+  "layout-coupled-selectors": {
+    bad: [
+      user,
+      "const { container } = render(<ProfileForm />);",
+      'await user.click(container.querySelector(".primary")!);',
+      status,
+    ].join("\n"),
+    good: save,
+  },
+  "implementation-detail-assertions": {
+    bad: [
+      user,
+      render,
+      click,
+      `expect(${button}).toHaveClass("primary");`,
+    ].join("\n"),
+    good: save,
+  },
+  "regex-text-matcher": {
+    bad: [
+      user,
+      render,
+      click,
+      'expect(screen.getByText(/profile saved/i)).toHaveTextContent("Profile saved");',
+    ].join("\n"),
+    good: [
+      user,
+      render,
+      click,
+      'expect(screen.getByText("Profile saved")).toHaveTextContent("Profile saved");',
+    ].join("\n"),
+  },
+  "loose-payload": {
+    bad:
+      publish +
+      "\nexpect(onSave).toHaveBeenCalledWith({ name: expect.any(String) });",
+    good: publish + "\n" + payload,
+  },
+  "generic-mock-call-assertions": {
+    bad: publish + "\nexpect(onSave).toHaveBeenCalledTimes(1);",
+    good: publish + "\n" + payload,
+  },
+  "no-assertions": { bad: [user, render, click].join("\n"), good: save },
+  "unverified-scenario": { bad: [user, render, click].join("\n"), good: save },
+  "weak-assertions-only": {
+    bad: render + '\nexpect(screen.getByRole("button")).toBeInTheDocument();',
+    good: save,
+  },
+  "presence-only-assertions": {
+    bad: render + '\nexpect(screen.getByRole("button")).toBeInTheDocument();',
+    good: save,
+  },
+  "visibility-assertions-only": {
+    bad: render + '\nexpect(screen.getByRole("button")).toBeVisible();',
+    good: save,
+  },
+  "static-render-assertions": {
+    bad: render + `\nexpect(${button}).toBeVisible();`,
+    good: save,
+  },
+  "test-id-queries": {
+    bad: [
+      user,
+      render,
+      'await user.click(screen.getByTestId("save"));',
+      status,
+    ].join("\n"),
+    good: save,
+  },
+  "placeholder-queries": {
+    bad:
+      render +
+      '\nexpect(screen.getByPlaceholderText("Profile name")).toHaveValue("Ada");',
+    good: render + `\nexpect(${input}).toHaveValue("Ada");`,
+  },
+  "query-to-be-defined": {
+    bad: render + `\nexpect(${input}).toBeDefined();`,
+    good: render + `\nexpect(${input}).toHaveValue("Ada");`,
+  },
+};
 
 export const REASON_CATALOG: Readonly<
   Partial<Record<string, ReasonDescription>>
@@ -23,7 +131,8 @@ export const REASON_CATALOG: Readonly<
     "Class or style assertion",
     "assertions",
     "advisory",
-    "Assert a user-observable result that survives a restyle and use a real browser to verify layout because jsdom does not compute it."
+    "Assert a user-observable result that survives a restyle and use a real browser to verify layout because jsdom does not compute it.",
+    examples["implementation-detail-assertions"]
   ),
   "module-mock-replaces-exports": entry(
     "Package mock replaces exports",
@@ -47,7 +156,8 @@ export const REASON_CATALOG: Readonly<
     "Scenario has no assertion Taro recognizes",
     "structure",
     "advisory",
-    "Add a recognized assertion for the visible result or collaborator contract in each affected scenario."
+    "Add a recognized assertion for the visible result or collaborator contract in each affected scenario.",
+    examples["unverified-scenario"]
   ),
   "leaf-render-boundary": entry(
     "Leaf render misses the container flow",
@@ -119,7 +229,8 @@ export const REASON_CATALOG: Readonly<
     "Uses fireEvent",
     "structure",
     "advisory",
-    "Replace fireEvent with a userEvent interaction that matches what a person does."
+    "Replace fireEvent with a userEvent interaction that matches what a person does.",
+    examples["fire-event-usage"]
   ),
   "generic-component-contract": entry(
     "Overly broad test behavior",
@@ -131,13 +242,15 @@ export const REASON_CATALOG: Readonly<
     "Generic mock call assertion",
     "assertions",
     "advisory",
-    "Assert the exact payload as well as the call count."
+    "Assert the exact payload as well as the call count.",
+    examples["generic-mock-call-assertions"]
   ),
   "static-render-assertions": entry(
     "Render-only checks",
     "assertions",
     "advisory",
-    "Assert the result of a user action or a state change, not only what is present on first render."
+    "Assert the result of a user action or a state change, not only what is present on first render.",
+    examples["static-render-assertions"]
   ),
   "hardcoded-fixture": entry(
     "Repeated render fixtures",
@@ -167,13 +280,15 @@ export const REASON_CATALOG: Readonly<
     "Layout-coupled DOM traversal",
     "queries",
     "blocker",
-    "Replace direct DOM traversal with queries by accessible role, name, or label."
+    "Replace direct DOM traversal with queries by accessible role, name, or label.",
+    examples["layout-coupled-selectors"]
   ),
   "loose-payload": entry(
     "Loose payload assertion",
     "assertions",
     "advisory",
-    "Assert the actual known values passed to the mocked collaborator."
+    "Assert the actual known values passed to the mocked collaborator.",
+    examples["loose-payload"]
   ),
   "manual-dom-repair": entry(
     "Manual DOM cleanup",
@@ -263,7 +378,8 @@ export const REASON_CATALOG: Readonly<
     "No outcome assertions",
     "assertions",
     "blocker",
-    "Add an assertion that would fail when the expected behavior breaks."
+    "Add an assertion that would fail when the expected behavior breaks.",
+    examples["no-assertions"]
   ),
   "overloaded-hoisted-state": entry(
     "Hoisted mock state has too many roles",
@@ -281,7 +397,8 @@ export const REASON_CATALOG: Readonly<
     "Placeholder-based queries",
     "queries",
     "advisory",
-    "Query form controls by their associated labels or accessible names."
+    "Query form controls by their associated labels or accessible names.",
+    examples["placeholder-queries"]
   ),
   "placeholder-render-target": entry(
     "Placeholder render target",
@@ -299,7 +416,8 @@ export const REASON_CATALOG: Readonly<
     "Presence-only assertions",
     "assertions",
     "advisory",
-    "Assert an exact text, value, state, or payload that proves the outcome."
+    "Assert an exact text, value, state, or payload that proves the outcome.",
+    examples["presence-only-assertions"]
   ),
   "query-checkpoints": entry(
     "Unresolved query checkpoints",
@@ -311,13 +429,15 @@ export const REASON_CATALOG: Readonly<
     "Redundant query assertion",
     "assertions",
     "advisory",
-    "Use the throwing query directly or assert a meaningful property of its result."
+    "Use the throwing query directly or assert a meaningful property of its result.",
+    examples["query-to-be-defined"]
   ),
   "regex-text-matcher": entry(
     "Regex used for exact text",
     "queries",
     "advisory",
-    "Use the exact text string unless the pattern is part of the behavior."
+    "Use the exact text string unless the pattern is part of the behavior.",
+    examples["regex-text-matcher"]
   ),
   "role-queries": entry(
     "Accessible role queries",
@@ -365,7 +485,8 @@ export const REASON_CATALOG: Readonly<
     "Uses test ID queries",
     "queries",
     "advisory",
-    "Prefer an accessible role, label, or name for the element."
+    "Prefer an accessible role, label, or name for the element.",
+    examples["test-id-queries"]
   ),
   "untested-exports": entry(
     "Exported utilities lack focused tests",
@@ -377,12 +498,14 @@ export const REASON_CATALOG: Readonly<
     "Visibility-only assertions",
     "assertions",
     "advisory",
-    "Check the text, value, or state that changes as part of the behavior."
+    "Check the text, value, or state that changes as part of the behavior.",
+    examples["visibility-assertions-only"]
   ),
   "weak-assertions-only": entry(
     "Weak outcome assertions",
     "assertions",
     "advisory",
-    "Use a specific matcher that proves the user-visible outcome."
+    "Use a specific matcher that proves the user-visible outcome.",
+    examples["weak-assertions-only"]
   ),
 };

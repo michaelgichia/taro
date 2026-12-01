@@ -7,6 +7,12 @@ import {
   walkBabelAst as walk,
 } from "#core/babel-utils.ts";
 import { analyzeBoundaryIsolation } from "#core/boundary-intelligence.ts";
+import {
+  addLine,
+  type FindingScope,
+  findingScope,
+  matchingLines,
+} from "#core/finding-scope.ts";
 
 type RepoContractIssueCode =
   | "helper-assertion"
@@ -27,12 +33,13 @@ type RepoContractIssueCode =
 interface RepoContractIssue {
   code: RepoContractIssueCode;
   message: string;
-  scope?: { affected: number; total: number; description: string };
+  scope?: FindingScope;
+  scopeDescription?: string;
 }
 
 export function formatRepoContractReason(issue: RepoContractIssue): string {
-  return issue.scope
-    ? `${issue.scope.description} ${issue.message}`
+  return issue.scopeDescription
+    ? `${issue.scopeDescription} ${issue.message}`
     : issue.message;
 }
 
@@ -606,6 +613,8 @@ function detectMatcherIssues(
   let regexQueries = 0;
   let payloadAssertions = 0;
   let loosePayloadAssertions = 0;
+  let regexLines: number[] = [];
+  let payloadLines: number[] = [];
   if (ast) {
     walk(ast, (node) => {
       if (!t.isCallExpression(node)) return;
@@ -615,7 +624,10 @@ function detectMatcherIssues(
         )
       ) {
         textQueries += 1;
-        if (t.isRegExpLiteral(node.arguments[0])) regexQueries += 1;
+        if (t.isRegExpLiteral(node.arguments[0])) {
+          regexQueries += 1;
+          addLine(regexLines, node.loc?.start.line);
+        }
       }
       if (
         /^toHaveBeen(?:Nth|Last)?CalledWith$/u.test(
@@ -623,26 +635,26 @@ function detectMatcherIssues(
         )
       ) {
         payloadAssertions += 1;
-        if (node.arguments.some(hasLoosePayloadMatcher))
+        if (node.arguments.some(hasLoosePayloadMatcher)) {
           loosePayloadAssertions += 1;
+          addLine(payloadLines, node.loc?.start.line);
+        }
       }
     });
   } else {
     textQueries = (code.match(/\b(?:get|find|query)(?:All)?ByText\s*\(/g) ?? [])
       .length;
-    regexQueries = (
-      code.match(
-        /\b(?:get|find|query)(?:All)?ByText\s*\(\s*\/[^\n]*?\/[dgimsuvy]*\s*[),]/g
-      ) ?? []
-    ).length;
+    const regex =
+      /\b(?:get|find|query)(?:All)?ByText\s*\(\s*\/[^\n]*?\/[dgimsuvy]*\s*[),]/g;
+    regexQueries = (code.match(regex) ?? []).length;
+    regexLines = matchingLines(code, regex);
     payloadAssertions = (
       code.match(/\.toHaveBeen(?:Nth|Last)?CalledWith\s*\(/g) ?? []
     ).length;
-    loosePayloadAssertions = (
-      code.match(
-        /\.toHaveBeen(?:Nth|Last)?CalledWith\s*\((?:(?!\.toHaveBeen(?:Nth|Last)?CalledWith)[^;])*?\bexpect\.(?:any|anything)\s*\(/gs
-      ) ?? []
-    ).length;
+    const loose =
+      /\.toHaveBeen(?:Nth|Last)?CalledWith\s*\((?:(?!\.toHaveBeen(?:Nth|Last)?CalledWith)[^;])*?\bexpect\.(?:any|anything)\s*\(/gs;
+    loosePayloadAssertions = (code.match(loose) ?? []).length;
+    payloadLines = matchingLines(code, loose);
   }
 
   const issues: RepoContractIssue[] = [];
@@ -650,22 +662,21 @@ function detectMatcherIssues(
     issues.push({
       code: "regex-text-matcher",
       message: ISSUE_MESSAGES["regex-text-matcher"],
-      scope: {
-        affected: regexQueries,
-        total: textQueries,
-        description: `${regexQueries} of ${textQueries} text queries use a regex.`,
-      },
+      scope: findingScope(regexQueries, textQueries, "queries", regexLines),
+      scopeDescription: `${regexQueries} of ${textQueries} text queries use a regex.`,
     });
   }
   if (loosePayloadAssertions > 0) {
     issues.push({
       code: "loose-payload",
       message: ISSUE_MESSAGES["loose-payload"],
-      scope: {
-        affected: loosePayloadAssertions,
-        total: payloadAssertions,
-        description: `${loosePayloadAssertions} of ${payloadAssertions} payload assertions use loose matchers.`,
-      },
+      scope: findingScope(
+        loosePayloadAssertions,
+        payloadAssertions,
+        "payload-assertions",
+        payloadLines
+      ),
+      scopeDescription: `${loosePayloadAssertions} of ${payloadAssertions} payload assertions use loose matchers.`,
     });
   }
   return issues;

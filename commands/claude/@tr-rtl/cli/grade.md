@@ -75,3 +75,7 @@ Target test file: $ARGUMENTS
    - top blockers
    - the smallest next fixes ordered by impact
 </process>
+
+## Managed test rules
+
+For package-wide guidance, run `taro grade --all` and preview the result with `taro rules --dry-run`. Run `taro rules` to refresh the managed block in existing instruction files. Use `--create` to create missing files, `--top <n>` to change the ranked selection, `--add <code>` to pin a pattern, or `--remove <code>` to exclude it. Use `taro rules --check` to check freshness without writing.

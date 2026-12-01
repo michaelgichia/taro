@@ -56,3 +56,14 @@
 | Same code in both | `component-mock-reimplementation`, `duplicate-const-source`, `dynamic-prop-shape-dispatcher`, `generic-component-contract`, `implementation-detail-assertions`, `incomplete-asset-mock`, `manual-dom-repair`, `mixed-reset-boundary`, `no-assertions`, `overloaded-hoisted-state`, `placeholder-render-target`, `query-to-be-defined`, `shared-mutable-mock-state`, `split-async-mock-assertions`, `unverified-scenario` |
 
 The boundary analyser also finds helper-embedded assertions and positional control selection. These overlap with the repository helper-assertion check and the grading positional-role check, respectively.
+
+## Evidence phases
+
+| Step | Deviation | Reason |
+| --- | --- | --- |
+| UI-0 | The fixture records four CLI invocations plus dated snapshots before the run log is introduced. The Phase 1 audit checks the four persistent run rows. | Phase 0 exercises the unmodified 2.0.0 grade command. |
+| UI-1 | The run records the installed version and uses the existing JSONL merge rule. The empty-suite mean and median are null. | The release version stays at 2.0.0. The existing wildcard already applies union to `grades/runs.jsonl`, and an empty suite has no score distribution. |
+| UI-2 | The scaled-finding list comes from the table in `docs/GRADING.md`. Recorder-only stability and marker correction counts can lack source locations. | The deviations document mentions Part 2 without including that table. Recorder results and marker diagnostics can supply counts independently of test-file source positions. |
+| UI-4 | Coverage counts distinct Istanbul statement start lines and uses a line if any statement beginning there was hit. The run commit remains null outside Git. | Istanbul reports statement hit counts. The run schema established in Phase 1 requires a null commit for non-Git packages. |
+| UI-5 | The catalogue covers all 12 negative codes observed in the history fixture plus test-ID queries, placeholder queries, and assertions that a throwing query is defined. | The fixture has fewer than 15 distinct negative codes. The additional pairs meet the requested 15-pair coverage without changing fixture grades. |
+| UI-6 | Rule history optionally marks automatic additions and removals. Explicit events use the four requested fields. Rules can omit the measurement until there is an all-suite run. | Automatic events date the actual guidance without pinning the rolling top selection. A package without an all-suite run has no measurement date or population. |

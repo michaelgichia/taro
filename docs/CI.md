@@ -21,6 +21,18 @@ Create or raise baselines on the default branch or locally with `taro grade --al
 
 The comment command uses the repository and pull request from the GitHub Actions environment. Outside Actions, supply `--repo owner/repo --pr 42` along with the token. The command looks for the marker embedded in the Markdown and updates the existing comment when it finds one.
 
+## Check managed agent rules
+
+A writing `taro grade --all` records a suite run for the package. Pass `--coverage coverage/coverage-final.json` if the job already produces Istanbul coverage. Taro reads the file and uses `sources.include` and `sources.ignore` from `.taro/overrides.json` to customize source discovery.
+
+Run `taro rules` after the writing grade job to update the managed guidance from the latest suite run. Commit the refreshed instruction blocks and the package's grading evidence where appropriate. In a read-only pull request job, run:
+
+```yaml
+- run: npx @tr-rtl/cli rules --check
+```
+
+The check exits 1 when a managed block differs from the catalogue and stored run. Pass the same `--top` value to generation and checks if the package uses a custom limit. Run `taro rules --dry-run` to inspect the expected block, then `taro rules` to refresh it. Rule measurements appear once a full-suite run is available.
+
 ## JSON output
 
 `taro grade --format json` emits one JSON object when grading completes. A failed gate still emits a report and exits 1. Invalid input or an internal error exits 2 and writes the diagnostic to stderr. Progress also goes to stderr.
