@@ -203,7 +203,8 @@ const calibrationBands = {
   "unverified-block": { min: 86, max: 90, grades: ["B"] },
   "multi-issue": { grades: ["D", "F"] },
   "absence-assertion": { min: 95 },
-  "exact-text-presence": { min: 90 },
+  "exact-text-presence": { min: 82, max: 88, grades: ["B"] },
+  "static-render-single": { min: 90 },
   "mock-call-only": { max: 79 },
   "realistic-mixed": { min: 60, max: 78 },
 };
@@ -259,7 +260,7 @@ check("1.1", "Single overall score", async ({ projectRoot }) => {
   );
   return {
     pass:
-      scores.size === 18 &&
+      scores.size === 19 &&
       gold.grade === "A" &&
       gold.overall === computed &&
       internalGold.overall === computed &&
@@ -285,10 +286,10 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
     "json"
   );
   const { files } = gradeResultSchema.parse(JSON.parse(stdout));
-  if (files.length !== 20)
+  if (files.length !== 21)
     return {
       pass: false,
-      detail: `Expected twenty graded RTL fixtures, received ${files.length}`,
+      detail: `Expected twenty-one graded RTL fixtures, received ${files.length}`,
     };
 
   for (const file of files) {
@@ -326,9 +327,9 @@ check("1.5", "Every deduction has a reason", async ({ projectRoot }) => {
   );
   const tests = JSON.parse(suite);
   return {
-    pass: tests.numPassedTests === 21 && tests.numTotalTests === 21,
+    pass: tests.numPassedTests === 22 && tests.numTotalTests === 22,
     detail:
-      "The rubric deduction invariant suite must cover all twenty-one test fixtures",
+      "The rubric deduction invariant suite must cover all twenty-two test fixtures",
   };
 });
 
@@ -601,6 +602,7 @@ check(
     const failures = [
       "absence-assertion",
       "exact-text-presence",
+      "static-render-single",
       "mock-call-only",
       "realistic-mixed",
       "dom-traversal-single",
@@ -620,9 +622,87 @@ check(
       negatives(name).find((reason) => reason.code === code);
     if (
       weakReasons("absence-assertion").length ||
-      weakReasons("exact-text-presence").length
+      weakReasons("exact-text-presence").length ||
+      weakReasons("static-render-single").length
     )
       failures.push("An exact-text outcome was counted as weak");
+    if (
+      negatives("absence-assertion").some(
+        ({ dimension }) => dimension === "assertions"
+      )
+    )
+      failures.push("The exact absence fixture lost assertion points");
+
+    const staticCode = "static-render-assertions";
+    const exactStatic = scores.get("exact-text-presence");
+    const singleStatic = scores.get("static-render-single");
+    const exactStaticReason = reasonsFor("exact-text-presence", staticCode);
+    const singleStaticReason = reasonsFor("static-render-single", staticCode);
+    if (
+      !exactStatic ||
+      !singleStatic ||
+      singleStatic.overall - exactStatic.overall < 5 ||
+      exactStaticReason?.dimension !== "assertions" ||
+      exactStaticReason.severity !== "advisory" ||
+      exactStaticReason.weight !== 50 ||
+      !exactStaticReason.message.includes("2 of 2 test blocks") ||
+      singleStaticReason?.dimension !== "assertions" ||
+      Math.abs(singleStaticReason.weight - 100 / 3) > 0.001 ||
+      !singleStaticReason.message.includes("1 of 3 test blocks")
+    )
+      failures.push(
+        `Static-only score ${exactStatic?.overall}, static single ${singleStatic?.overall}, deductions ${exactStaticReason?.weight} and ${singleStaticReason?.weight}`
+      );
+
+    const probe = "static-and-weak.test.tsx";
+    await writeFile(
+      join(projectRoot, probe),
+      `
+      import { render, screen, waitFor } from "@testing-library/react";
+      import { expect, it } from "vitest";
+      it("checks only the first render", () => {
+        render(<Notice />);
+        expect(screen.getByText("Saved")).toBeVisible();
+      });
+      it("checks an unnamed role", () => {
+        render(<Notice />);
+        expect(screen.getByRole("status")).toBeInTheDocument();
+      });
+      it("waits for the saved notice", async () => {
+        render(<Notice />);
+        await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+      });
+    `
+    );
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      probe,
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const [separateBlocks] = gradeResultSchema.parse(JSON.parse(stdout)).files;
+    const probeReasons =
+      separateBlocks?.reasons.filter(
+        ({ code, impact }) =>
+          impact === "negative" && (code === staticCode || weakCodes.has(code))
+      ) ?? [];
+    if (
+      probeReasons.length !== 3 ||
+      [staticCode, "weak-assertions-only", "presence-only-assertions"].some(
+        (code) =>
+          !probeReasons.some(
+            (finding) =>
+              finding.code === code &&
+              finding.message.includes("1 of 3 test blocks")
+          )
+      )
+    )
+      failures.push(
+        `Static and weak deductions must count different blocks. Emitted ${JSON.stringify(probeReasons)}`
+      );
+
     if (
       negatives("negative-path-mock").some(
         ({ dimension }) => dimension === "assertions"

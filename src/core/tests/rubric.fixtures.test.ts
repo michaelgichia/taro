@@ -221,4 +221,74 @@ describe("rubric golden fixtures", () => {
     expect(analysis.genericMockOnlyTestCount).toBe(0);
     expect(analysis.unverifiedScenarioCount).toBe(0);
   });
+
+  it.each([
+    ["", 'expect(screen.getByText("Saved")).toBeVisible()', 1],
+    [
+      "fireEvent.click(button);",
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      0,
+    ],
+    [
+      "const actor = userEvent.setup(); await actor.click(button);",
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      0,
+    ],
+    [
+      'await screen.findByRole("status");',
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      0,
+    ],
+    [
+      "await confirmReady();",
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      0,
+    ],
+    ["confirmReady();", 'expect(screen.getByText("Saved")).toBeVisible()', 1],
+    [
+      'const deferred = async () => { await screen.findByRole("status"); };',
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      1,
+    ],
+    [
+      "await Promise.resolve();",
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      1,
+    ],
+    ["", 'expect(await screen.findByText("Saved")).toBeVisible()', 0],
+    [
+      "",
+      'await waitFor(() => expect(screen.getByText("Saved")).toBeVisible())',
+      0,
+    ],
+    [
+      "",
+      'expect(screen.getByText("Saved")).toBeVisible(); await waitFor(() => ready())',
+      1,
+    ],
+    [
+      "await waitForElementToBeRemoved(waiting);",
+      'expect(screen.getByText("Saved")).toBeVisible()',
+      0,
+    ],
+    ["", 'expect(screen.queryByText("Unsaved")).not.toBeVisible()', 0],
+    [
+      "",
+      'expect(screen.getByText("Saved")).toBeVisible(); expect(field).toHaveValue("Ada")',
+      0,
+    ],
+  ])(
+    "counts static render checks when the block runs %s then %s",
+    (before, checks, staticBlocks) => {
+      const code = `
+      function loadStatus() { return screen.findByRole("status"); }
+      async function confirmReady() { await loadStatus(); }
+      it("checks the outcome", async () => { ${before} ${checks}; });
+    `;
+      const analysis = analyzeTestCode(code);
+      expect(analysis.staticRenderTestCount).toBe(staticBlocks);
+      expect(analysis.weakOnlyTestCount).toBe(0);
+      expect(analysis.unverifiedScenarioCount).toBe(0);
+    }
+  );
 });

@@ -132,6 +132,7 @@ const fullAnalyzerWeights = new Set([
   "implementation-detail-assertions",
   "layout-coupled-selectors",
   "presence-only-assertions",
+  "static-render-assertions",
   "unverified-scenario",
 ]);
 

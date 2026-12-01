@@ -123,6 +123,7 @@ interface TestBlockMetrics {
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
+  staticRenderAssertionCount: number;
   implementationDetailAssertionCount: number;
   inlineRenderSignatures: string[];
 }
@@ -150,6 +151,7 @@ export interface TestCodeAnalysis extends ScenarioAssertions {
   visibilityOnlyTestCount: number;
   presenceOnlyTestCount: number;
   weakOnlyTestCount: number;
+  staticRenderTestCount: number;
   strongAssertionCount: number;
   presenceAssertionCount: number;
   visibilityAssertionCount: number;
@@ -544,9 +546,84 @@ function assertsExactQueryContent(subject: t.Node | undefined): boolean {
   );
 }
 
+type TestCallback = t.FunctionExpression | t.ArrowFunctionExpression;
+type DeclaredHelper = t.FunctionDeclaration | TestCallback;
+
+function getDeclaredHelper(node: t.Node): [string, DeclaredHelper] | undefined {
+  if (t.isFunctionDeclaration(node) && node.id) return [node.id.name, node];
+  if (
+    t.isVariableDeclarator(node) &&
+    t.isIdentifier(node.id) &&
+    (t.isFunctionExpression(node.init) ||
+      t.isArrowFunctionExpression(node.init))
+  )
+    return [node.id.name, node.init];
+  return undefined;
+}
+
+function createAwaitedStepDetector(
+  waitMethods: ReadonlySet<string>,
+  helpers: ReadonlyMap<string, DeclaredHelper | null>
+): (node: t.Node | undefined) => boolean {
+  const cache = new Map<string, boolean>();
+  const activeHelpers = new Set<string>();
+
+  function isAwaitedStep(node: t.Node | undefined): boolean {
+    const call = unwrapAssertionSubject(node);
+    if (!t.isCallExpression(call)) return false;
+    const name = getCalleeName(call.callee) ?? "";
+    if (
+      waitMethods.has(name) ||
+      (name.startsWith("find") && getSupportedTestingLibraryQueryFamily(name))
+    )
+      return true;
+    if (
+      t.isMemberExpression(call.callee) &&
+      t.isIdentifier(call.callee.object, { name: "Promise" }) &&
+      ["all", "allSettled", "race", "any"].includes(name)
+    ) {
+      return call.arguments.some(
+        (argument) =>
+          t.isArrayExpression(argument) &&
+          argument.elements.some((item) => isAwaitedStep(item ?? undefined))
+      );
+    }
+    if (!t.isIdentifier(call.callee) || activeHelpers.has(name)) return false;
+    const saved = cache.get(name);
+    if (saved !== undefined) return saved;
+    const helper = helpers.get(name);
+    if (!helper) return false;
+
+    activeHelpers.add(name);
+    let hasStep = isAwaitedStep(helper.body);
+    let deferredUntil = -1;
+    walk(helper.body, (candidate) => {
+      if (hasStep || (candidate.start ?? 0) < deferredUntil) return;
+      const nested = getDeclaredHelper(candidate);
+      if (nested) {
+        deferredUntil = nested[1].end ?? deferredUntil;
+        return;
+      }
+      if (t.isAwaitExpression(candidate) || t.isReturnStatement(candidate))
+        hasStep = isAwaitedStep(candidate.argument ?? undefined);
+    });
+    activeHelpers.delete(name);
+    cache.set(name, hasStep);
+    return hasStep;
+  }
+
+  return isAwaitedStep;
+}
+
+interface OutcomeSteps {
+  isAwaitedStep: (node: t.Node | undefined) => boolean;
+  isInteraction: (call: t.CallExpression) => boolean;
+}
+
 function collectTestBlockMetrics(
-  callback: t.FunctionExpression | t.ArrowFunctionExpression,
+  callback: TestCallback,
   code: string,
+  steps: OutcomeSteps,
   componentDisplayName?: string
 ): TestBlockMetrics {
   const metrics: TestBlockMetrics = {
@@ -556,11 +633,28 @@ function collectTestBlockMetrics(
     strongAssertionCount: 0,
     presenceAssertionCount: 0,
     visibilityAssertionCount: 0,
+    staticRenderAssertionCount: 0,
     implementationDetailAssertionCount: 0,
     inlineRenderSignatures: [],
   };
+  const exactPresencePositions: number[] = [];
+  let firstOutcomeStep = Infinity;
+  let deferredUntil = -1;
 
   walk(callback.body, (candidate) => {
+    const position = candidate.start ?? Infinity;
+    const declaration = getDeclaredHelper(candidate);
+    if (declaration)
+      deferredUntil = Math.max(deferredUntil, declaration[1].end ?? -1);
+    if (
+      position >= deferredUntil &&
+      position < firstOutcomeStep &&
+      ((t.isAwaitExpression(candidate) &&
+        steps.isAwaitedStep(candidate.argument)) ||
+        (t.isCallExpression(candidate) && steps.isInteraction(candidate)))
+    ) {
+      firstOutcomeStep = position;
+    }
     if (!t.isCallExpression(candidate)) {
       return;
     }
@@ -612,10 +706,17 @@ function collectTestBlockMetrics(
     if (presence || visibility) {
       if (presence) metrics.presenceAssertionCount += 1;
       if (visibility) metrics.visibilityAssertionCount += 1;
-      if (assertsExactQueryContent(subject)) metrics.strongAssertionCount += 1;
+      if (assertsExactQueryContent(subject)) {
+        if (negated) metrics.strongAssertionCount += 1;
+        else exactPresencePositions.push(candidate.end ?? position);
+      }
     }
   });
 
+  for (const position of exactPresencePositions) {
+    if (firstOutcomeStep < position) metrics.strongAssertionCount += 1;
+    else metrics.staticRenderAssertionCount += 1;
+  }
   return metrics;
 }
 
@@ -701,6 +802,7 @@ export function analyzeTestCode(
       visibilityOnlyTestCount: 0,
       presenceOnlyTestCount: 0,
       weakOnlyTestCount: 0,
+      staticRenderTestCount: 0,
       assertionBlockCount: itCount,
       genericMockOnlyTestCount: 0,
       unverifiedScenarioCount: hasRecognizedAssertion ? 0 : itCount,
@@ -717,10 +819,13 @@ export function analyzeTestCode(
     };
   }
 
-  const testBlocks: TestBlockMetrics[] = [];
+  const testCallbacks: TestCallback[] = [];
   const describeBlocks: DescribeBlockMetrics[] = [];
   const mockTargets = new Set<string>();
   const userEventImports = new Set(["userEvent"]);
+  const fireEventImports = new Set(["fireEvent"]);
+  const waitMethods = new Set(["waitFor", "waitForElementToBeRemoved"]);
+  const localHelpers = new Map<string, DeclaredHelper | null>();
   const userEventSetups = new Map<string, string>();
   const potentialUserInteractions = new Map<string, number>();
   let describeCount = 0;
@@ -735,11 +840,27 @@ export function analyzeTestCode(
   walk(ast, (candidate) => {
     if (
       t.isImportDeclaration(candidate) &&
-      candidate.source.value === "@testing-library/user-event"
+      candidate.source.value.startsWith("@testing-library/")
     ) {
-      for (const specifier of candidate.specifiers)
-        userEventImports.add(specifier.local.name);
+      for (const specifier of candidate.specifiers) {
+        if (candidate.source.value === "@testing-library/user-event")
+          userEventImports.add(specifier.local.name);
+        if (!t.isImportSpecifier(specifier)) continue;
+        const imported = t.isIdentifier(specifier.imported)
+          ? specifier.imported.name
+          : specifier.imported.value;
+        if (imported === "fireEvent")
+          fireEventImports.add(specifier.local.name);
+        if (imported === "waitFor" || imported === "waitForElementToBeRemoved")
+          waitMethods.add(specifier.local.name);
+      }
     }
+    const helper = getDeclaredHelper(candidate);
+    if (helper)
+      localHelpers.set(
+        helper[0],
+        localHelpers.has(helper[0]) ? null : helper[1]
+      );
     if (
       t.isVariableDeclarator(candidate) &&
       t.isIdentifier(candidate.id) &&
@@ -791,13 +912,7 @@ export function analyzeTestCode(
       const callback = getCallbackFunction(candidate);
       if (callback) {
         itCount += 1;
-        testBlocks.push(
-          collectTestBlockMetrics(
-            callback,
-            code,
-            componentContext.componentDisplayName
-          )
-        );
+        testCallbacks.push(callback);
       }
       return;
     }
@@ -844,6 +959,29 @@ export function analyzeTestCode(
     interactionCount += potentialUserInteractions.get(receiver) ?? 0;
   }
 
+  const outcomeSteps: OutcomeSteps = {
+    isAwaitedStep: createAwaitedStepDetector(waitMethods, localHelpers),
+    isInteraction({ callee }) {
+      if (t.isIdentifier(callee)) return fireEventImports.has(callee.name);
+      if (!t.isMemberExpression(callee) || !t.isIdentifier(callee.object))
+        return false;
+      const receiver = callee.object.name;
+      return (
+        fireEventImports.has(receiver) ||
+        (userEventReceivers.has(receiver) &&
+          USER_EVENT_ACTIONS.has(getCalleeName(callee) ?? ""))
+      );
+    },
+  };
+  const testBlocks = testCallbacks.map((callback) =>
+    collectTestBlockMetrics(
+      callback,
+      code,
+      outcomeSteps,
+      componentContext.componentDisplayName
+    )
+  );
+
   const strongAssertionCount = testBlocks.reduce(
     (total, block) => total + block.strongAssertionCount,
     0
@@ -863,6 +1001,7 @@ export function analyzeTestCode(
   let unverifiedScenarioCount = 0;
   let genericMockOnlyTestCount = 0;
   let weakOnlyTestCount = 0;
+  let staticRenderTestCount = 0;
   let visibilityOnlyTestCount = 0;
   let presenceOnlyTestCount = 0;
   // A block can contribute to only one of these findings.
@@ -877,6 +1016,8 @@ export function analyzeTestCode(
       unverifiedScenarioCount += 1;
     } else if (block.genericMockCallCount === block.expectCallCount) {
       genericMockOnlyTestCount += 1;
+    } else if (block.staticRenderAssertionCount === block.expectCallCount) {
+      staticRenderTestCount += 1;
     } else if (
       block.strongAssertionCount === 0 &&
       block.presenceAssertionCount + block.visibilityAssertionCount ===
@@ -905,6 +1046,7 @@ export function analyzeTestCode(
     visibilityOnlyTestCount,
     presenceOnlyTestCount,
     weakOnlyTestCount,
+    staticRenderTestCount,
     assertionBlockCount: testBlocks.length,
     unverifiedScenarioCount,
     genericMockOnlyTestCount,
@@ -1371,6 +1513,23 @@ function collectReasons(params: {
             analysis.assertionBlockCount
           ),
         `${analysis.weakOnlyTestCount} of ${analysis.assertionBlockCount} test blocks use only weak presence or visibility checks.`,
+        "advisory"
+      )
+    );
+  }
+
+  if (analysis.staticRenderTestCount > 0) {
+    reasons.push(
+      createReason(
+        "static-render-assertions",
+        "assertionSpecificity",
+        "negative",
+        50 *
+          affectedShare(
+            analysis.staticRenderTestCount,
+            analysis.assertionBlockCount
+          ),
+        `${analysis.staticRenderTestCount} of ${analysis.assertionBlockCount} test blocks only check what is visible or present on render.`,
         "advisory"
       )
     );

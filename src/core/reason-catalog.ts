@@ -133,6 +133,12 @@ export const REASON_CATALOG: Readonly<
     "advisory",
     "Assert the exact payload as well as the call count."
   ),
+  "static-render-assertions": entry(
+    "Render-only checks",
+    "assertions",
+    "advisory",
+    "Assert the result of a user action or a state change, not only what is present on first render."
+  ),
   "hardcoded-fixture": entry(
     "Repeated render fixtures",
     "structure",

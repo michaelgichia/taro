@@ -34,7 +34,8 @@ Rewards strong, exact matchers. Penalizes vague ones.
 
 - Exact matchers include `toHaveTextContent`, `toHaveValue`, and payload-exact `toHaveBeenCalledWith(...)`.
 - Presence and visibility matchers verify whether an element exists or appears. An exact expectation can also verify the resulting content, value, state, or payload.
-- Presence, visibility, and absence checks are specific when their Testing Library query uses exact content. This includes string or template literals for text queries, a string `name` for role queries, and string literals for label, display value, title, or alt text queries. Test IDs, unnamed roles, regexes, and DOM traversal leave these assertions weak. A block with a specific assertion contributes to none of the three weak-assertion findings.
+- Exact-content presence and visibility checks are specific after a user interaction or an awaited Testing Library query or wait in the same block. An awaited local helper that performs one of those steps also qualifies. Exact-content absence checks are specific even before any action. Exact content includes string or template literals for text queries, a string `name` for role queries, and string literals for label, display value, title, or alt text queries. Test IDs, unnamed roles, regexes, and DOM traversal leave these assertions weak. A block with a specific assertion contributes to none of the three weak-assertion findings.
+- A block that only checks exact-content presence or visibility on render contributes to `static-render-assertions`. Its full deduction is 50 assertion points, scaled by the share of affected test blocks. It is outside the weak-assertion overlap cap, and each render-only block is excluded from the weak findings.
 - Negated mock-call expectations are specific. The generic mock-call finding applies to blocks that assert only positive call presence or count using `toHaveBeenCalled` or `toHaveBeenCalledTimes`. Its full deduction is 80 assertion points.
 - Anti-patterns (deduct from matcher count):
   - `expect(screen.getBy*(...)).toBeDefined()` — the query already throws, so `.toBeDefined()` adds no information
@@ -75,6 +76,7 @@ For the findings below, Taro multiplies the full deduction by `min(share * 2, 1)
 | `layout-coupled-selectors` | DOM traversal calls among DOM traversal and Testing Library queries |
 | `test-id-queries`, `placeholder-queries` | Queries of the named kind among DOM traversal and Testing Library queries, with Recorder queries included for recorded test-ID scoring |
 | `presence-only-assertions`, `weak-assertions-only`, `visibility-assertions-only` | Test blocks limited to the named kinds of checks among all test blocks |
+| `static-render-assertions` | Blocks checking only exact-content presence or visibility before an action or awaited outcome among all test blocks |
 | `hardcoded-fixture` | Test blocks with inline render props among all test blocks, when the file repeats inline fixture setup |
 | `unverified-scenario`, `generic-mock-call-assertions` | Test blocks in the respective assertion category among all test blocks |
 | `marker-placement-corrections` | Corrected assertion markers among detected assertion markers |
@@ -242,6 +244,7 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `source-branch-family-gap` | structure | blocker | Add a focused test for the missing branch listed in the score details. |
 | `split-async-mock-assertions` | assertions | advisory | Keep call count and payload checks in the same waitFor callback. |
 | `strong-assertions` | assertions | info | Keep exact expectations for important visible and collaborator outcomes. |
+| `static-render-assertions` | assertions | advisory | Assert the result of a user action or a state change, not only what is present on first render. |
 | `test-id-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
 | `untested-exports` | structure | advisory | Add a focused case for each exported utility named in the score. |
 | `unverified-scenario` | structure | advisory | Add a recognized assertion in each affected test block. |
