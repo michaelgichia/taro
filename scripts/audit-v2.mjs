@@ -94,6 +94,7 @@ const stories = [
   ["UI-2", "Structured findings preserve rubric scores", 7],
   ["UI-3", "Recoverable points reconcile to scores", 7],
   ["UI-4", "Source evidence, coverage and project identity", 7],
+  ["UI-5", "Catalogue examples agree with the grader", 7],
 ];
 const checks = new Map();
 
@@ -2696,6 +2697,109 @@ check(
       await findAbsoluteStatePath(plainStore, [plain, directory]),
       null
     );
+    return { pass: true };
+  }
+);
+
+const catalogueExampleWrapper = `import "@testing-library/jest-dom/vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+function ProfileForm({ onSave }: { onSave?: (profile: { name: string }) => void }) {
+  const [saved, setSaved] = useState(false);
+  return <form>
+    <label htmlFor="name">Profile name</label>
+    <input id="name" placeholder="Profile name" defaultValue="Ada" />
+    <button type="button" data-testid="save" className="primary" onClick={() => {
+      onSave?.({ name: "Ada" });
+      setSaved(true);
+    }}>Save</button>
+    {saved && <p role="status">Profile saved</p>}
+  </form>;
+}
+describe("Profile form", () => {
+  it("verifies saving a profile", async () => {
+    __EXAMPLE__
+  });
+});
+`;
+
+check(
+  "UI-5",
+  "Catalogue examples agree with the grader",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    const history = (
+      await checkedJsonl(
+        join(root, ".taro/grades/runs.jsonl"),
+        gradeRunRowSchema
+      )
+    ).at(-1);
+    const mostCommon = Object.entries(history.reasons)
+      .sort(
+        ([aCode, a], [bCode, b]) =>
+          b.files - a.files || aCode.localeCompare(bCode)
+      )
+      .slice(0, 15);
+    for (const [code] of mostCommon)
+      assert.ok(REASON_CATALOG[code]?.example, code);
+
+    const examples = Object.entries(REASON_CATALOG).filter(
+      ([, reason]) => reason.example
+    );
+    assert.ok(
+      examples.length >= 15,
+      `Expected at least 15 catalogue examples, saw ${examples.length}`
+    );
+    const exampleProject = join(directory, "examples");
+    await mkdir(exampleProject);
+    await writeFile(
+      join(exampleProject, "package.json"),
+      '{"name":"catalogue-examples","private":true}\n'
+    );
+    for (const [code, { example }] of examples) {
+      for (const [variant, snippet] of Object.entries(example)) {
+        await writeFile(
+          join(exampleProject, `${code}-${variant}.test.tsx`),
+          catalogueExampleWrapper.replace("__EXAMPLE__", () =>
+            snippet.replaceAll("\n", "\n    ")
+          )
+        );
+      }
+    }
+    const { stdout } = await runCli(
+      exampleProject,
+      "grade",
+      "--all",
+      "--no-write",
+      "--format",
+      "json"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const byName = new Map(files.map((file) => [file.testFile, file]));
+    function negativeCodes(code, variant) {
+      const name = `${code}-${variant}.test.tsx`;
+      const file = byName.get(name);
+      assert.ok(file, `The grader did not recognize ${name}`);
+      return file.reasons
+        .filter(({ impact }) => impact === "negative")
+        .map(({ code }) => code);
+    }
+
+    assert.equal(files.length, examples.length * 2);
+    for (const [code] of examples) {
+      assert.ok(
+        negativeCodes(code, "bad").includes(code),
+        `Bad example missed ${code}`
+      );
+      assert.deepEqual(
+        negativeCodes(code, "good"),
+        [],
+        `Good example for ${code} has deductions`
+      );
+    }
     return { pass: true };
   }
 );
