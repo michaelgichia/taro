@@ -6,7 +6,7 @@ For the strict contract shape, see [`taro/references/quality-scoring.md`](../tar
 
 ## The four dimensions
 
-Rubric v2 combines generation and existing-test signals. Each scoring dimension starts at its cap. A negative reason records every deduction, capped by the points remaining in that dimension. Positive and neutral observations carry no score credit. Taro normalizes the deductions to the four rubric dimensions before averaging the two families.
+Rubric v3 combines generation and existing-test signals. Each scoring dimension starts at its cap. A negative reason records every deduction, capped by the points remaining in that dimension. Positive and neutral observations carry no score credit. Taro normalizes the deductions to the four rubric dimensions. When both analyzers detect the same finding, the canonical reason contributes one deduction.
 
 | Dimension | Weight | Generation signal | Normalized grading signal |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Rubric v2 combines generation and existing-test signals. Each scoring dimension 
 
 `overall = round(queries * 0.25 + assertions * 0.30 + structure * 0.20 + boundaries * 0.25)`
 
-The normalized grading ratios in the table are multiplied by 100 before averaging. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
+The normalized grading ratios in the table are multiplied by 100. In a hybrid assessment, each analyzer contributes half that scale before deduplication. In the public JSON and snapshots, negative reason weights are the effective points lost on that rubric dimension. Subtract their sum from 100 and round to one decimal place to reproduce the displayed value. Taro scores existing tests from their code and records `evidence: "code-only"`. Missing Recorder evidence has zero weight.
 
 ### A. Query Quality
 
@@ -111,7 +111,7 @@ Every command emits the same shape:
   },
   "reasons": [
     {
-      "code": "helper-assertions",
+      "code": "helper-assertion",
       "dimension": "testStructure",
       "impact": "negative",
       "weight": 16,
@@ -181,12 +181,10 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `generic-mock-call-assertions` | assertions | advisory | Assert the exact payload as well as the call count. |
 | `hardcoded-fixture` | structure | advisory | Reuse a base fixture and override the values that matter to each test. |
 | `helper-assertion` | structure | advisory | Move assertions into the tests that own those behaviors. |
-| `helper-assertions` | structure | advisory | Keep shared interaction helpers focused on setup and actions. |
 | `incomplete-asset-mock` | boundaries | advisory | Expose a stable identity and forward props from the asset mock. |
 | `large-suite` | structure | advisory | Group related cases and extract repeated setup to make each behavior easy to find. |
 | `layout-coupled-selectors` | queries | blocker | Replace direct DOM traversal with queries by accessible role, name, or label. |
 | `loose-payload` | assertions | advisory | Assert the actual known values passed to the mocked collaborator. |
-| `loose-payload-matchers` | assertions | advisory | Replace generic payload matchers with the exact typed values under test. |
 | `manual-dom-repair` | boundaries | blocker | Fix the leak at the component or portal boundary and rely on normal RTL cleanup. |
 | `marker-placement-conflicts` | boundaries | blocker | Put each Recorder assertion marker next to the interaction that establishes its outcome. |
 | `marker-placement-corrections` | boundaries | advisory | Verify that each generated assertion follows the interaction it is intended to check. |
@@ -211,7 +209,6 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `query-checkpoints` | queries | blocker | Replace each checkpoint with a stable query supported by the rendered UI. |
 | `query-to-be-defined` | assertions | advisory | Use the throwing query directly or assert a meaningful property of its result. |
 | `regex-text-matcher` | queries | advisory | Use the exact text string unless the pattern is part of the behavior. |
-| `regex-text-matchers` | queries | advisory | Use the exact text string unless the pattern is part of the behavior. |
 | `role-queries` | queries | info | Keep role queries tied to the accessible names that users see or hear. |
 | `shared-fixtures` | structure | info | Keep the common fixture and override only the values relevant to a case. |
 | `shared-mock-support` | boundaries | info | Reuse the repository’s shared mock factory and configure the scenario locally. |
@@ -220,7 +217,6 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 | `split-async-mock-assertions` | assertions | advisory | Keep call count and payload checks in the same waitFor callback. |
 | `strong-assertions` | assertions | info | Keep exact expectations for important visible and collaborator outcomes. |
 | `test-id-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
-| `testid-queries` | queries | advisory | Prefer an accessible role, label, or name for the element. |
 | `untested-exports` | structure | advisory | Add a focused case for each exported utility named in the score. |
 | `visibility-assertions-only` | assertions | advisory | Check the text, value, or state that changes as part of the behavior. |
 | `weak-assertions-only` | assertions | advisory | Use a specific matcher that proves the user-visible outcome. |

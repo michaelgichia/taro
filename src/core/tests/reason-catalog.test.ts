@@ -6,6 +6,11 @@ import { REASON_CATALOG } from "#core/reason-catalog.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
 import { scoreTestQuality } from "#core/test-quality-scorer.ts";
 
+it("assigns a unique catalogue title to each reason code", () => {
+  const titles = Object.values(REASON_CATALOG).map((reason) => reason?.title);
+  expect(titles).toEqual([...new Set(titles)]);
+});
+
 it("catalogues reason codes from scorer source and rubric fixtures", async () => {
   const fixtures = new URL("../../../tests/fixtures/rubric/", import.meta.url);
   const [generator, grader, fixtureNames] = await Promise.all([

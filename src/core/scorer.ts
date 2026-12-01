@@ -120,92 +120,77 @@ const REPO_CONTRACT_REASON_CONFIG: Record<
   ReturnType<typeof detectRepoContractIssues>[number]["code"],
   {
     dimension: keyof ScoreDimensions;
-    code: string;
     weight: number;
     severity?: "advisory" | "blocker";
   }
 > = {
   "helper-assertion": {
     dimension: "testStructure",
-    code: "helper-assertions",
     weight: 16,
     severity: "advisory",
   },
   "query-to-be-defined": {
     dimension: "assertionSpecificity",
-    code: "query-to-be-defined",
     weight: 14,
     severity: "advisory",
   },
   "loose-payload": {
     dimension: "assertionSpecificity",
-    code: "loose-payload-matchers",
     weight: 14,
     severity: "advisory",
   },
   "shared-mutable-mock-state": {
     dimension: "boundaryIsolation",
-    code: "shared-mutable-mock-state",
     weight: 16,
     severity: "advisory",
   },
   "split-async-mock-assertions": {
     dimension: "assertionSpecificity",
-    code: "split-async-mock-assertions",
     weight: 12,
     severity: "advisory",
   },
   "manual-dom-repair": {
     dimension: "boundaryIsolation",
-    code: "manual-dom-repair",
     weight: 12,
     severity: "advisory",
   },
   "regex-text-matcher": {
     dimension: "queryQuality",
-    code: "regex-text-matchers",
     weight: 32,
     severity: "advisory",
   },
   "mixed-reset-boundary": {
     dimension: "boundaryIsolation",
-    code: "mixed-reset-boundary",
     weight: 10,
     severity: "advisory",
   },
   "generic-component-contract": {
     dimension: "testStructure",
-    code: "generic-component-contract",
     weight: 18,
     severity: "advisory",
   },
   "incomplete-asset-mock": {
     dimension: "boundaryIsolation",
-    code: "incomplete-asset-mock",
     weight: 12,
     severity: "advisory",
   },
   "component-mock-reimplementation": {
     dimension: "boundaryIsolation",
-    code: "component-mock-reimplementation",
     weight: 25,
     severity: "blocker",
   },
   "dynamic-prop-shape-dispatcher": {
     dimension: "boundaryIsolation",
-    code: "dynamic-prop-shape-dispatcher",
     weight: 18,
     severity: "blocker",
   },
   "duplicate-const-source": {
     dimension: "testStructure",
-    code: "duplicate-const-source",
     weight: 16,
     severity: "blocker",
   },
   "overloaded-hoisted-state": {
     dimension: "boundaryIsolation",
-    code: "overloaded-hoisted-state",
     weight: 12,
     severity: "advisory",
   },
@@ -1053,7 +1038,7 @@ function collectReasons(params: {
   if (signals.testIdQueryCount > 0) {
     reasons.push(
       createReason(
-        "testid-queries",
+        "test-id-queries",
         "queryQuality",
         "negative",
         Math.min(15, signals.testIdQueryCount * 4),
@@ -1332,7 +1317,7 @@ function collectReasons(params: {
     const config = REPO_CONTRACT_REASON_CONFIG[issue.code];
     reasons.push(
       createReason(
-        config.code,
+        issue.code,
         config.dimension,
         "negative",
         config.weight,

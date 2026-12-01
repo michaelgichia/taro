@@ -139,12 +139,6 @@ export const REASON_CATALOG: Readonly<
     "advisory",
     "Move assertions into the tests that own those behaviors."
   ),
-  "helper-assertions": entry(
-    "Assertions in setup helpers",
-    "structure",
-    "advisory",
-    "Keep shared interaction helpers focused on setup and actions."
-  ),
   "incomplete-asset-mock": entry(
     "Asset mock hides the rendered branch",
     "boundaries",
@@ -168,12 +162,6 @@ export const REASON_CATALOG: Readonly<
     "assertions",
     "advisory",
     "Assert the actual known values passed to the mocked collaborator."
-  ),
-  "loose-payload-matchers": entry(
-    "Loose payload matchers",
-    "assertions",
-    "advisory",
-    "Replace generic payload matchers with the exact typed values under test."
   ),
   "manual-dom-repair": entry(
     "Manual DOM cleanup",
@@ -319,12 +307,6 @@ export const REASON_CATALOG: Readonly<
     "advisory",
     "Use the exact text string unless the pattern is part of the behavior."
   ),
-  "regex-text-matchers": entry(
-    "Regex used for exact text",
-    "queries",
-    "advisory",
-    "Use the exact text string unless the pattern is part of the behavior."
-  ),
   "role-queries": entry(
     "Accessible role queries",
     "queries",
@@ -368,12 +350,6 @@ export const REASON_CATALOG: Readonly<
     "Keep exact expectations for important visible and collaborator outcomes."
   ),
   "test-id-queries": entry(
-    "Uses test ID queries",
-    "queries",
-    "advisory",
-    "Prefer an accessible role, label, or name for the element."
-  ),
-  "testid-queries": entry(
     "Uses test ID queries",
     "queries",
     "advisory",

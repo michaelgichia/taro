@@ -21,6 +21,7 @@ import { parse as parseYaml } from "yaml";
 
 import { postGradeComment } from "../dist/cli/commands/ci-comment.js";
 import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
+import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
@@ -47,6 +48,7 @@ const stories = [
   ["1.3", "Selective review flag", 3],
   ["1.4", "Rubric version in score history", 3],
   ["1.5", "Every deduction has a reason", 3],
+  ["BETA1-1", "One deduction per canonical finding", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -328,6 +330,44 @@ check("1.2", "No Recorder penalty", async () => {
     detail: `Evidence ${gold.evidence}, note ${JSON.stringify(note)}, Recorder blocker ${isBlocker}`,
   };
 });
+
+check(
+  "BETA1-1",
+  "One deduction per canonical finding",
+  async ({ projectRoot }) => {
+    await cp(rubricFixtures, join(projectRoot, "rubric"), { recursive: true });
+    const { stdout } = await runCli(
+      projectRoot,
+      "grade",
+      "rubric",
+      "--format",
+      "json",
+      "--no-write"
+    );
+    const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+    const titles = Object.values(REASON_CATALOG).map(({ title }) => title);
+    const repeated = files.filter(({ reasons }) => {
+      const negative = reasons.filter(({ impact }) => impact === "negative");
+      const labels = negative.map(({ code }) => REASON_CATALOG[code]?.title);
+      return labels.length !== new Set(labels).size;
+    });
+    const regex = files.find(
+      ({ testFile }) => basename(testFile) === "regex-matchers.test.tsx"
+    );
+    const regexDeductions = regex?.reasons.filter(
+      ({ impact }) => impact === "negative"
+    );
+    return {
+      pass:
+        titles.length === new Set(titles).size &&
+        repeated.length === 0 &&
+        regexDeductions?.length === 1 &&
+        regexDeductions[0].code === "regex-text-matcher" &&
+        regexDeductions[0].weight === 23,
+      detail: `Regex deductions: ${JSON.stringify(regexDeductions)}. Files with repeated titles: ${repeated.map(({ testFile }) => testFile).join(", ")}`,
+    };
+  }
+);
 
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;
@@ -664,9 +704,8 @@ check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
   const greeting = files.find((row) =>
     row.testFile.endsWith("/Greeting.test.tsx")
   );
-  const snapshots = (
-    await readFile(join(stateDir, "grades", "snapshots.jsonl"), "utf8")
-  )
+  const snapshotPath = join(stateDir, "grades", "snapshots.jsonl");
+  const snapshots = (await readFile(snapshotPath, "utf8"))
     .trim()
     .split("\n")
     .map(JSON.parse);
@@ -676,13 +715,34 @@ check("1.4", "Rubric version in score history", async ({ projectRoot }) => {
       .map((row) => row.rubricVersion)
   );
   const output = result.stdout + result.stderr;
+  await writeFile(
+    snapshotPath,
+    snapshots
+      .map((snapshot) =>
+        JSON.stringify({
+          ...snapshot,
+          rubricVersion:
+            snapshot.rubricVersion === 3 ? 2 : snapshot.rubricVersion,
+        })
+      )
+      .join("\n") + "\n"
+  );
+  const previous = await runCli(
+    projectRoot,
+    "grade",
+    greeting.testFile,
+    "--no-write"
+  );
   return {
     pass:
       versions.has(1) &&
-      versions.has(2) &&
-      output.includes("rubric changed (v1 to v2), delta not comparable") &&
+      versions.has(3) &&
+      output.includes("rubric changed (v1 to v3), delta not comparable") &&
+      previous.stdout.includes(
+        "rubric changed (v2 to v3), delta not comparable"
+      ) &&
       !output.includes("Delta:"),
-    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}`,
+    detail: `Known rubric versions: ${[...versions].join(", ")}. Output: ${output}\n${previous.stdout}`,
   };
 });
 
