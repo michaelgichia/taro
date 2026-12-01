@@ -116,6 +116,15 @@ interface MockCompletenessResult {
   reasons: ScoreReason[];
 }
 
+type BoundaryIssue = ReturnType<typeof analyzeBoundaryIsolation>[number];
+const BOUNDARY_REASON_CODES: Record<BoundaryIssue["kind"], string> = {
+  "leaf-render-boundary": "leaf-render-boundary",
+  "inline-hook-mock": "inline-hook-mock",
+  "helper-embedded-assertion": "helper-assertion",
+  "protected-ui-boundary-mock": "protected-ui-boundary-mock",
+  "positional-control-selection": "positional-role-query",
+};
+
 const REPO_CONTRACT_REASON_CONFIG: Record<
   ReturnType<typeof detectRepoContractIssues>[number]["code"],
   {
@@ -982,7 +991,7 @@ function collectReasons(params: {
   code: string;
   signals: ScoreSignals;
   analysis: TestCodeAnalysis;
-  boundaryMessages: string[];
+  boundaryIssues: BoundaryIssue[];
   markerQualityGate: MarkerQualityGateState;
   markerDiagnostics: MarkerReviewDiagnostics;
   repoContractIssues: ReturnType<typeof detectRepoContractIssues>;
@@ -996,7 +1005,7 @@ function collectReasons(params: {
     code,
     signals,
     analysis,
-    boundaryMessages,
+    boundaryIssues,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,
@@ -1296,19 +1305,20 @@ function collectReasons(params: {
     );
   }
 
-  if (signals.boundaryIssueCount > 0) {
-    for (const [index, message] of boundaryMessages.slice(0, 2).entries()) {
-      reasons.push(
-        createReason(
-          `boundary-issue-${index + 1}`,
-          "boundaryIsolation",
-          "negative",
-          10 - index,
-          message,
-          "advisory"
-        )
-      );
-    }
+  for (const issue of boundaryIssues) {
+    const code = BOUNDARY_REASON_CODES[issue.kind];
+    // The repo contract already carries the helper finding and its deduction.
+    if (code === "helper-assertion") continue;
+    reasons.push(
+      createReason(
+        code,
+        code === "positional-role-query" ? "queryQuality" : "boundaryIsolation",
+        "negative",
+        10,
+        issue.message,
+        "advisory"
+      )
+    );
   }
 
   reasons.push(...mockCompleteness.reasons);
@@ -1534,7 +1544,7 @@ export function scoreGeneratedTest(
   } = resolveScoreGeneratedTestOptions(input);
   const markerQualityGate = deriveMarkerQualityGate(markerCoverage);
   const boundaryIssues = analyzeBoundaryIsolation(code);
-  const repoContractIssues = detectRepoContractIssues(code);
+  const repoContractIssues = detectRepoContractIssues(code, boundaryIssues);
   const analysis = analyzeTestCode(code, componentContext);
   const branchCoverage = buildBranchCoverageSignal(
     analysis.itCount,
@@ -1557,7 +1567,7 @@ export function scoreGeneratedTest(
     code,
     signals,
     analysis,
-    boundaryMessages: boundaryIssues.map((issue) => issue.message),
+    boundaryIssues,
     markerQualityGate,
     markerDiagnostics,
     repoContractIssues,

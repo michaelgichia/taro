@@ -49,6 +49,7 @@ const stories = [
   ["1.4", "Rubric version in score history", 3],
   ["1.5", "Every deduction has a reason", 3],
   ["BETA1-1", "One deduction per canonical finding", 7],
+  ["BETA1-2", "Stable semantic boundary codes", 7],
   ["2.1", "Grade history separate from scan cache", 2],
   ["2.2", "Package-relative paths", 2],
   ["2.3", "Automatic state migration with backup", 2],
@@ -368,6 +369,52 @@ check(
     };
   }
 );
+
+check("BETA1-2", "Stable semantic boundary codes", async ({ projectRoot }) => {
+  const folder = join(projectRoot, "boundary");
+  await mkdir(folder);
+  const testCode = (component) => `
+    import { render, screen } from "@testing-library/react";
+    import { expect, it, vi } from "vitest";
+    vi.mock("./data", () => ({ useSaveMutation: vi.fn() }));
+    it("renders the status", () => {
+      render(<${component} />);
+      screen.getByRole("button");
+      expect(screen.getByRole("heading")).toHaveTextContent("Status");
+    });
+  `;
+  await Promise.all([
+    writeFile(join(folder, "leaf.test.tsx"), testCode("LeafForm")),
+    writeFile(join(folder, "standalone.test.tsx"), testCode("Status")),
+  ]);
+  const { stdout } = await runCli(
+    projectRoot,
+    "grade",
+    "boundary",
+    "--format",
+    "json",
+    "--no-write"
+  );
+  const { files } = gradeResultSchema.parse(JSON.parse(stdout));
+  const codes = files.flatMap(({ reasons }) => reasons.map(({ code }) => code));
+  const leaf = files.find(
+    ({ testFile }) => basename(testFile) === "leaf.test.tsx"
+  );
+  const standalone = files.find(
+    ({ testFile }) => basename(testFile) === "standalone.test.tsx"
+  );
+  const has = (file, code) =>
+    file?.reasons.some((reason) => reason.code === code);
+  return {
+    pass:
+      has(leaf, "inline-hook-mock") &&
+      has(standalone, "inline-hook-mock") &&
+      has(leaf, "leaf-render-boundary") &&
+      !has(standalone, "leaf-render-boundary") &&
+      codes.every((code) => !/-\d+$/u.test(code) && REASON_CATALOG[code]?.fix),
+    detail: `Expected stable, catalogued boundary reasons. Emitted: ${codes.join(", ")}`,
+  };
+});
 
 check("BUG-R1", "Relative paths and portable scores", async (context) => {
   const { directory, projectRoot } = context;

@@ -26,8 +26,6 @@ it("catalogues reason codes from scorer source and rubric fixtures", async () =>
       ([, code]) => code
     ),
     ...[...grader.matchAll(/^ {2}"([^"]+)": \{/gmu)].map(([, code]) => code),
-    "boundary-issue-1",
-    "boundary-issue-2",
   ]);
   for (const fixture of fixtureNames.filter((name) =>
     name.endsWith(".test.tsx")
@@ -43,4 +41,5 @@ it("catalogues reason codes from scorer source and rubric fixtures", async () =>
     }
   }
   expect([...expected].filter((code) => !REASON_CATALOG[code])).toEqual([]);
+  expect([...expected].filter((code) => /-\d+$/u.test(code))).toEqual([]);
 });

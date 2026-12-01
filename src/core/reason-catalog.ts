@@ -49,17 +49,23 @@ export const REASON_CATALOG: Readonly<
     "advisory",
     "Give each scenario a visible result or collaborator contract that an assertion can verify."
   ),
-  "boundary-issue-1": entry(
-    "Boundary issue 1",
+  "leaf-render-boundary": entry(
+    "Leaf render misses the container flow",
     "boundaries",
     "advisory",
-    "Resolve the first reported mock or provider boundary issue."
+    "Render the nearest module or page that owns the trigger and dialog lifecycle."
   ),
-  "boundary-issue-2": entry(
-    "Boundary issue 2",
+  "inline-hook-mock": entry(
+    "Internal query or mutation hook mocked inline",
     "boundaries",
     "advisory",
-    "Resolve the second reported mock or provider boundary issue."
+    "Use a shared mock fixture or render the boundary that owns the hook."
+  ),
+  "protected-ui-boundary-mock": entry(
+    "Repository UI wrapper replaced by a mock",
+    "boundaries",
+    "advisory",
+    "Keep the repository UI wrapper real and address portal, animation, or cleanup problems in the test environment."
   ),
   "boundary-warnings": entry(
     "Unresolved boundary warnings",

@@ -166,8 +166,9 @@ Grade writes leave learned conventions and the scan cache alone. Learning picks 
 
 | Code | Dimension | Severity | Follow-up |
 | --- | --- | --- | --- |
-| `boundary-issue-1` | boundaries | advisory | Resolve the first reported mock or provider boundary issue. |
-| `boundary-issue-2` | boundaries | advisory | Resolve the second reported mock or provider boundary issue. |
+| `leaf-render-boundary` | boundaries | advisory | Render the module or page that owns the trigger and dialog lifecycle. |
+| `inline-hook-mock` | boundaries | advisory | Use a shared mock fixture or render the boundary that owns the hook. |
+| `protected-ui-boundary-mock` | boundaries | advisory | Keep the real repository UI wrapper and fix the environment around it. |
 | `boundary-warnings` | structure | blocker | Resolve the render or mock boundary warnings shown with the test. |
 | `branch-coverage-signal` | structure | advisory | Add a focused test for an uncovered, user-observable branch or event handler. |
 | `clean-mock-reset` | structure | info | Keep mock resets and each scenario’s implementation in the owning test lifecycle. |
