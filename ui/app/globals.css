@@ -48,6 +48,9 @@
 }
 
 @layer components {
+  .page-gutter {
+    @apply px-4 sm:px-8 lg:px-12 2xl:px-16;
+  }
   .card {
     @apply rounded-card border border-line bg-surface p-4 sm:p-5;
   }

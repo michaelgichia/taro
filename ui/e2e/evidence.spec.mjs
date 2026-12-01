@@ -416,13 +416,34 @@ export async function auditEvidence(root, directory) {
           );
         }
         if (base === "/") {
-          for (const width of [390, 768]) {
+          for (const width of [390, 768, 1920]) {
             await page.setViewportSize({ width, height: 900 });
+            const viewportWidth = await page.evaluate(
+              () => document.documentElement.clientWidth
+            );
+            for (const role of ["banner", "tablist"]) {
+              const bounds = await page.getByRole(role).boundingBox();
+              assert.deepEqual(
+                [bounds?.x, bounds?.width],
+                [0, viewportWidth],
+                `${role} should span the viewport at ${width}px`
+              );
+            }
             for (const [id, title] of screens) {
               await page.goto(url + "#screen-" + id);
-              await panel(page)
+              const activePanel = page.getByRole("tabpanel", {
+                name: title,
+                exact: true,
+              });
+              await activePanel
                 .getByRole("heading", { name: title, exact: true })
                 .waitFor();
+              const bounds = await activePanel.boundingBox();
+              assert.deepEqual(
+                [bounds?.x, bounds?.width],
+                [0, viewportWidth],
+                `${id} should span the viewport at ${width}px`
+              );
               const overflow = await page.evaluate(
                 () =>
                   document.documentElement.scrollWidth >
