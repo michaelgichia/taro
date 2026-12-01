@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type {
   manifestSchema,
   snapshotReasonSchema,
+  testFileRowSchema,
 } from "#core/store/schemas.ts";
 import type { ScoreGradeLetter } from "#types/score.ts";
 import type { TaroPackageProfile } from "#types/state.ts";
@@ -13,14 +14,7 @@ export type TestFileSource =
   | { kind: "recording" | "component"; path: string }
   | { kind: "none"; path: null };
 
-export interface TestFileRow {
-  schemaVersion: 1;
-  fileId: string;
-  packagePath: string;
-  testFile: string;
-  source: TestFileSource;
-  firstGradedAt: string;
-}
+export type TestFileRow = z.infer<typeof testFileRowSchema>;
 
 export interface GradeDimensions {
   queries: number;

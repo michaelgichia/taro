@@ -53,3 +53,4 @@ The locally packed candidate passed `npm install --engine-strict` with an empty 
 | UI-1 | PASS | Adding one to the recorded file count emitted `FAIL UI-1` when the audit compared the run with the snapshots. |
 | UI-2 | PASS | Setting affected counts above their denominators emitted `FAIL UI-2`. All 12 score projections matched hashes captured with the 2.0.0 CLI. |
 | UI-3 | PASS | Using undimensioned reason weights emitted `FAIL UI-3`. The largest fixture difference between recoverable points and rounded overall loss was 0.4286 points against a 1-point limit. |
+| UI-4 | PASS | Zeroing Istanbul hits emitted `FAIL UI-4`. The fixture has 4 covered lines out of 7 coverable lines and 2 unlinked sources. The no-coverage and no-Git probes also passed. |

@@ -2,11 +2,17 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import type { z } from "zod";
+
 import { RUBRIC_VERSION, summarizePatternPoints } from "#core/rubric.ts";
 import { latestSnapshotByFile } from "#core/store/grades.ts";
 import { readJsonl } from "#core/store/jsonl.ts";
 import { storePaths } from "#core/store/paths.ts";
-import { type GradeRunRow, gradeRunRowSchema } from "#core/store/schemas.ts";
+import {
+  type GradeRunRow,
+  gradeRunRowSchema,
+  type runSizeSchema,
+} from "#core/store/schemas.ts";
 import { gradeForSnapshot } from "#core/store/snapshot.ts";
 import { TARO_VERSION } from "#version.ts";
 
@@ -18,7 +24,8 @@ export async function appendGradeRun(
   projectRoot: string,
   scope: GradeRunRow["scope"],
   commit: string | null,
-  createdAt: string
+  createdAt: string,
+  sizes?: z.infer<typeof runSizeSchema>
 ): Promise<void> {
   const latest = await latestSnapshotByFile(projectRoot);
   const scores: number[] = [];
@@ -49,6 +56,7 @@ export async function appendGradeRun(
     rubricVersion: RUBRIC_VERSION,
     commit,
     scope,
+    ...sizes,
     files: scores.length,
     mean,
     median,

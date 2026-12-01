@@ -11,6 +11,7 @@ export const STORE_FILE_VERSIONS = {
   testFiles: 1,
   snapshots: 1,
   runs: 1,
+  sources: 1,
   baseline: 1,
   profile: 1,
   scanCache: 1,
@@ -41,7 +42,19 @@ const source = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none"), path: z.null() }),
 ]);
 
+const count = z.number().int().nonnegative();
+
+export const projectIdentitySchema = z.object({
+  name: z.string().min(1),
+  repo: z
+    .string()
+    .regex(/^[^/\s]+\/[^\s]+$/u)
+    .optional(),
+  root: packageRelativePathSchema.optional(),
+});
+
 export const manifestSchema = z.object({
+  project: projectIdentitySchema.optional(),
   schemaVersion: z.literal(STORE_SCHEMA_VERSION),
   taroVersion: z.string(),
   rubricVersion,
@@ -56,6 +69,9 @@ export const manifestSchema = z.object({
     }),
     "grades/runs.jsonl": z
       .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.runs) })
+      .optional(),
+    "grades/sources.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.sources) })
       .optional(),
     "grades/baseline.json": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.baseline),
@@ -73,6 +89,8 @@ export const testFileRowSchema = z.object({
   testFile: testPath,
   source,
   firstGradedAt: z.string(),
+  lines: count.optional(),
+  createdAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const gradeDimensionsSchema = z.object({
@@ -111,7 +129,26 @@ export const gradeSnapshotRowSchema = z.object({
   reasons: z.array(snapshotReasonSchema),
 });
 
-const count = z.number().int().nonnegative();
+export const runSizeSchema = z.object({
+  sourceLines: count.optional(),
+  testLines: count.optional(),
+  coveredLines: count.optional(),
+  coverable: count.optional(),
+  sourceFiles: count.optional(),
+  sourceFilesWithoutTest: count.optional(),
+});
+
+export const sourceRowSchema = z.object({
+  schemaVersion: z.literal(STORE_FILE_VERSIONS.sources),
+  path: testPath,
+  lines: count,
+  coveredLines: count.optional(),
+  coverable: count.optional(),
+  testFileIds: z.array(fileId),
+  link: z.enum(["declared", "name"]).optional(),
+  churn90d: count.optional(),
+});
+export type SourceRow = z.infer<typeof sourceRowSchema>;
 
 export const gradeRunRowSchema = z.object({
   schemaVersion: z.literal(STORE_FILE_VERSIONS.runs),
@@ -124,6 +161,7 @@ export const gradeRunRowSchema = z.object({
     .regex(/^[a-f0-9]{7,64}$/u)
     .nullable(),
   scope: z.enum(["all", "changed", "paths"]),
+  ...runSizeSchema.shape,
   files: count,
   mean: score.nullable(),
   median: score.nullable(),

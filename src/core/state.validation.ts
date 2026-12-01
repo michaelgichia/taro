@@ -482,6 +482,12 @@ export const taroStateSchema = taroStateSchemaV2;
 
 export const taroOverridesSchema = z.object({
   grade: z.object({ ignore: z.array(z.string()).optional() }).optional(),
+  sources: z
+    .object({
+      include: z.array(z.string()).optional(),
+      ignore: z.array(z.string()).optional(),
+    })
+    .optional(),
   packages: z
     .record(
       z.string(),

@@ -7,6 +7,7 @@ export const STORE_FILES = {
   testFiles: "grades/files.jsonl",
   snapshots: "grades/snapshots.jsonl",
   runs: "grades/runs.jsonl",
+  sources: "grades/sources.jsonl",
   baseline: "grades/baseline.json",
   profile: "profile/packages.json",
 } as const;
@@ -40,6 +41,7 @@ export function storePaths(projectRoot: string) {
     testFiles: join(root, STORE_FILES.testFiles),
     snapshots: join(root, STORE_FILES.snapshots),
     runs: join(root, STORE_FILES.runs),
+    sources: join(root, STORE_FILES.sources),
     baseline: join(root, STORE_FILES.baseline),
     profile: join(root, STORE_FILES.profile),
     gitignore: join(root, ".gitignore"),
@@ -67,6 +69,7 @@ export async function checkGradeStorePaths(projectRoot: string): Promise<void> {
       paths.testFiles,
       paths.snapshots,
       paths.runs,
+      paths.sources,
       paths.profile,
       paths.baseline,
       paths.overrides,
