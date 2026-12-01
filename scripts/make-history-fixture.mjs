@@ -61,10 +61,7 @@ globalThis.Date = class extends NativeDate {
         await cp(new URL(path, fixture), join(root, path));
       }
       if (index === 1) {
-        await writeFile(
-          join(root, "AGENTS.md"),
-          "# Test guidance\n\n<!-- taro:rules:start -->\nUse userEvent.\n<!-- taro:rules:end -->\n"
-        );
+        await writeFile(join(root, "AGENTS.md"), "# Test guidance\n");
       }
       const tracked = ["src", "package.json", "coverage"];
       if (index > 0) tracked.push("AGENTS.md");
@@ -92,6 +89,25 @@ globalThis.Date = class extends NativeDate {
         { cwd: root, env }
       );
       runs.push({ at, result: JSON.parse(stdout) });
+      if (index === 1) {
+        const ruleDate = new Date(
+          date.getTime() + 60 * 60 * 1000
+        ).toISOString();
+        await run(
+          process.execPath,
+          [
+            "--require",
+            clock,
+            cli,
+            "rules",
+            "--top",
+            "1",
+            "--add",
+            "fire-event-usage",
+          ],
+          { cwd: root, env: { ...env, TARO_FIXTURE_DATE: ruleDate } }
+        );
+      }
     }
     return { root, runs };
   } catch (error) {

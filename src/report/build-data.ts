@@ -21,14 +21,16 @@ import {
 import { readStoreJson } from "#core/store/io.ts";
 import { checkGradeStorePaths, storePaths } from "#core/store/paths.ts";
 import { readPackageProfiles } from "#core/store/profile.ts";
+import { activeRules, readRuleChanges } from "#core/store/rules.ts";
 import {
   gradeSnapshotRowSchema,
   packageRelativePathSchema,
+  type RuleChange,
 } from "#core/store/schemas.ts";
 import { gradeForSnapshot } from "#core/store/snapshot.ts";
 import { readHistoryDetails } from "#core/store/state-compatibility.ts";
 import { findTestFiles, readRtlTest } from "#core/test-discovery.ts";
-import type { GradeSnapshotRow } from "#types/store.ts";
+import type { GradeSnapshotRow, TestFileRow } from "#types/store.ts";
 import { TARO_VERSION } from "#version.ts";
 
 const gradeLetters = gradeSnapshotRowSchema.shape.grade.options;
@@ -60,7 +62,22 @@ const reportFile = gradeFileSchema
     points: z.number().nonnegative(),
     history: z.array(historyPoint),
   });
+const ruleCohort = z.object({
+  files: count,
+  affected: count,
+  share: z.number().min(0).max(1).nullable(),
+});
+const ruleEffectSchema = z.object({
+  code: z.string(),
+  at: z.string().datetime(),
+  before: ruleCohort,
+  since: ruleCohort,
+  verdict: z.enum(["too-early", "working", "not-working"]),
+  excludedWithoutCreationDate: count,
+});
+
 export const reportDataSchema = z.object({
+  ruleEffects: z.array(ruleEffectSchema),
   meta: z.object({
     packageName: z.string().nullable(),
     taroVersion: z.string(),
@@ -167,17 +184,73 @@ function collectBlockers(files: ReportData["files"]): ReportData["blockers"] {
   );
 }
 
+function buildRuleEffects(
+  files: ReportData["files"],
+  storedFiles: ReadonlyMap<string, TestFileRow>,
+  changes: RuleChange[]
+): ReportData["ruleEffects"] {
+  const dates = new Map<string, number>();
+  for (const { fileId } of files) {
+    const at = storedFiles.get(fileId)?.createdAt;
+    if (at) dates.set(fileId, Date.parse(at));
+  }
+  return [...activeRules(changes)].map(
+    ([code, at]): ReportData["ruleEffects"][number] => {
+      const activatedAt = Date.parse(at);
+      const before: z.infer<typeof ruleCohort> = {
+        files: 0,
+        affected: 0,
+        share: null,
+      };
+      const since: z.infer<typeof ruleCohort> = {
+        files: 0,
+        affected: 0,
+        share: null,
+      };
+      for (const file of files) {
+        const createdAt = dates.get(file.fileId);
+        if (createdAt === undefined) continue;
+        const cohort = createdAt < activatedAt ? before : since;
+        cohort.files += 1;
+        if (
+          file.reasons.some(
+            (reason) => reason.code === code && reason.impact === "negative"
+          )
+        )
+          cohort.affected += 1;
+      }
+      if (before.files) before.share = before.affected / before.files;
+      if (since.files) since.share = since.affected / since.files;
+      const improved =
+        before.share !== null &&
+        before.share > 0 &&
+        since.share !== null &&
+        since.share <= before.share * 0.75;
+      return {
+        code,
+        at,
+        before,
+        since,
+        verdict:
+          since.files < 30 ? "too-early" : improved ? "working" : "not-working",
+        excludedWithoutCreationDate: files.length - dates.size,
+      };
+    }
+  );
+}
+
 export async function buildReportData(
   projectRoot: string
 ): Promise<ReportData> {
   await checkGradeStorePaths(projectRoot);
-  const [storedFiles, snapshots, baseline, profiles, overrides] =
+  const [storedFiles, snapshots, baseline, profiles, overrides, ruleChanges] =
     await Promise.all([
       readTestFiles(projectRoot),
       readSnapshots(projectRoot),
       readBaseline(projectRoot),
       readPackageProfiles(projectRoot),
       readStoreJson(storePaths(projectRoot).overrides, taroOverridesSchema),
+      readRuleChanges(projectRoot),
     ]);
   const ignore = createPathMatcher(overrides?.grade?.ignore ?? []);
   const candidates = await findTestFiles(projectRoot, {
@@ -261,6 +334,7 @@ export async function buildReportData(
   for (const file of files) gradeCounts[file.grade]!++;
 
   return reportDataSchema.parse({
+    ruleEffects: buildRuleEffects(files, activeFiles, ruleChanges),
     meta: {
       packageName: profiles?.packages["."]?.packageName ?? null,
       taroVersion: TARO_VERSION,

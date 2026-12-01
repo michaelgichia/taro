@@ -33,6 +33,7 @@ import {
   gradeRunRowSchema,
   gradeSnapshotRowSchema,
   manifestSchema,
+  ruleChangeSchema,
   sourceRowSchema,
   testFileRowSchema,
 } from "../dist/core/store/schemas.js";
@@ -95,6 +96,7 @@ const stories = [
   ["UI-3", "Recoverable points reconcile to scores", 7],
   ["UI-4", "Source evidence, coverage and project identity", 7],
   ["UI-5", "Catalogue examples agree with the grader", 7],
+  ["UI-6", "Managed rules and measured effect", 7],
 ];
 const checks = new Map();
 
@@ -2803,6 +2805,172 @@ check(
     return { pass: true };
   }
 );
+
+const rulesStart = "<!-- taro:rules:start -->";
+const rulesEnd = "<!-- taro:rules:end -->";
+
+function rulesBody(contents) {
+  return contents
+    .slice(
+      contents.indexOf(rulesStart) + rulesStart.length,
+      contents.indexOf(rulesEnd)
+    )
+    .trim();
+}
+
+function expectedRuleSection(code, runRow) {
+  const { title, fix, example } = REASON_CATALOG[code];
+  const affected = runRow.reasons[code]?.files ?? 0;
+  return [
+    `### ${title}`,
+    `Found in ${affected} of ${runRow.files} test files (${((100 * affected) / runRow.files).toFixed(1)}%), measured on ${runRow.createdAt.slice(0, 10)}`,
+    fix,
+    ...(example
+      ? [
+          "Bad",
+          "```tsx\n" + example.bad + "\n```",
+          "Good",
+          "```tsx\n" + example.good + "\n```",
+        ]
+      : []),
+  ].join("\n\n");
+}
+
+check("UI-6", "Managed rules and measured effect", async ({ directory }) => {
+  const { root } = await makeHistoryFixture(directory);
+  const store = join(root, ".taro");
+  const agents = join(root, "AGENTS.md");
+  const claude = join(root, "CLAUDE.md");
+  const historyPath = join(store, "grades/rules.jsonl");
+
+  await cp(
+    join(root, "src/ProfileForm.test.tsx"),
+    join(root, "src/untracked.test.tsx")
+  );
+  await runCli(root, "grade", "--all");
+  const report = await buildReportData(root);
+  const initialChanges = await checkedJsonl(historyPath, ruleChangeSchema);
+  const files = await checkedJsonl(
+    join(store, "grades/files.jsonl"),
+    testFileRowSchema
+  );
+  const live = new Set(report.files.map(({ fileId }) => fileId));
+  const snapshots = await checkedJsonl(
+    join(store, "grades/snapshots.jsonl"),
+    gradeSnapshotRowSchema
+  );
+  const latest = new Map(snapshots.map((row) => [row.fileId, row]));
+  assert.ok(report.ruleEffects.some(({ code }) => code === "fire-event-usage"));
+  for (const effect of report.ruleEffects) {
+    const event = initialChanges.find(
+      (row) => row.code === effect.code && row.action === "add"
+    );
+    assert.equal(effect.at, event.at);
+    const dated = files.filter(
+      (file) => live.has(file.fileId) && file.createdAt
+    );
+    const before = dated.filter(
+      ({ createdAt }) => Date.parse(createdAt) < Date.parse(event.at)
+    );
+    const since = dated.filter(
+      ({ createdAt }) => Date.parse(createdAt) >= Date.parse(event.at)
+    );
+    const count = (selected) =>
+      selected.filter(({ fileId }) =>
+        latest
+          .get(fileId)
+          .reasons.some(
+            (reason) =>
+              reason.code === effect.code && reason.impact === "negative"
+          )
+      ).length;
+    const cohort = (selected) => ({
+      files: selected.length,
+      affected: count(selected),
+      share: selected.length ? count(selected) / selected.length : null,
+    });
+    assert.deepEqual(effect.before, cohort(before));
+    assert.deepEqual(effect.since, cohort(since));
+    assert.equal(effect.verdict, "too-early");
+    assert.equal(effect.excludedWithoutCreationDate, 1);
+  }
+
+  const prefix = "# Keep guidance 📝\r\n\r\n";
+  const suffix = "\r\n\r\nKeep this tail without a final newline.";
+  await writeFile(
+    claude,
+    prefix + rulesStart + "\r\nold\r\n" + rulesEnd + suffix
+  );
+  const code = "placeholder-queries";
+  const args = ["rules", "--top", "1"];
+  await runCli(root, ...args, "--add", code);
+  const managedAgents = await readFile(agents, "utf8");
+  const managedClaude = await readFile(claude, "utf8");
+  const managedHistory = await readFile(historyPath, "utf8");
+  assert.ok(managedClaude.startsWith(prefix + rulesStart));
+  assert.ok(managedClaude.endsWith(rulesEnd + suffix));
+  assert.equal(
+    rulesBody(managedAgents),
+    rulesBody(managedClaude).replaceAll("\r\n", "\n")
+  );
+  assert.ok(managedAgents.startsWith("# Test guidance\n" + rulesStart));
+
+  const runRow = (
+    await checkedJsonl(join(store, "grades/runs.jsonl"), gradeRunRowSchema)
+  ).at(-1);
+  const [top] = Object.entries(runRow.reasons).sort(
+    ([aCode, a], [bCode, b]) =>
+      b.points - a.points || aCode.localeCompare(bCode)
+  )[0];
+  const originalCodes = [...new Set([top, "fire-event-usage", code])];
+  const sections = originalCodes.map((selected) =>
+    expectedRuleSection(selected, runRow)
+  );
+  assert.equal(rulesBody(managedAgents), sections.join("\n\n"));
+
+  await runCli(root, ...args, "--add", code);
+  assert.equal(await readFile(agents, "utf8"), managedAgents);
+  assert.equal(await readFile(claude, "utf8"), managedClaude);
+  assert.equal(await readFile(historyPath, "utf8"), managedHistory);
+  assert.equal((await runCliWithStatus(root, ...args, "--check")).code, 0);
+
+  const dry = await runCli(root, ...args, "--remove", code, "--dry-run");
+  const expectedRemoved = sections.slice(0, -1).join("\n\n");
+  assert.equal(rulesBody(dry.stdout), expectedRemoved);
+  assert.equal(await readFile(agents, "utf8"), managedAgents);
+  assert.equal(await readFile(claude, "utf8"), managedClaude);
+  assert.equal(await readFile(historyPath, "utf8"), managedHistory);
+
+  await runCli(root, ...args, "--remove", code);
+  const updated = await readFile(agents, "utf8");
+  assert.equal(rulesBody(updated), expectedRemoved);
+  assert.equal(
+    rulesBody(await readFile(claude, "utf8")).replaceAll("\r\n", "\n"),
+    expectedRemoved
+  );
+  const updatedHistory = await checkedJsonl(historyPath, ruleChangeSchema);
+  assert.deepEqual(updatedHistory.at(-1), {
+    code,
+    action: "remove",
+    at: updatedHistory.at(-1).at,
+    commit: runRow.commit,
+  });
+  const manifest = manifestSchema.parse(
+    JSON.parse(await readFile(join(store, "manifest.json"), "utf8"))
+  );
+  assert.equal(manifest.files["grades/rules.jsonl"]?.schemaVersion, 1);
+  await writeFile(
+    agents,
+    updated.replace(rulesEnd, "Manual change\n" + rulesEnd)
+  );
+  assert.equal((await runCliWithStatus(root, ...args, "--check")).code, 1);
+  await rm(claude);
+  await runCli(root, ...args);
+  await assert.rejects(() => readFile(claude), { code: "ENOENT" });
+  await runCli(root, ...args, "--create");
+  assert.equal(rulesBody(await readFile(claude, "utf8")), expectedRemoved);
+  return { pass: true };
+});
 
 const only = process.argv[2];
 if (only && !stories.some(([id]) => id === only))

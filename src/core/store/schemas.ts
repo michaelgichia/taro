@@ -11,6 +11,7 @@ export const STORE_FILE_VERSIONS = {
   testFiles: 1,
   snapshots: 1,
   runs: 1,
+  rules: 1,
   sources: 1,
   baseline: 1,
   profile: 1,
@@ -67,6 +68,9 @@ export const manifestSchema = z.object({
     "grades/snapshots.jsonl": z.object({
       schemaVersion: z.literal(STORE_FILE_VERSIONS.snapshots),
     }),
+    "grades/rules.jsonl": z
+      .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.rules) })
+      .optional(),
     "grades/runs.jsonl": z
       .object({ schemaVersion: z.literal(STORE_FILE_VERSIONS.runs) })
       .optional(),
@@ -150,16 +154,26 @@ export const sourceRowSchema = z.object({
 });
 export type SourceRow = z.infer<typeof sourceRowSchema>;
 
+const shortCommit = z
+  .string()
+  .regex(/^[a-f0-9]{7,64}$/u)
+  .nullable();
+export const ruleChangeSchema = z.object({
+  code: z.string().min(1),
+  action: z.enum(["add", "remove"]),
+  at: z.string().datetime(),
+  commit: shortCommit,
+  automatic: z.literal(true).optional(),
+});
+export type RuleChange = z.infer<typeof ruleChangeSchema>;
+
 export const gradeRunRowSchema = z.object({
   schemaVersion: z.literal(STORE_FILE_VERSIONS.runs),
   runId: z.string().uuid(),
   createdAt: z.string().datetime(),
   taroVersion: z.string(),
   rubricVersion,
-  commit: z
-    .string()
-    .regex(/^[a-f0-9]{7,64}$/u)
-    .nullable(),
+  commit: shortCommit,
   scope: z.enum(["all", "changed", "paths"]),
   ...runSizeSchema.shape,
   files: count,

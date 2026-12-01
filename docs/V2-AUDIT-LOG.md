@@ -55,3 +55,4 @@ The locally packed candidate passed `npm install --engine-strict` with an empty 
 | UI-3 | PASS | Using undimensioned reason weights emitted `FAIL UI-3`. The largest fixture difference between recoverable points and rounded overall loss was 0.4286 points against a 1-point limit. |
 | UI-4 | PASS | Zeroing Istanbul hits emitted `FAIL UI-4`. The fixture has 4 covered lines out of 7 coverable lines and 2 unlinked sources. The no-coverage and no-Git probes also passed. |
 | UI-5 | PASS | Replacing the good fireEvent example with its bad counterpart emitted `FAIL UI-5`. All 15 original pairs passed across 30 independently graded test files. |
+| UI-6 | PASS | Dropping the original bytes before the managed block emitted `FAIL UI-6`. The restored command preserved both files, removed exactly one rule, detected a stale block, and matched independently counted rule cohorts. |
