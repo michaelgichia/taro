@@ -26,6 +26,7 @@
 | Beta fix 1 | Rubric v3 scores each canonical finding once across the generation and grading analyses. When both detect a finding, Taro uses the stronger normalized contribution and one catalogue dimension. Regex text, loose payload, and unverified scenarios use calibrated single deductions of up to 23, 20, and 55 points on their dimensions. | The previous two contributions inflated deductions. The calibration retains the existing minimum fixture gaps and the F grade for a test with no assertions. |
 | Beta fix 2 | Boundary reasons use the kinds the analyser already returns. Helper assertions and positional role selection reuse their existing canonical reasons. | A reason code now identifies a specific finding with the same catalogue fix across files. |
 | Beta fix 3 | The combined weak-assertion deduction is capped at 125% of the largest individual deduction. The existing presence-only fixture moves from 79 (C) to 87 (B); the regression test verifies both the uncapped and capped outcomes. | Related lack-of-specificity findings retain independent explanations and share a bounded deduction. |
+| Beta fix 4 | The weekly overview groups points by rubric version, labels the transition from the first retained grade date, and displays the file count next to each mean. | Scores across rubric versions are incomparable, and the weekly population can differ even within one rubric. |
 
 ## Duplicate detection pairs
 

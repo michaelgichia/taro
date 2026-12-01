@@ -56,6 +56,9 @@ export function renderReport(data: ReportData): string {
     .metric { display: block; color: var(--accent); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 720; }
     .bar-row { display: grid; grid-template-columns: minmax(2rem, auto) 1fr 4rem; align-items: center; gap: .75rem; margin: .55rem 0; }
     .bar-row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .trend-series h4 { margin: .4rem 0; font-size: 1rem; }
+    .trend-series + .trend-series { margin-top: 1rem; padding-top: .65rem; border-top: 2px dashed var(--border); }
+    .trend-series .bar-row { grid-template-columns: auto minmax(2rem, 1fr) auto; }
     meter { width: 100%; accent-color: var(--accent); }
     .filters { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
     .filters label { display: grid; gap: .25rem; max-width: 100%; }

@@ -24,6 +24,7 @@ import { gradeResultSchema } from "../dist/cli/commands/grade-format.js";
 import { REASON_CATALOG } from "../dist/core/reason-catalog.js";
 import { requiresReview } from "../dist/core/review-policy.js";
 import { appendGeneratedTestRecord } from "../dist/core/state.js";
+import { computeSnapshotId } from "../dist/core/store/ids.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
 import { reportDataSchema } from "../dist/report/build-data.js";
 import {
@@ -65,6 +66,7 @@ const stories = [
   ["5.2", "Report worklist", 6],
   ["5.3", "Report file detail", 6],
   ["5.4", "Report ungraded files", 6],
+  ["BETA1-4", "Weekly trend separates rubrics and counts files", 7],
   ["6.1", "README leads with grading", 7],
   ["6.2", "Migration guide", 7],
   ["6.3", "Recorder decision recorded", null],
@@ -1475,6 +1477,10 @@ async function prepareReport(
   if (includeUngraded) {
     await cp(form, join(projectRoot, extraRtlTest));
   }
+  return exportReport(projectRoot, directory);
+}
+
+async function exportReport(projectRoot, directory) {
   const output = join(directory, "output");
   await mkdir(output);
   const path = join(output, "r.html");
@@ -1501,6 +1507,81 @@ async function visitReport(path, inspect) {
     await browser.close();
   }
 }
+
+check(
+  "BETA1-4",
+  "Weekly trend separates rubrics and counts files",
+  async ({ projectRoot, directory }) => {
+    await runCli(projectRoot, "grade", "--all");
+    const history = join(projectRoot, ".taro", "grades", "snapshots.jsonl");
+    const rows = (await readFile(history, "utf8"))
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+    const olderDate = "2026-01-01T09:00:00.000Z";
+    const newerDate = "2026-01-02T09:00:00.000Z";
+    const older = {
+      ...rows[0],
+      snapshotId: computeSnapshotId(
+        rows[0].fileId,
+        olderDate,
+        rows[0].contentHash
+      ),
+      createdAt: olderDate,
+      rubricVersion: 1,
+      overall: 70,
+      grade: "C",
+    };
+    const newer = rows.map((row, index) => ({
+      ...row,
+      snapshotId: computeSnapshotId(row.fileId, newerDate, row.contentHash),
+      createdAt: newerDate,
+      rubricVersion: 2,
+      overall: index === 0 ? 60 : 90,
+      grade: index === 0 ? "D" : "A",
+    }));
+    await writeFile(
+      history,
+      [older, ...newer].map((row) => JSON.stringify(row)).join("\n") + "\n"
+    );
+    const { path, data } = await exportReport(projectRoot, directory);
+    await visitReport(path, async (page) => {
+      const before = page.getByRole("region", {
+        name: "Rubric v1",
+        exact: true,
+      });
+      const after = page.getByRole("region", {
+        name: "Rubric v2",
+        exact: true,
+      });
+      await before
+        .getByText("70 · 1 file", { exact: true })
+        .waitFor({ state: "visible" });
+      await after
+        .getByText("75 · 2 files", { exact: true })
+        .waitFor({ state: "visible" });
+      await after
+        .getByRole("heading", {
+          name: "Rubric v2 from 2026-01-02: scores are not comparable with earlier weeks",
+          exact: true,
+        })
+        .waitFor({ state: "visible" });
+    });
+    const trend = data.summary.trend;
+    return {
+      pass:
+        trend.length === 2 &&
+        trend[0]?.rubricVersion === 1 &&
+        trend[0].fileCount === 1 &&
+        trend[0].mean === 70 &&
+        trend[1]?.rubricVersion === 2 &&
+        trend[1].fileCount === 2 &&
+        trend[1].mean === 75 &&
+        trend[0].week === trend[1].week,
+      detail: `Weekly trend: ${JSON.stringify(trend)}`,
+    };
+  }
+);
 
 check("5.1", "Report overview", async (context) => {
   const { path, output, data, markup } = await prepareReport(context);
