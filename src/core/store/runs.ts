@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { RUBRIC_VERSION } from "#core/rubric.ts";
+import { RUBRIC_VERSION, summarizePatternPoints } from "#core/rubric.ts";
 import { latestSnapshotByFile } from "#core/store/grades.ts";
 import { readJsonl } from "#core/store/jsonl.ts";
 import { storePaths } from "#core/store/paths.ts";
-import { type GradeRunRow,gradeRunRowSchema } from "#core/store/schemas.ts";
+import { type GradeRunRow, gradeRunRowSchema } from "#core/store/schemas.ts";
 import { gradeForSnapshot } from "#core/store/snapshot.ts";
 import { TARO_VERSION } from "#version.ts";
 
@@ -23,7 +23,6 @@ export async function appendGradeRun(
   const latest = await latestSnapshotByFile(projectRoot);
   const scores: number[] = [];
   const grades = { A: 0, B: 0, C: 0, D: 0, F: 0 };
-  const reasons = new Map<string, { files: number; points: number }>();
   let cleanFiles = 0;
   let cappedFiles = 0;
   for (const snapshot of latest.values()) {
@@ -31,17 +30,8 @@ export async function appendGradeRun(
     const { grade, gradeCappedBy } = gradeForSnapshot(snapshot);
     grades[grade] += 1;
     if (gradeCappedBy) cappedFiles += 1;
-    const negative = new Set(
-      snapshot.reasons
-        .filter(({ impact }) => impact === "negative")
-        .map(({ code }) => code)
-    );
-    if (!negative.size) cleanFiles += 1;
-    for (const code of negative) {
-      const counts = reasons.get(code) ?? { files: 0, points: 0 };
-      counts.files += 1;
-      reasons.set(code, counts);
-    }
+    if (snapshot.reasons.every(({ impact }) => impact !== "negative"))
+      cleanFiles += 1;
   }
   scores.sort((a, b) => a - b);
   const middle = Math.floor(scores.length / 2);
@@ -65,7 +55,9 @@ export async function appendGradeRun(
     grades,
     cleanFiles,
     cappedFiles,
-    reasons: Object.fromEntries(reasons),
+    reasons: summarizePatternPoints(
+      [...latest.values()].map(({ reasons }) => reasons)
+    ),
   });
   if (!parsed.success)
     throw new Error(

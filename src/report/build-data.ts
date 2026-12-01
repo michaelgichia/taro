@@ -5,7 +5,11 @@ import { z } from "zod";
 import { gradeFileSchema } from "#cli/commands/grade-format.ts";
 import { createPathMatcher } from "#core/path-globs.ts";
 import { REASON_CATALOG } from "#core/reason-catalog.ts";
-import { roundRubricDimensions, RUBRIC_VERSION } from "#core/rubric.ts";
+import {
+  reasonPoints,
+  roundRubricDimensions,
+  RUBRIC_VERSION,
+} from "#core/rubric.ts";
 import { taroOverridesSchema } from "#core/state.validation.ts";
 import { findBestPackageProfile, toRepoPath } from "#core/state-paths.ts";
 import { readBaseline } from "#core/store/baseline.ts";
@@ -53,6 +57,7 @@ const reportFile = gradeFileSchema
   .extend({
     ...testPath.shape,
     lastGradedAt: z.string(),
+    points: z.number().nonnegative(),
     history: z.array(historyPoint),
   });
 export const reportDataSchema = z.object({
@@ -231,6 +236,10 @@ export async function buildReportData(
           ? (baseline.entries[fileId]?.overall ?? null)
           : null,
       lastGradedAt: latest.createdAt,
+      points: latest.reasons.reduce(
+        (sum, reason) => sum + reasonPoints(reason),
+        0
+      ),
       requiresReview: latest.requiresReview,
       dimensions: roundRubricDimensions(latest.dimensions),
       history: history.map((row) => historyPoint.parse(row)),

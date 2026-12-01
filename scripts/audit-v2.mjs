@@ -36,7 +36,10 @@ import {
   testFileRowSchema,
 } from "../dist/core/store/schemas.js";
 import { scoreTestQuality } from "../dist/core/test-quality-scorer.js";
-import { reportDataSchema } from "../dist/report/build-data.js";
+import {
+  buildReportData,
+  reportDataSchema,
+} from "../dist/report/build-data.js";
 import {
   BENCHMARK_BUDGET_SECONDS,
   BENCHMARK_FILES,
@@ -88,6 +91,7 @@ const stories = [
   ["UI-0", "Synthetic package with grading history", 7],
   ["UI-1", "Append-only grading runs", 7],
   ["UI-2", "Structured findings preserve rubric scores", 7],
+  ["UI-3", "Recoverable points reconcile to scores", 7],
 ];
 const checks = new Map();
 
@@ -2492,6 +2496,46 @@ check(
         );
       }
     }
+    return { pass: true };
+  }
+);
+
+check(
+  "UI-3",
+  "Recoverable points reconcile to scores",
+  async ({ directory }) => {
+    const { root } = await makeHistoryFixture(directory);
+    const runs = await checkedJsonl(
+      join(root, ".taro/grades/runs.jsonl"),
+      gradeRunRowSchema
+    );
+    const { files } = await buildReportData(root);
+    const weights = {
+      queries: 0.25,
+      assertions: 0.3,
+      structure: 0.2,
+      boundaries: 0.25,
+    };
+    const pointsByCode = {};
+    for (const file of files) {
+      let expected = 0;
+      for (const reason of file.reasons) {
+        if (reason.impact !== "negative") continue;
+        const points = reason.weight * weights[reason.dimension];
+        expected += points;
+        pointsByCode[reason.code] = (pointsByCode[reason.code] ?? 0) + points;
+      }
+      assert.ok(Math.abs(expected - file.points) < 1e-9, file.testFile);
+      assert.ok(Math.abs(100 - file.overall - file.points) <= 1, file.testFile);
+    }
+    assert.equal(files.length, 12);
+    const patterns = runs.at(-1).reasons;
+    assert.deepEqual(
+      Object.keys(patterns).sort(),
+      Object.keys(pointsByCode).sort()
+    );
+    for (const [code, points] of Object.entries(pointsByCode))
+      assert.ok(Math.abs(patterns[code].points - points) < 1e-9, code);
     return { pass: true };
   }
 );
