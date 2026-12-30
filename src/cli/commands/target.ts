@@ -119,6 +119,7 @@ interface CommandOptions {
   instructions?: string;
   minScore?: number;
   recording?: string;
+  scenarios?: string;
   screenshots?: boolean;
 }
 
@@ -975,6 +976,10 @@ async function generateForFile(params: {
     componentPath,
     outputPath,
     projectRoot,
+    scenarioFile: commandOptions.scenarios
+      ? resolve(projectRoot, commandOptions.scenarios)
+      : undefined,
+    importStyle: packageProfile?.conventions.importStyle,
   });
   const componentScoreContext = await loadComponentScoreContext(componentPath);
   const normalizedComponentScoreContext =
@@ -1266,6 +1271,7 @@ async function generateForFile(params: {
       outputPath,
       conventions,
       enableSetupOverrides: targetPlan.enableSetupOverrides,
+      setupPropsType: targetPlan.setupPropsType,
       runner: packageProfile?.effectiveRunner ?? "unknown",
       jestDomImportPath:
         packageProfile?.jestDomSetup?.value === "global-setup"
@@ -1593,6 +1599,10 @@ export function createTargetCommand(
       "Optional path to a recorder export file (.js)"
     )
     .option(
+      "--scenarios <file>",
+      "Explicit JSON scenario fixtures and accessible behavioral expectations"
+    )
+    .option(
       "-i, --interactive-auth",
       "Force interactive Playwright auth recovery even when stdio is not detected as TTY"
     )
@@ -1648,6 +1658,14 @@ export function createTargetCommand(
           context.runDirectoryLoopComponent ??
           runDirectoryLoopComponentInSubprocess;
 
+        if (
+          commandOptions.scenarios &&
+          (pathStat.isDirectory() || commandOptions.recording)
+        ) {
+          throw new Error(
+            "--scenarios requires a single component and cannot be combined with --recording"
+          );
+        }
         if (pathStat.isDirectory()) {
           if (!commandOptions.directoryLoop) {
             const message =

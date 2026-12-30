@@ -1,5 +1,27 @@
 import * as t from "@babel/types";
 
+/** TypeScript type imports are erased; only value imports can be boundaries. */
+export function isRuntimeImportSpecifier(
+  specifier: t.ImportDeclaration["specifiers"][number]
+): boolean {
+  return (
+    !t.isImportSpecifier(specifier) ||
+    (specifier.importKind !== "type" && specifier.importKind !== "typeof")
+  );
+}
+
+export function isRuntimeImportDeclaration(
+  node: t.Node
+): node is t.ImportDeclaration {
+  return (
+    t.isImportDeclaration(node) &&
+    node.importKind !== "type" &&
+    node.importKind !== "typeof" &&
+    (node.specifiers.length === 0 ||
+      node.specifiers.some(isRuntimeImportSpecifier))
+  );
+}
+
 export function walkBabelAst(
   node: t.Node | null | undefined,
   visit: (node: t.Node) => void

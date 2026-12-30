@@ -521,6 +521,7 @@ export interface JsScenarioPlan {
   helperRefs: string[];
   requiresFreshRender: boolean;
   renderOverrides?: string;
+  fixtureSetup?: string;
   provenance?: JsScenarioProvenance;
   contractKind?: JsInteractionContractKind;
   companionState?: JsInteractionCompanionState;

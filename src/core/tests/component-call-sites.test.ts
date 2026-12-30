@@ -180,6 +180,96 @@ describe("harvestComponentCallSites", () => {
     expect(evidence[0].props[0]?.expression).toBe("'uae'");
   });
 
+  it("resolves nested package aliases rather than a same-named root component", async () => {
+    const root = await createWorkspace("nested-alias");
+    await writeSource(
+      root,
+      "tsconfig.json",
+      JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } })
+    );
+    await writeSource(
+      root,
+      "portal/tsconfig.json",
+      `{
+      // Comments and inherited options are valid TypeScript configuration.
+      "extends": "../tsconfig.json",
+      "compilerOptions": { "paths": { "@/*": ["./*"] } },
+    }`
+    );
+    const source =
+      "export function Widget({ name }: { name: string }) { return <h1>{name}</h1>; }";
+    const studio = await writeSource(root, "components/Widget.tsx", source);
+    const portal = await writeSource(
+      root,
+      "portal/components/Widget.tsx",
+      source
+    );
+    await writeSource(
+      root,
+      "portal/app/page.tsx",
+      `
+      import { Widget } from '@/components/Widget';
+      export default function Page() { return <Widget name="portal" />; }
+    `
+    );
+    const result = await harvestComponentCallSites({
+      projectRoot: root,
+      componentPath: portal,
+      componentName: "Widget",
+      propNames: ["name"],
+    });
+    expect(result.evidence).toHaveLength(1);
+    expect(result.evidence[0]).toMatchObject({
+      filePath: "portal/app/page.tsx",
+      resolvedImportPath: "portal/components/Widget.tsx",
+      props: [
+        expect.objectContaining({ name: "name", expression: "'portal'" }),
+      ],
+    });
+    const wrong = await harvestComponentCallSites({
+      projectRoot: root,
+      componentPath: studio,
+      componentName: "Widget",
+      propNames: ["name"],
+    });
+    expect(wrong.evidence).toEqual([]);
+    expect(wrong.diagnostics.rejectedSameNameCallSites).toContainEqual(
+      expect.objectContaining({
+        reason: "different-component",
+        resolvedImportPath: "portal/components/Widget.tsx",
+      })
+    );
+  });
+
+  it("does not fall back to the root when an explicitly mapped nested alias is missing", async () => {
+    const root = await createWorkspace("nested-missing");
+    await writeSource(
+      root,
+      "portal/tsconfig.json",
+      '{"compilerOptions":{"paths":{"@/*":["./*"]}}}'
+    );
+    const studio = await writeSource(
+      root,
+      "components/Widget.tsx",
+      "export function Widget() { return <h1>Studio</h1> }"
+    );
+    await writeSource(
+      root,
+      "portal/app/page.tsx",
+      "import { Widget } from '@/components/Widget'; export default function Page() { return <Widget />; }"
+    );
+    const result = await harvestComponentCallSites({
+      projectRoot: root,
+      componentPath: studio,
+      componentName: "Widget",
+      propNames: [],
+    });
+    expect(result.evidence).toEqual([]);
+    expect(result.diagnostics.rejectedSameNameCallSites).toContainEqual(
+      expect.objectContaining({ reason: "unresolved-import" })
+    );
+  });
+
   it("matches @/ and ~/ imports using project-root conventions", async () => {
     const root = await createWorkspace("repo-aliases");
     const atComponentPath = await writeSource(
@@ -486,9 +576,7 @@ describe("harvestComponentCallSites", () => {
 
     expect(evidence).toHaveLength(2);
     expect(
-      evidence
-        .map((entry) => entry.filePath.replace(/\\/g, "/"))
-        .sort()
+      evidence.map((entry) => entry.filePath.replace(/\\/g, "/")).sort()
     ).toEqual(["src/pages/about.tsx", "src/pages/home.tsx"]);
   });
 

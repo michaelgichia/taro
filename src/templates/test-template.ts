@@ -27,6 +27,7 @@ interface ImportBlockOptions {
   needsCleanup?: boolean;
   needsWithin?: boolean;
   needsWaitFor?: boolean;
+  needsAct?: boolean;
 }
 
 function buildFrameworkImport(
@@ -68,14 +69,23 @@ export function importBlock(
   if (options.needsCleanup) {
     testingLibraryMembers.unshift("cleanup");
   }
+  if (options.needsAct) testingLibraryMembers.push("act");
   if (options.needsWaitFor) {
     testingLibraryMembers.push("waitFor");
   }
   if (options.needsWithin) {
     testingLibraryMembers.push("within");
   }
+  const localRenderHelper =
+    options.renderHelper?.importPath === "@testing-library/react" &&
+    options.renderHelper.importKind === "named";
   if (!options.renderHelper) {
     testingLibraryMembers.unshift("render");
+  } else if (
+    localRenderHelper &&
+    !testingLibraryMembers.includes(options.renderHelper.name)
+  ) {
+    testingLibraryMembers.unshift(options.renderHelper.name);
   }
   const jestDomImportPath =
     options.jestDomImportPath === undefined
@@ -102,7 +112,7 @@ export function importBlock(
           : `const ${options.renderTarget.symbol} = require('${options.renderTarget.importPath}').default`
       );
     }
-    if (options.renderHelper) {
+    if (options.renderHelper && !localRenderHelper) {
       const helperImport =
         options.renderHelper.importKind === "default"
           ? `require('${options.renderHelper.importPath}').default`
@@ -131,7 +141,7 @@ export function importBlock(
         : `import ${options.renderTarget.symbol} from '${options.renderTarget.importPath}'`
     );
   }
-  if (options.renderHelper) {
+  if (options.renderHelper && !localRenderHelper) {
     lines.push(
       options.renderHelper.importKind === "default"
         ? `import ${options.renderHelper.name} from '${options.renderHelper.importPath}'`
@@ -262,6 +272,7 @@ interface ItBlockTemplate {
   stepLines: string[];
   hasUserEvents: boolean;
   setupArgs?: string | null;
+  fixtureSetup?: string;
 }
 
 interface HelperBlockTemplate {
@@ -286,6 +297,7 @@ export function describeBlockMultiIt(
     renderFunctionName?: string;
     helpers?: HelperBlockTemplate[];
     enableSetupOverrides?: boolean;
+    setupPropsType?: string;
     needsCleanup?: boolean;
   } = {}
 ): string {
@@ -297,9 +309,11 @@ export function describeBlockMultiIt(
   );
   const hasAnyUserEvents = itBlocks.some((block) => block.hasUserEvents);
   const setupBlock = [
-    options.enableSetupOverrides
-      ? `const setup = (overrides = {}) => {`
-      : `const setup = () => {`,
+    options.setupPropsType
+      ? `const setup = (overrides: ${options.setupPropsType}) => {`
+      : options.enableSetupOverrides
+        ? `const setup = (overrides = {}) => {`
+        : `const setup = () => {`,
     ...(hasAnyUserEvents ? [`  const user = userEvent.setup()`] : []),
     `  const renderResult = ${renderFunctionName}(${renderExpression})`,
     hasAnyUserEvents
@@ -317,6 +331,7 @@ export function describeBlockMultiIt(
     const indented = indentLines(block.stepLines.join("\n"), 4);
     return [
       `  it('${escapeSingleQuote(block.name)}', async () => {`,
+      ...(block.fixtureSetup ? [`    ${block.fixtureSetup}`] : []),
       setupLine.trimEnd(),
       indented,
       `  })`,

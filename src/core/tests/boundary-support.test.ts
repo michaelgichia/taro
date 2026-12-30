@@ -142,6 +142,37 @@ describe("planBoundarySupport", () => {
     expect(plan.mockBlocks).toEqual([]);
   });
 
+  it.each([
+    { forbidMocks: ["../query"] },
+    { forbidBoundaryTargets: ["../query"] },
+    { boundaryPolicies: { "../query": "real-runtime" as const } },
+    { boundaryPolicies: { "../query": "forbid" as const } },
+  ])(
+    "honors explicit keep-real policy before first-time scaffold inference",
+    async (policy) => {
+      const root = await createSandbox();
+      vi.mocked(discoverBoundaryImportsFromSource).mockResolvedValue([
+        {
+          target: "../query",
+          importedNames: ["schoolHref"],
+          kind: "data-module",
+          guardrailReason: null,
+        },
+      ]);
+      const plan = await planBoundarySupport({
+        projectRoot: root,
+        outputPath: join(root, "src", "tests", "Component.test.tsx"),
+        packageProfile: makePackageProfile(policy),
+        renderTargetFile: "src/Component.tsx",
+        renderTarget: null,
+      });
+      expect(plan.mockBlocks).toEqual([]);
+      expect(plan.supportFiles).toEqual([]);
+      expect(plan.warnings).toEqual([]);
+      expect(plan.requiresReview).toBe(false);
+    }
+  );
+
   it("builds vitest mock block when an existing shared-module-factory profile is matched", async () => {
     const root = await createSandbox();
 
@@ -299,7 +330,7 @@ describe("planBoundarySupport", () => {
     });
 
     expect(plan.mockBlocks).toContain(
-      "vi.mock('next/link', () => ({\n  default: ({ href, children }) => <a href={href}>{children}</a>,\n}))"
+      "vi.mock('next/link', () => ({\n  default: ({ href, children }: { href: string; children: import(\"react\").ReactNode }) => <a href={href}>{children}</a>,\n}))"
     );
     expect(plan.importLines).toEqual([]);
     expect(plan.supportFiles).toEqual([]);

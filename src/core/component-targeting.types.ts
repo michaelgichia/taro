@@ -125,6 +125,7 @@ export interface ComponentTargetPlan {
   additionalImports?: string[];
   analyzedRecording: AnalyzedRecording;
   enableSetupOverrides?: boolean;
+  setupPropsType?: string;
   findings: Finding[];
   moduleStatements?: string[];
   queryResults: QueryResult[];

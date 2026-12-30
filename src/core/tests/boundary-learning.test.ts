@@ -228,6 +228,26 @@ import { Button } from './components/Button'
     );
   });
 
+  it("ignores erased imports and preserves mixed runtime and side-effect imports", async () => {
+    const filePath = join(testDir, "type-imports.tsx");
+    await writeFile(
+      filePath,
+      `
+      import type { SchoolQuery } from '../query';
+      import { type Config } from './config';
+      import { type AxiosResponse, get } from 'axios';
+      import './setup';
+    `
+    );
+    const result = await discoverBoundaryImportsFromSource(filePath);
+    expect(
+      result.map(({ target, importedNames }) => ({ target, importedNames }))
+    ).toEqual([
+      { target: "./setup", importedNames: [] },
+      { target: "axios", importedNames: ["get"] },
+    ]);
+  });
+
   it("skips react and @testing-library imports", async () => {
     const filePath = join(testDir, "skip.test.tsx");
     await writeFile(

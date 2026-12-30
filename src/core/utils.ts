@@ -421,6 +421,12 @@ export function inferAssertionMatcher(
   query: string,
   matcher?: string
 ): string | undefined {
+  if (
+    step.action === "assert" &&
+    typeof step.metadata?.assertionMatcher === "string"
+  ) {
+    return step.metadata.assertionMatcher;
+  }
   if (matcher) {
     return matcher;
   }
