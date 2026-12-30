@@ -131,19 +131,25 @@ function buildSvgMockBlock(target: string, runner: TaroTestRunner): string {
   ].join("\n");
 }
 
-function buildNextLinkMockBlock(runner: TaroTestRunner): string {
+function buildNextLinkMockBlock(
+  runner: TaroTestRunner,
+  outputPath: string
+): string {
+  const props = /\.[cm]?tsx?$/u.test(outputPath)
+    ? `{ href, children }: { href: string; children: import("react").ReactNode }`
+    : "{ href, children }";
   if (runner === "jest") {
     return [
       `jest.mock('next/link', () => ({`,
       `  __esModule: true,`,
-      `  default: ({ href, children }) => <a href={href}>{children}</a>,`,
+      `  default: (${props}) => <a href={href}>{children}</a>,`,
       `}))`,
     ].join("\n");
   }
 
   return [
     `vi.mock('next/link', () => ({`,
-    `  default: ({ href, children }) => <a href={href}>{children}</a>,`,
+    `  default: (${props}) => <a href={href}>{children}</a>,`,
     `}))`,
   ].join("\n");
 }
@@ -516,6 +522,18 @@ export async function planBoundarySupport(params: {
   }
 
   for (const importedBoundary of discoveredImports) {
+    const target = importedBoundary.target;
+    const strategy = packageProfile.boundaryPolicies[target];
+    // Explicit keep-real policy applies before scaffold inference, including
+    // the first target in a package with no learned boundary profile.
+    if (
+      packageProfile.forbidMocks.includes(target) ||
+      packageProfile.forbidBoundaryTargets.includes(target) ||
+      strategy === "forbid" ||
+      strategy === "real-runtime"
+    ) {
+      continue;
+    }
     const boundaryMockRunner =
       packageProfile.effectiveRunner === "jest" ||
       packageProfile.mockPattern.value === "jest.mock"
@@ -534,7 +552,10 @@ export async function planBoundarySupport(params: {
     }
 
     if (importedBoundary.target === "next/link") {
-      const mockBlock = buildNextLinkMockBlock(boundaryMockRunner);
+      const mockBlock = buildNextLinkMockBlock(
+        boundaryMockRunner,
+        params.outputPath
+      );
       if (!plan.mockBlocks.includes(mockBlock)) {
         plan.mockBlocks.push(mockBlock);
       }

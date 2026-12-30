@@ -109,3 +109,34 @@ Taro's output looks deterministic from the inside (it is) and stochastic from th
 - A reviewer of a generation-stage change can't tell which downstream stages still hold the invariants the old code relied on.
 
 This document exists to short-circuit all three. The pipeline contract belongs to [`PIPELINE.md`](./PIPELINE.md). The scoring contract belongs to [`GRADING.md`](./GRADING.md) and [`../taro/references/quality-scoring.md`](../taro/references/quality-scoring.md). The behavioral rules the generator enforces on top of evidence (one behavior per test, no `.toBeDefined()` wrapping, hoisted `vi.fn()` mocks, etc.) belong to [`../agents/taro-gen.md`](../agents/taro-gen.md). What this document uniquely covers is the _path from inputs to output_ — and specifically how disproportionately past tests shape that path.
+
+## Explicit component scenarios
+
+Use `target --scenarios <file.json>` for a single component when production call sites cannot provide concrete props or user-visible branch expectations. This input is an alternative to a Recorder export, not a replacement for the pre-write, score, review or runtime gates. It cannot be combined with `--recording` or a directory target.
+
+```json
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "shows the pending status",
+      "props": { "status": "pending" },
+      "steps": [
+        {
+          "action": "assert",
+          "query": { "role": "status" },
+          "matcher": { "kind": "text", "value": "Pending" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Use JSON-compatible props matching the component's declared prop names. The generated TypeScript setup is typed against the actual component. Supported user actions are `click`, `fill`, and `select`; query by accessible role and optional name. Assertion kinds are `text`, `value`, `attribute`, `absent`, `enabled`, and `disabled`. An assertion can set `"wait": true` to use `findByRole` for an asynchronous positive outcome. Absent queries remain synchronous. Every scenario must finish with an observable assertion.
+
+For function-valued props, React nodes, or deterministic async collaborator fixtures, declare a `fixtureModule` relative to the project root and a named `factory` on a scenario. The factory receives the JSON `props` input and returns an object with `props` for the real component and optionally `controls` for a deterministic collaborator boundary. The generator writes an ordinary import and invokes a fresh factory for each case; it never evaluates fixture code during generation. Absolute and escaping fixture paths, arbitrary expression names, and final unasserted controls are rejected. A pending-state assertion can set `"afterControl": "complete"` so Taro awaits `fixture.controls.complete()` inside RTL `act` before subsequent assertions. Use controls only for external collaborators, not internal UI state or behavior that should be exercised through an actual user action.
+
+Explicit `forbidMocks`, `forbidBoundaryTargets`, or `boundaryPolicies` of `real-runtime` or `forbid` are honored before first-time scaffold inference. For example, keep a pure repo-local URL builder real rather than creating mock scaffolding for it. No grade, review, or scoring rule changes.
+
+Mock review distinguishes actual selected-test findings from repository history: `mock-instability` is checked against the selected code, while `repo-mock-instability` retains HIGH severity and identifies the owning historical test. Likewise, `repo-mock-lifecycle` records unrelated lifecycle exemplars without attributing a mutation to the candidate; matching test evidence and Recorder suite contracts still trigger `mock-lifecycle`. Neither the scoring rubric nor gate is changed. Fixture modules must be regular source files; prototype-related keys and non-finite numbers in raw scenario JSON are rejected before schema parsing.

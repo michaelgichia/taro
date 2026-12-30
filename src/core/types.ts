@@ -40,6 +40,7 @@ export interface GenerateFromGroupsOptions {
   additionalImports?: string[];
   moduleStatements?: string[];
   enableSetupOverrides?: boolean;
+  setupPropsType?: string;
 }
 
 export interface GenerateTestFromGroupsInput {

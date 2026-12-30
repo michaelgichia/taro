@@ -29,7 +29,7 @@ export async function writeStoreText(
 
 export async function readStoreJson<T>(
   path: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>
+  schema: z.ZodType<T, unknown>
 ): Promise<T | null> {
   const contents = await readStoreText(path);
   return contents === null ? null : schema.parse(JSON.parse(contents));

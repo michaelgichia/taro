@@ -158,6 +158,8 @@ describe("inferComponentTargetPlan", () => {
         "        <input type='email' />",
         "      </label>",
         "      <a href='/profiles/primary'>Open profile</a>",
+        "      <p role='alert'>Profile could not be loaded.</p>",
+        "      <a href='/profiles'>All profiles</a>",
         "    </section>",
         "  )",
         "}",
@@ -180,7 +182,15 @@ describe("inferComponentTargetPlan", () => {
         }),
         expect.objectContaining({
           matcher: ".toHaveAttribute('href', '/profiles/primary')",
-          query: "screen.getByRole('link')",
+          query: "screen.getByRole('link', { name: 'Open profile' })",
+        }),
+        expect.objectContaining({
+          matcher: ".toHaveAttribute('href', '/profiles')",
+          query: "screen.getByRole('link', { name: 'All profiles' })",
+        }),
+        expect.objectContaining({
+          matcher: ".toHaveTextContent('Profile could not be loaded.')",
+          query: "screen.getByRole('alert')",
         }),
       ])
     );
@@ -294,9 +304,9 @@ describe("inferComponentTargetPlan", () => {
     expect(plan.renderExpression).toBe(
       "<DeployDeviceDialog {...COMPONENT_PROPS} />"
     );
-    expect(plan.moduleStatements?.some((line) => line.includes("UNRESOLVED"))).toBe(
-      false
-    );
+    expect(
+      plan.moduleStatements?.some((line) => line.includes("UNRESOLVED"))
+    ).toBe(false);
     const propsBlock = (plan.moduleStatements ?? []).join("\n");
     expect(propsBlock).toContain("onSubmit: () => {}");
     expect(propsBlock).toContain("isPending: false");
@@ -316,6 +326,40 @@ describe("inferComponentTargetPlan", () => {
           /verified production call site/iu.test(finding.message)
       )
     ).toBe(true);
+  });
+
+  it("blocks unresolved runtime props even when the component import resolves", async () => {
+    const root = await createWorkspace("unresolved-props");
+    const componentPath = join(root, "Search.tsx");
+    await writeFile(
+      componentPath,
+      `
+      import type { Query } from './query';
+      export function Search({ path, query }: { path: string; query: Query }) {
+        return <form action={path}><input aria-label="Search" defaultValue={query.q} /></form>;
+      }
+    `
+    );
+    await writeFile(
+      join(root, "Page.tsx"),
+      `
+      import { Search } from './Search';
+      export function Page({ query }) { return <Search path="/school" query={query} />; }
+    `
+    );
+    const plan = await inferComponentTargetPlan({
+      componentPath,
+      outputPath: join(root, "Search.test.tsx"),
+      projectRoot: root,
+    });
+    expect(plan.findings).toContainEqual(
+      expect.objectContaining({
+        severity: "BLOCKING",
+        category: "component-target",
+        message: expect.stringContaining("concrete values for: query"),
+      })
+    );
+    expect(plan.renderExpression).toContain("UNRESOLVED_COMPONENT_PROPS");
   });
 
   it("blocks prop inference when same-name call sites import a different component", async () => {

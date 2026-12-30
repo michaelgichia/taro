@@ -10,7 +10,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "xstate": "^5.28.0",
-    "zod": "^3.24.0"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",

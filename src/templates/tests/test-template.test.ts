@@ -12,6 +12,21 @@ import {
 } from "#templates/test-template.ts";
 
 describe("importBlock", () => {
+  it("merges a named Testing Library render helper into the existing import", () => {
+    const options = {
+      renderHelper: {
+        name: "render",
+        importPath: "@testing-library/react",
+        importKind: "named" as const,
+      },
+    };
+    for (const style of ["esm", "cjs"] as const) {
+      const result = importBlock(false, style, options);
+      expect(result.match(/@testing-library\/react/g)).toHaveLength(1);
+      expect(result).toContain("{ render, screen }");
+    }
+  });
+
   it("renders ESM imports with optional helpers, waitFor, and within", () => {
     const result = importBlock(true, "esm", {
       runner: "vitest",

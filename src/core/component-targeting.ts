@@ -5,13 +5,18 @@ import * as babelParser from "@babel/parser";
 import * as t from "@babel/types";
 import { match, P } from "ts-pattern";
 
-import { getJsxName } from "#core/babel-utils.ts";
+import {
+  getJsxName,
+  isRuntimeImportDeclaration,
+  isRuntimeImportSpecifier,
+} from "#core/babel-utils.ts";
 import { classifyBoundaryKind } from "#core/boundary-learning.ts";
 import {
   type CallSiteEvidence,
   type CallSiteHarvestDiagnostics,
   harvestComponentCallSites,
 } from "#core/component-call-sites.ts";
+import { applyExplicitComponentScenarios } from "#core/component-scenarios.ts";
 import {
   collectLiteralText,
   collectReturnedJsxRoots,
@@ -163,11 +168,11 @@ function buildImportBindings(ast: t.File): Map<string, ImportedBinding> {
   const bindings = new Map<string, ImportedBinding>();
 
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         bindings.set(specifier.local.name, {
           importPath: node.source.value,
@@ -375,7 +380,7 @@ function buildBoundaryImports(ast: t.File): string[] {
   const imports = new Set<string>();
 
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
@@ -394,18 +399,20 @@ function buildBoundaryImports(ast: t.File): string[] {
     const isAssetImport = /\.(?:svg|png|jpe?g|gif|webp|avif)$/u.test(
       importPath
     );
-    const importedNames = node.specifiers.flatMap((specifier) => {
-      if (
-        t.isImportSpecifier(specifier) &&
-        t.isIdentifier(specifier.imported)
-      ) {
-        return [specifier.imported.name];
-      }
-      if (t.isImportDefaultSpecifier(specifier)) {
-        return [specifier.local.name];
-      }
-      return [];
-    });
+    const importedNames = node.specifiers
+      .filter(isRuntimeImportSpecifier)
+      .flatMap((specifier) => {
+        if (
+          t.isImportSpecifier(specifier) &&
+          t.isIdentifier(specifier.imported)
+        ) {
+          return [specifier.imported.name];
+        }
+        if (t.isImportDefaultSpecifier(specifier)) {
+          return [specifier.local.name];
+        }
+        return [];
+      });
 
     if (
       kind !== "unknown" ||
@@ -706,7 +713,10 @@ function resolveLinkAssertion(
     ? {
         label: hrefValue,
         matcher: `.toHaveAttribute('href', '${escapeSingleQuote(hrefValue)}')`,
-        query: buildRoleQuery("link"),
+        query: buildRoleQuery(
+          "link",
+          details.ariaLabel ?? details.textContent ?? undefined
+        ),
       }
     : null;
 }
@@ -715,6 +725,16 @@ function finalizeSurface(
   state: SurfaceCollectorState,
   boundaryImports: string[]
 ): ComponentSurface {
+  const supplementalAssertions = [...state.supplementalAssertions.values()];
+  const uniqueAssertions = supplementalAssertions.filter((assertion) => {
+    if (assertion.query.descriptor.role !== "alert") return true;
+    const ambiguous = supplementalAssertions.some(
+      (other) =>
+        other !== assertion && other.query.query === assertion.query.query
+    );
+    if (ambiguous) registerText(state, assertion.label);
+    return !ambiguous;
+  });
   return {
     headings: [...state.headings.values()].sort((left, right) =>
       left.name.localeCompare(right.name)
@@ -727,7 +747,7 @@ function finalizeSurface(
     ),
     fields: state.fields,
     importBindingsUsed: [],
-    supplementalAssertions: [...state.supplementalAssertions.values()],
+    supplementalAssertions: uniqueAssertions,
     variantScenarios: [],
     hasOpaqueJsx: state.hasOpaqueJsx,
     boundaryImports,
@@ -830,7 +850,13 @@ function collectComponentSurface(
       }
     }
 
-    if (shouldRegisterText(details)) {
+    if (details.role === "alert" && details.textContent) {
+      registerSupplementalAssertion(state, {
+        label: details.textContent,
+        matcher: `.toHaveTextContent('${escapeSingleQuote(details.textContent)}')`,
+        query: buildRoleQuery("alert", details.ariaLabel ?? undefined),
+      });
+    } else if (shouldRegisterText(details)) {
       registerText(state, details.textContent);
     }
 
@@ -1117,6 +1143,27 @@ function buildPropsRenderPlan(params: {
     primary.props.map((prop) => [prop.name, prop])
   );
 
+  const unresolved = declaredProps.filter((name) => {
+    const prop = harvestedByName.get(name);
+    return (
+      !prop || prop.origin === "unknown" || prop.expression === "undefined"
+    );
+  });
+  if (unresolved.length > 0) {
+    return {
+      finding: {
+        severity: "BLOCKING",
+        category: "component-target",
+        message: `Verified call sites do not supply concrete values for: ${unresolved.join(", ")}. Supply an explicit repo-local fixture or recording-backed render path; do not accept placeholder props.`,
+      },
+      moduleStatements: [
+        "// TODO: supply explicit props or a recording-backed render path.",
+        "const UNRESOLVED_COMPONENT_PROPS = {} as Record<string, never>",
+      ],
+      renderExpression: `<${componentName} {...UNRESOLVED_COMPONENT_PROPS} />`,
+    };
+  }
+
   const entries = declaredProps.map((propName) => {
     const harvested = harvestedByName.get(propName);
     const expression = harvested
@@ -1152,6 +1199,8 @@ export async function inferComponentTargetPlan(params: {
   componentPath: string;
   outputPath: string;
   projectRoot: string;
+  scenarioFile?: string;
+  importStyle?: "esm" | "cjs";
 }): Promise<ComponentTargetPlan> {
   const { componentPath, outputPath, projectRoot } = params;
   const source = await readFile(componentPath, "utf-8");
@@ -1257,7 +1306,7 @@ export async function inferComponentTargetPlan(params: {
     });
   }
 
-  return {
+  const plan: ComponentTargetPlan = {
     additionalImports,
     analyzedRecording: buildAnalyzedRecording(definition.name, groups),
     enableSetupOverrides: definition.props.length > 0,
@@ -1280,4 +1329,14 @@ export async function inferComponentTargetPlan(params: {
     renderExpression,
     scenarios,
   };
+  return params.scenarioFile
+    ? applyExplicitComponentScenarios(
+        plan,
+        params.scenarioFile,
+        definition.props,
+        projectRoot,
+        outputPath,
+        params.importStyle
+      )
+    : plan;
 }

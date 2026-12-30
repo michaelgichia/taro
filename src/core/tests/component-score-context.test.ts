@@ -120,6 +120,27 @@ describe("loadComponentScoreContext", () => {
     );
   });
 
+  it("does not report type-only auth or query imports as runtime boundaries", async () => {
+    const root = await createWorkspace("type-imports");
+    const componentPath = join(root, "Widget.tsx");
+    await writeFile(
+      componentPath,
+      `
+      import type { Role } from '@/lib/auth/profile';
+      import { type Query } from './query';
+      import { type AxiosResponse, get } from 'axios';
+      export function Widget() { return <h1>Widget</h1>; }
+    `
+    );
+    const context = await loadComponentScoreContext(componentPath);
+    expect(
+      context?.componentImportReferences.map(({ target, importedNames }) => ({
+        target,
+        importedNames,
+      }))
+    ).toEqual([{ target: "axios", importedNames: ["get"] }]);
+  });
+
   it("returns null when the file is not a resolvable component module", async () => {
     const root = await createWorkspace("invalid");
     const componentPath = join(root, "src", "not-a-component.ts");

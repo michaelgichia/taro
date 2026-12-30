@@ -43,6 +43,7 @@ export function generateTestFromGroups(
     additionalImports = [],
     moduleStatements = [],
     enableSetupOverrides = false,
+    setupPropsType,
   } = options;
   const importStyle = conventions?.importStyle ?? "esm";
   const jestDomImportPath =
@@ -195,6 +196,18 @@ export function generateTestFromGroups(
         }),
       ];
 
+      if (
+        scenario.fixtureSetup &&
+        typeof step.metadata?.explicitFixtureControl === "string"
+      ) {
+        const control = step.metadata.explicitFixtureControl;
+        if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(control))
+          throw new Error("Invalid fixture control");
+        lines.push(
+          `await act(async () => { await fixture.controls.${control}() })`
+        );
+      }
+
       if (step.id) {
         const stepMarkers = markerAssertionsAfterStep.get(step.id) ?? [];
         const { lines: assertionLines, usedWaitFor } =
@@ -231,6 +244,7 @@ export function generateTestFromGroups(
       hasUserEvents: hasUserEvents || helperRefs.length > 0,
       needsWaitFor: scenarioNeedsWaitFor,
       setupArgs: scenario.renderOverrides ?? null,
+      fixtureSetup: scenario.fixtureSetup,
     };
   });
 
@@ -257,6 +271,13 @@ export function generateTestFromGroups(
     needsCleanup,
     needsWithin: renderTarget?.usesWithin ?? false,
     needsWaitFor: globalNeedsWaitFor,
+    needsAct: scenarioPlans.some(
+      (scenario) =>
+        scenario.fixtureSetup &&
+        scenario.steps.some(
+          (step) => typeof step.metadata?.explicitFixtureControl === "string"
+        )
+    ),
   });
   const describeCode = describeBlockMultiIt(title, itBlocks, {
     renderExpression,
@@ -266,6 +287,7 @@ export function generateTestFromGroups(
       enableSetupOverrides ||
       scenarioPlans.some((scenario) => Boolean(scenario.renderOverrides)),
     needsCleanup,
+    setupPropsType,
   });
   const importSection = [imports, ...additionalImports]
     .filter((line) => line.trim().length > 0)

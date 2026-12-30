@@ -5,6 +5,8 @@ import * as t from "@babel/types";
 
 import {
   getStringLiteralValue,
+  isRuntimeImportDeclaration,
+  isRuntimeImportSpecifier,
   walkBabelAst as walk,
 } from "#core/babel-utils.ts";
 import {
@@ -75,7 +77,7 @@ function collectImportReferences(ast: t.File): ScoreImportReference[] {
   const references: ScoreImportReference[] = [];
 
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
@@ -90,7 +92,7 @@ function collectImportReferences(ast: t.File): ScoreImportReference[] {
 
     const importedNames: string[] = [];
     const localNames: string[] = [];
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         importedNames.push("default");
         localNames.push(specifier.local.name);
@@ -150,10 +152,13 @@ function getStaticPropertyName(
 function collectDynamicImportTargetsFromAst(ast: t.File): string[] {
   const dynamicLocals = new Set<string>();
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node) || node.source.value !== "next/dynamic") {
+    if (
+      !isRuntimeImportDeclaration(node) ||
+      node.source.value !== "next/dynamic"
+    ) {
       continue;
     }
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         dynamicLocals.add(specifier.local.name);
       }

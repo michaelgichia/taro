@@ -1485,7 +1485,7 @@ test('Semantic marker flow', async () => {
     expect(written).toContain("render(<App />)");
   });
 
-  it("injects and reports boundary policy warnings for forbidden mocked collaborators", async () => {
+  it("preserves forbidden collaborators even when a learned mock profile exists", async () => {
     const fixture = await createProjectInlineJsFixture(
       "boundary-policy-warning",
       `/**
@@ -1584,10 +1584,12 @@ test('Example flow', async () => {
 
     expect(result.thrown).toBeUndefined();
     expect(result.errors).toBe("");
-    expect(written).toContain(
-      `// taro-boundary-warning: Generated test mocks forbidden boundary target "@/features/orders/api".`
-    );
-    expect(result.warnings).toContain(
+    expect(written).toContain("render(<FeatureFlow />)");
+    expect(written).not.toContain("vi.mock(");
+    expect(written).not.toContain("jest.mock(");
+    expect(written).not.toContain("@/tests/mocks/orders-api");
+    expect(written).not.toContain("taro-boundary-warning");
+    expect(result.warnings).not.toContain(
       `Boundary policy: Generated test mocks forbidden boundary target "@/features/orders/api".`
     );
   });

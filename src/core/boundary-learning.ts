@@ -10,6 +10,8 @@ import { match, P } from "ts-pattern";
 import {
   getObjectPropertyNames as getReturnedObjectPropertyNames,
   getStringLiteralValue as getStringLiteral,
+  isRuntimeImportDeclaration,
+  isRuntimeImportSpecifier,
 } from "#core/babel-utils.ts";
 import type {
   BoundaryImportReference,
@@ -270,11 +272,11 @@ function buildImportedBindings(ast: t.File): Map<string, ImportedBinding> {
   const bindings = new Map<string, ImportedBinding>();
 
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         bindings.set(specifier.local.name, {
           importPath: node.source.value,
@@ -300,13 +302,13 @@ function buildImportedNamesByPath(ast: t.File): Map<string, string[]> {
   const namesByPath = new Map<string, Set<string>>();
 
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
     const target = normalizeTarget(node.source.value);
     const names = namesByPath.get(target) ?? new Set<string>();
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         names.add("default");
         continue;
@@ -407,7 +409,7 @@ async function collectSupportImportReferences(params: {
   const references = new Map<string, SupportImportReference>();
 
   for (const node of params.ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
@@ -1393,7 +1395,7 @@ export async function discoverBoundaryImportsFromSource(
 
   const imports = new Map<string, Set<string>>();
   for (const node of ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
@@ -1409,7 +1411,7 @@ export async function discoverBoundaryImportsFromSource(
     }
 
     const names = imports.get(importPath) ?? new Set<string>();
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       if (t.isImportDefaultSpecifier(specifier)) {
         names.add("default");
       } else if (t.isImportSpecifier(specifier)) {

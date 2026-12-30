@@ -3,8 +3,13 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import * as babelParser from "@babel/parser";
 import * as t from "@babel/types";
+import ts from "typescript";
 
-import { getJsxName } from "#core/babel-utils.ts";
+import {
+  getJsxName,
+  isRuntimeImportDeclaration,
+  isRuntimeImportSpecifier,
+} from "#core/babel-utils.ts";
 
 const AST_PLUGINS: babelParser.ParserPlugin[] = [
   "jsx",
@@ -176,7 +181,10 @@ function isBooleanPropName(name: string): boolean {
   return (
     /^(?:is|has|can|should|are|allow|disable|enable|loading|pending|open|active|visible|required|readonly|checked|selected|hidden|disabled)/iu.test(
       name
-    ) || /(?:Disabled|Pending|Loading|Open|Active|Visible|Required|Readonly|Checked|Selected|Hidden)$/u.test(name)
+    ) ||
+    /(?:Disabled|Pending|Loading|Open|Active|Visible|Required|Readonly|Checked|Selected|Hidden)$/u.test(
+      name
+    )
   );
 }
 
@@ -342,18 +350,98 @@ interface CallSiteMatch {
   props: CallSiteProp[];
 }
 
+type ConfigCache = Map<string, ts.CompilerOptions | null>;
+
+function nearestCompilerOptions(
+  importerFile: string,
+  projectRoot: string,
+  cache: ConfigCache
+): ts.CompilerOptions | null {
+  const root = resolve(projectRoot);
+  let directory = dirname(resolve(importerFile));
+  const visited: string[] = [];
+  let options: ts.CompilerOptions | null = null;
+
+  while (true) {
+    // The caller's file is inside the scanned project; never search ancestor
+    // configs beyond that project.
+    if (cache.has(directory)) {
+      options = cache.get(directory) ?? null;
+      break;
+    }
+    visited.push(directory);
+    const configPath = ["tsconfig.json", "jsconfig.json"]
+      .map((name) => join(directory, name))
+      .find(ts.sys.fileExists);
+    if (configPath) {
+      const config = ts.readConfigFile(configPath, ts.sys.readFile);
+      if (!config.error) {
+        // Only compiler options are needed, not a potentially huge file list.
+        options = ts.parseJsonConfigFileContent(
+          config.config,
+          { ...ts.sys, readDirectory: () => [] },
+          directory,
+          undefined,
+          configPath
+        ).options;
+      }
+      break;
+    }
+    if (directory === root || directory === dirname(directory)) break;
+    directory = dirname(directory);
+  }
+  visited.forEach((path) => cache.set(path, options));
+  return options;
+}
+
+function matchesPathAlias(alias: string, importPath: string): boolean {
+  const wildcard = alias.indexOf("*");
+  return wildcard < 0
+    ? alias === importPath
+    : importPath.startsWith(alias.slice(0, wildcard)) &&
+        importPath.endsWith(alias.slice(wildcard + 1)) &&
+        importPath.length >= alias.length - 1;
+}
+
 function getImportCandidateBases(params: {
   importPath: string;
   importerFile: string;
   projectRoot: string;
+  configCache: ConfigCache;
 }): string[] {
-  const { importerFile, importPath, projectRoot } = params;
+  const { importerFile, importPath, projectRoot, configCache } = params;
   if (isRelativeImportPath(importPath)) {
     return [resolve(dirname(importerFile), importPath)];
   }
+
+  const options = nearestCompilerOptions(
+    importerFile,
+    projectRoot,
+    configCache
+  );
+  const explicitAlias = Object.keys(options?.paths ?? {}).some((alias) =>
+    matchesPathAlias(alias, importPath)
+  );
+  if (options && (explicitAlias || options.baseUrl)) {
+    const resolved = ts.resolveModuleName(
+      importPath,
+      importerFile,
+      options,
+      ts.sys
+    ).resolvedModule;
+    if (resolved && !resolved.isExternalLibraryImport) {
+      return [resolved.resolvedFileName];
+    }
+    // An explicitly mapped but missing file is not evidence of a root alias.
+    if (explicitAlias) return [];
+  }
+
   if (importPath.startsWith("@/") || importPath.startsWith("~/")) {
     const trimmed = importPath.slice(2);
-    return [resolve(projectRoot, "src", trimmed), resolve(projectRoot, trimmed)];
+    return [
+      resolve(projectRoot, "src", trimmed),
+      resolve(projectRoot, trimmed),
+    ];
   }
 
   return [];
@@ -363,6 +451,7 @@ async function resolveImportPath(params: {
   importPath: string;
   importerFile: string;
   projectRoot: string;
+  configCache: ConfigCache;
 }): Promise<string | null> {
   const candidates = new Set<string>();
   for (const base of getImportCandidateBases(params)) {
@@ -388,6 +477,7 @@ async function buildComponentImportBindings(params: {
   componentPath: string;
   importerFile: string;
   projectRoot: string;
+  configCache: ConfigCache;
 }): Promise<{
   componentImports: Map<string, ResolvedComponentImport>;
   sameNameImports: Map<string, ResolvedComponentImport | null>;
@@ -397,7 +487,7 @@ async function buildComponentImportBindings(params: {
   const normalizedComponentPath = normalizeAbsolutePath(params.componentPath);
 
   for (const node of params.ast.program.body) {
-    if (!t.isImportDeclaration(node)) {
+    if (!isRuntimeImportDeclaration(node)) {
       continue;
     }
 
@@ -406,6 +496,7 @@ async function buildComponentImportBindings(params: {
       importPath,
       importerFile: params.importerFile,
       projectRoot: params.projectRoot,
+      configCache: params.configCache,
     });
     const normalizedResolvedImportPath = resolvedImportPath
       ? normalizeAbsolutePath(resolvedImportPath)
@@ -414,7 +505,7 @@ async function buildComponentImportBindings(params: {
       normalizedResolvedImportPath !== null &&
       normalizedResolvedImportPath === normalizedComponentPath;
 
-    for (const specifier of node.specifiers) {
+    for (const specifier of node.specifiers.filter(isRuntimeImportSpecifier)) {
       let binding: ResolvedComponentImport | null = null;
       if (t.isImportDefaultSpecifier(specifier)) {
         binding = resolvedImportPath
@@ -562,7 +653,9 @@ function sortEvidence(
   componentPath: string,
   projectRoot: string
 ): CallSiteEvidence[] {
-  const componentDir = dirname(normalizeProjectPath(projectRoot, componentPath));
+  const componentDir = dirname(
+    normalizeProjectPath(projectRoot, componentPath)
+  );
 
   return evidence.sort((left, right) => {
     const leftPrefix = countCommonPathSegments(
@@ -607,6 +700,7 @@ export async function harvestComponentCallSites(
   const files = await listProjectSourceFiles(projectRoot, maxFiles);
   const evidence: CallSiteEvidence[] = [];
   const rejectedSameNameCallSites: RejectedCallSiteEvidence[] = [];
+  const configCache: ConfigCache = new Map();
 
   for (const file of files) {
     if (normalizeAbsolutePath(file) === normalizeAbsolutePath(componentPath)) {
@@ -637,6 +731,7 @@ export async function harvestComponentCallSites(
         componentPath,
         importerFile: file,
         projectRoot,
+        configCache,
       });
     const matches = findCallSitesInFile({
       ast,
