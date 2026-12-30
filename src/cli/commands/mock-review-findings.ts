@@ -1,6 +1,8 @@
 import type { Finding } from "#core/findings-reporter.ts";
 import type { MockAnalysis } from "#core/mock-intelligence.ts";
 import { detectRepoContractIssues } from "#core/repo-contracts.ts";
+import { detectMockInstabilityInFiles } from "#core/state-mock-analysis.ts";
+import { toRepoPath } from "#core/state-paths.ts";
 
 const MODULE_MOCK_REGEX = /(?:vi|jest)\.mock\s*\(/u;
 const MUTATION_ERROR_COVERAGE_REGEX =
@@ -48,7 +50,8 @@ function getPreferredSharedMockHint(
 function shouldTriggerMutationLifecycleReview(
   code: string,
   mockAnalysis: MockAnalysis | null,
-  suiteWarnings: string[]
+  suiteWarnings: string[],
+  matchesOutput: (file: string) => boolean
 ): boolean {
   if (
     suiteWarnings.some((warning) =>
@@ -63,9 +66,9 @@ function shouldTriggerMutationLifecycleReview(
   }
 
   const hasMutationSignals =
-    mockAnalysis.mutationLifecycles.length > 0 ||
+    mockAnalysis.mutationLifecycles.some((pattern) => matchesOutput(pattern.file)) ||
     mockAnalysis.interactionContracts.some(
-      (contract) => contract.kind === "mutation-form"
+      (contract) => contract.kind === "mutation-form" && matchesOutput(contract.file)
     );
 
   return hasMutationSignals && !MUTATION_ERROR_COVERAGE_REGEX.test(code);
@@ -76,6 +79,7 @@ export function buildMockReviewFindings(params: {
   candidateSelected: boolean;
   mockAnalysis: MockAnalysis | null;
   outputPath: string;
+  projectRoot: string;
   selectedCode: string;
   suiteWarnings?: string[];
 }): Finding[] {
@@ -84,6 +88,7 @@ export function buildMockReviewFindings(params: {
     candidateSelected,
     mockAnalysis,
     outputPath,
+    projectRoot,
     selectedCode,
     suiteWarnings = [],
   } = params;
@@ -95,6 +100,9 @@ export function buildMockReviewFindings(params: {
   const findings: Finding[] = [];
   const repoIssues = detectRepoContractIssues(selectedCode);
   const hasAnyMockSurface = MODULE_MOCK_REGEX.test(selectedCode);
+  const outputRepoPath = toRepoPath(projectRoot, outputPath);
+  const matchesOutput = (file: string) =>
+    outputRepoPath !== null && toRepoPath(projectRoot, file) === outputRepoPath;
 
   if (boundaryPolicyWarnings.length > 0) {
     findings.push({
@@ -118,16 +126,26 @@ export function buildMockReviewFindings(params: {
     )
     .map((issue) => issue.message);
   const topRepoInstabilityIssue = instabilityIssues[0] ?? null;
-  const topAnalysisInstabilityWarning =
-    mockAnalysis?.instabilityWarnings[0] ?? null;
-  if (topRepoInstabilityIssue || topAnalysisInstabilityWarning) {
+  // Scan the selected code, not an arbitrary historical repository test.
+  // Keep the historical findings visible with their actual owning files.
+  const candidateInstability = detectMockInstabilityInFiles(projectRoot, [
+    { path: outputPath, content: selectedCode },
+  ])[0];
+  if (topRepoInstabilityIssue || candidateInstability) {
     findings.push({
       severity: "HIGH",
       category: "mock-instability",
-      message: topRepoInstabilityIssue
-        ? `${topRepoInstabilityIssue} (${outputPath}).`
-        : `Repo mock analysis flagged instability that should trigger rtl-mocks review: ` +
-          `${topAnalysisInstabilityWarning?.reason ?? "unknown instability"} (${outputPath}).`,
+      message: `${topRepoInstabilityIssue ?? candidateInstability?.reason} (${outputPath}).`,
+    });
+  }
+
+  const repoWarnings = mockAnalysis?.instabilityWarnings ?? [];
+  if (repoWarnings.length > 0) {
+    const first = repoWarnings[0];
+    findings.push({
+      severity: "HIGH",
+      category: "repo-mock-instability",
+      message: `Repository scan recorded ${repoWarnings.length} mock instability finding(s); first: ${first.file}: ${first.reason}. Review at the owning test(s), not as evidence against the generated candidate.`,
     });
   }
 
@@ -135,13 +153,28 @@ export function buildMockReviewFindings(params: {
     shouldTriggerMutationLifecycleReview(
       selectedCode,
       mockAnalysis,
-      suiteWarnings
+      suiteWarnings,
+      matchesOutput
     )
   ) {
     findings.push({
       severity: "ADVISORY",
       category: "mock-lifecycle",
       message: `Repo mutation lifecycle evidence suggests ${outputPath} may need loading or failure companion coverage before final acceptance.`,
+    });
+  }
+
+  const otherLifecycleFiles = new Set([
+    ...(mockAnalysis?.mutationLifecycles ?? []).map((pattern) => pattern.file),
+    ...(mockAnalysis?.interactionContracts ?? [])
+      .filter((contract) => contract.kind === "mutation-form")
+      .map((contract) => contract.file),
+  ].filter((file) => !matchesOutput(file)));
+  if (otherLifecycleFiles.size) {
+    findings.push({
+      severity: "ADVISORY",
+      category: "repo-mock-lifecycle",
+      message: `Repository mutation lifecycle evidence exists in ${otherLifecycleFiles.size} other test(s), including ${[...otherLifecycleFiles][0]}. Use it as a convention exemplar, not proof that this candidate has a mutation flow.`,
     });
   }
 

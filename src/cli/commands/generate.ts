@@ -410,6 +410,7 @@ export function createGenerateCommand(
             ),
             mockAnalysis: finalState.context.mockAnalysis ?? null,
             outputPath: finalState.context.outputPath ?? filePath,
+            projectRoot,
             selectedCode: finalState.context.generatedCode ?? "",
             suiteWarnings: finalState.context.hydratedSuitePlan?.warnings ?? [],
           }),

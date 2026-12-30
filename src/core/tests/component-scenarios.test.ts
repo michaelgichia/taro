@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,7 @@ afterEach(async () => {
   );
 });
 
-async function makePlan(scenarios: unknown, fixtureModule?: string) {
+async function makePlan(scenarios: unknown, fixtureModule?: string, rawJson?: string) {
   const root = await mkdtemp(join(tmpdir(), "taro-explicit-scenarios-"));
   roots.push(root);
   const componentPath = join(root, "Status.tsx");
@@ -30,7 +30,7 @@ async function makePlan(scenarios: unknown, fixtureModule?: string) {
   );
   await writeFile(
     file,
-    JSON.stringify({ version: 1, scenarios, fixtureModule })
+    rawJson ?? JSON.stringify({ version: 1, scenarios, fixtureModule })
   );
   return inferComponentTargetPlan({
     projectRoot: root,
@@ -229,6 +229,23 @@ describe("explicit component scenarios", () => {
       )
     ).rejects.toThrow();
   });
+  it("rejects a prototype-related key before parsing can silently remove it", async () => {
+    const props = JSON.parse('{"status":"active","__proto__":{"injected":true}}');
+    await expect(makePlan([{ ...makeScenario("active"), props }])).rejects.toThrow("Prototype-related keys");
+  });
+
+  it("rejects numbers that overflow finite JSON representation", async () => {
+    const raw = JSON.stringify({ version: 1, scenarios: [makeScenario("active")] }).replace('"status":"active"', '"status":1e999');
+    await expect(makePlan([], undefined, raw)).rejects.toThrow("Scenario numbers must be finite");
+  });
+
+  it("rejects a directory masquerading as a fixture module", async () => {
+    const root = await mkdtemp(join(tmpdir(), "taro-fixture-directory-"));
+    roots.push(root);
+    await mkdir(join(root, "fixture.ts"));
+    await expect(fixtureImports(root, join(root, "Component.test.tsx"), "fixture.ts", ["make"])).rejects.toThrow("inside the owning project");
+  });
+
   it("emits package-native CommonJS fixture imports and prevents arbitrary export identifiers", async () => {
     const root = await mkdtemp(join(tmpdir(), "taro-fixture-import-"));
     roots.push(root);

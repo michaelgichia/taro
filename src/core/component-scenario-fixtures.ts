@@ -1,5 +1,5 @@
 /** Resolve fixture imports without evaluating scenario-supplied code. */
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { z } from "zod";
@@ -37,7 +37,8 @@ export async function fixtureImports(
     local === ".." ||
     isAbsolute(local) ||
     local.split(sep).includes("node_modules") ||
-    !/\.[cm]?[jt]sx?$/u.test(realFile)
+    !/\.[cm]?[jt]sx?$/u.test(realFile) ||
+    !(await stat(realFile)).isFile()
   ) {
     throw new Error("Fixture module must remain inside the owning project");
   }

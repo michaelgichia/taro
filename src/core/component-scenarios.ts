@@ -164,7 +164,17 @@ export async function applyExplicitComponentScenarios(
   outputPath: string,
   importStyle: "esm" | "cjs" = "esm"
 ): Promise<ComponentTargetPlan> {
-  const input = scenarioFile.parse(JSON.parse(await readFile(file, "utf8")));
+  const input = scenarioFile.parse(
+    JSON.parse(await readFile(file, "utf8"), (key, value: unknown) => {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new Error("Prototype-related keys are not permitted in scenarios");
+      }
+      if (typeof value === "number" && !Number.isFinite(value)) {
+        throw new Error("Scenario numbers must be finite");
+      }
+      return value;
+    })
+  );
   const fixtures = await fixtureImports(
     projectRoot,
     outputPath,
