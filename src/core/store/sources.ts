@@ -37,12 +37,14 @@ export function countSourceLines(text: string): number {
 }
 
 const coverageSchema = z.record(
+  z.string(),
   z.object({
     path: z.string(),
     statementMap: z.record(
+      z.string(),
       z.object({ start: z.object({ line: z.number().int().positive() }) })
     ),
-    s: z.record(z.number().int().nonnegative()),
+    s: z.record(z.string(), z.number().int().nonnegative()),
   })
 );
 

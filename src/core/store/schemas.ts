@@ -183,6 +183,7 @@ export const gradeRunRowSchema = z.object({
   cleanFiles: count,
   cappedFiles: count,
   reasons: z.record(
+    z.string(),
     z.object({ files: count, points: z.number().finite().nonnegative() })
   ),
 });

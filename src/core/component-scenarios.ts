@@ -60,7 +60,7 @@ const steps = z.discriminatedUnion("action", [
 const scenario = z
   .object({
     name: singleLine,
-    props: z.record(z.unknown()),
+    props: z.record(z.string(), z.unknown()),
     factory: fixtureIdentifier.optional(),
     steps: z
       .array(steps)

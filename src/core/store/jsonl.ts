@@ -6,7 +6,7 @@ import { readStoreText, writeStoreText } from "#core/store/io.ts";
 
 export async function readJsonl<T>(
   path: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T, unknown>,
   warn: (message: string) => void = (message) =>
     process.stderr.write(message + "\n")
 ): Promise<T[]> {
