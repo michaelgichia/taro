@@ -247,6 +247,7 @@ export function generateTestFromGroups(
       needsWaitFor: scenarioNeedsWaitFor,
       setupArgs: scenario.renderOverrides ?? null,
       fixtureSetup: scenario.fixtureSetup,
+      renderRejection: scenario.renderRejection,
     };
   });
 
@@ -272,6 +273,9 @@ export function generateTestFromGroups(
     jestDomImportPath,
     needsCleanup,
     needsWithin: renderTarget?.usesWithin ?? false,
+    needsScreen:
+      scenarioPlans.length === 0 ||
+      scenarioPlans.some((scenario) => !scenario.renderRejection),
     needsWaitFor: globalNeedsWaitFor,
     needsAct: scenarioPlans.some(
       (scenario) =>

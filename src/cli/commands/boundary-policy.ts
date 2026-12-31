@@ -22,6 +22,11 @@ export async function auditBoundaryPolicy(
   const forbiddenTargets = new Set<string>([
     ...(packageProfile?.forbidMocks ?? []),
     ...(packageProfile?.forbidBoundaryTargets ?? []),
+    ...Object.entries(packageProfile?.boundaryPolicies ?? {})
+      .filter(
+        ([, strategy]) => strategy === "forbid" || strategy === "real-runtime"
+      )
+      .map(([target]) => target),
     ...(packageProfile?.boundaryProfiles ?? [])
       .filter((profile) => profile.strategy === "forbid")
       .map((profile) => profile.target),

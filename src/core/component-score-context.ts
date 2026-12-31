@@ -20,6 +20,31 @@ import type {
   HighSignalBranchHint,
   ScoreImportReference,
 } from "#types/score.ts";
+import type { TaroPackageOverrides } from "#types/state.ts";
+
+/** Attach repository-authorized evidence before rebasing component-relative imports. */
+export function applyExplicitBoundaryPolicy(
+  context: ComponentScoreContext | null,
+  policy?: Pick<
+    TaroPackageOverrides,
+    "forbidMocks" | "forbidBoundaryTargets" | "boundaryPolicies"
+  > | null
+): ComponentScoreContext | null {
+  if (!context || !policy) return context;
+  return {
+    ...context,
+    componentImportReferences: context.componentImportReferences?.map(
+      (reference) => ({
+        ...reference,
+        explicitKeepReal:
+          policy.forbidMocks?.includes(reference.target) ||
+          policy.forbidBoundaryTargets?.includes(reference.target) ||
+          policy.boundaryPolicies?.[reference.target] === "real-runtime" ||
+          policy.boundaryPolicies?.[reference.target] === "forbid",
+      })
+    ),
+  };
+}
 
 const AST_PLUGINS: babelParser.ParserPlugin[] = [
   "jsx",

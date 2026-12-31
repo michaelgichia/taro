@@ -70,7 +70,10 @@ import {
   materializeBoundarySupport,
   planBoundarySupport,
 } from "#core/boundary-support.ts";
-import { loadComponentScoreContext } from "#core/component-score-context.ts";
+import {
+  applyExplicitBoundaryPolicy,
+  loadComponentScoreContext,
+} from "#core/component-score-context.ts";
 import {
   inferComponentTargetPlan,
   resolveComponentDefinitionFromSource,
@@ -1009,7 +1012,10 @@ async function generateForFile(params: {
   ) {
     return normalizeFindings(targetPlan.findings);
   }
-  const componentScoreContext = await loadComponentScoreContext(componentPath);
+  const componentScoreContext = applyExplicitBoundaryPolicy(
+    await loadComponentScoreContext(componentPath),
+    packageProfile
+  );
   const normalizedComponentScoreContext =
     normalizeComponentScoreContextForOutput({
       componentPath,
@@ -1354,6 +1360,23 @@ async function generateForFile(params: {
         category: "async-render",
         message:
           "Existing output renders the async target as JSX. Review/archive the incompatible draft before generating awaited Server Component output; a score alone cannot validate that render boundary.",
+      },
+    ]);
+  }
+  // DOM step reconciliation cannot establish preservation of a thrown render
+  // outcome. Never silently substitute a different pre-existing suite for it.
+  if (
+    existingCode &&
+    existingCode !== code &&
+    targetPlan.scenarios?.some((scenario) => scenario.renderRejection)
+  ) {
+    return normalizeFindings([
+      ...findings,
+      {
+        severity: "BLOCKING",
+        category: "render-rejection",
+        message:
+          "Existing output differs from explicit render-rejection scenarios. Review/archive the existing suite before generating; DOM step coverage cannot verify thrown render outcomes.",
       },
     ]);
   }

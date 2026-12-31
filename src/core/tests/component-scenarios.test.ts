@@ -365,3 +365,139 @@ describe("explicit async Server Component scenarios", () => {
     expect(plan.awaitSetup).toBeUndefined();
   });
 });
+
+const rejected = {
+  name: "rejects the restricted route",
+  props: {},
+  renderRejection: { message: "Route unavailable", digest: "RESTRICTED;404" },
+};
+const routeSource =
+  'export function Status() { return <p role="status">Ready</p> }';
+function routeCode(plan: Awaited<ReturnType<typeof makePlan>>) {
+  return generateTestFromGroups("Status", plan.analyzedRecording.intentGroups, {
+    scenarios: plan.scenarios,
+    renderTarget: plan.renderTarget,
+    renderExpression: plan.renderExpression,
+    setupPropsType: plan.setupPropsType,
+    awaitSetup: plan.awaitSetup,
+    preludeImports: plan.preludeImports,
+    additionalImports: plan.additionalImports,
+  }).code;
+}
+
+describe("explicit render rejection and setup-only scenarios", () => {
+  it("generates an exact synchronous render error assertion and excludes unused screen import", async () => {
+    const raw = [
+      { ...rejected, setupFactory: "make", setupData: { mode: "restricted" } },
+    ];
+    const plan = await makePlan(raw, "fixture.ts", undefined, routeSource);
+    const code = routeCode(plan);
+    expect(
+      plan.findings.some((finding) => finding.severity === "BLOCKING")
+    ).toBe(false);
+    expect(code).toContain("import { render } from '@testing-library/react'");
+    expect(code).not.toContain("screen");
+    expect(code).toContain('await scenarioFixture0({"mode":"restricted"})');
+    expect(code).toContain(
+      'expect(() => setup()).toThrow(expect.objectContaining({"message":"Route unavailable","digest":"RESTRICTED;404"}))'
+    );
+    expect(code.indexOf("await scenarioFixture0(")).toBeLessThan(
+      code.indexOf("expect(() => setup())")
+    );
+    expect(code).not.toContain("fixture.props");
+  });
+
+  it("generates awaited rejection and normal DOM render in separate cases with fresh setup-only factories", async () => {
+    const cases = [
+      {
+        ...rejected,
+        setupFactory: "make",
+        setupData: { mode: "restricted" },
+        renderRejection: { digest: "RESTRICTED;404" },
+      },
+      {
+        ...makeScenario("Ready"),
+        props: {},
+        setupFactory: "make",
+        setupData: { mode: "open" },
+      },
+    ];
+    const plan = await makePlan(
+      cases,
+      "fixture.ts",
+      JSON.stringify({
+        version: 1,
+        renderMode: "await-server-component",
+        fixtureModule: "fixture.ts",
+        scenarios: cases,
+      }),
+      routeSource.replace("export function", "export async function")
+    );
+    const code = routeCode(plan);
+    expect(code).toContain("render(await Status())");
+    expect(code).toContain(
+      'await expect(setup()).rejects.toMatchObject({"digest":"RESTRICTED;404"})'
+    );
+    expect(code).toContain('await scenarioFixture0({"mode":"open"})');
+    expect(code).toContain("await setup()");
+    expect(code).toContain(
+      "screen.getByRole('status')).toHaveTextContent(\"Ready\")"
+    );
+    expect(code).not.toContain("fixture.props");
+  });
+
+  it.each([
+    [{ ...rejected, renderRejection: {} }, "exact message or digest"],
+    [{ ...rejected, renderRejection: { digest: "" } }, "Invalid string"],
+    [
+      { ...rejected, renderRejection: { digest: 404 } },
+      "expected string, received number",
+    ],
+    [
+      { ...rejected, renderRejection: { matcher: "arbitrary()" } },
+      "Unrecognized key",
+    ],
+    [{ ...rejected, steps: makeScenario("active").steps }, "never both"],
+    [{ name: "no outcome", props: {} }, "never both"],
+    [
+      { ...rejected, setupData: { mode: "restricted" } },
+      "requires a setup-only factory",
+    ],
+    [
+      { ...rejected, factory: "make", setupFactory: "make" },
+      "mutually exclusive",
+    ],
+    [{ ...rejected, setupFactory: "make(); process.exit()" }, "Invalid string"],
+    [
+      { ...rejected, setupFactory: "make", props: { undeclared: true } },
+      "declared prop names",
+    ],
+  ])("rejects invalid scenario boundary %j", async (value, message) => {
+    await expect(
+      makePlan([value], "fixture.ts", undefined, routeSource)
+    ).rejects.toThrow(message);
+  });
+
+  it("rejects fixture controls without a prop fixture and does not reinterpret a factory's props as setup data", async () => {
+    const steps = [
+      { ...makeScenario("Ready").steps[0], afterControl: "complete" },
+      makeScenario("Ready").steps[0],
+    ];
+    await expect(
+      makePlan(
+        [{ name: "bad controls", props: {}, setupFactory: "make", steps }],
+        "fixture.ts",
+        undefined,
+        routeSource
+      )
+    ).rejects.toThrow("requires a scenario factory");
+    await expect(
+      makePlan(
+        [{ ...rejected, factory: "make" }],
+        "fixture.ts",
+        undefined,
+        routeSource
+      )
+    ).rejects.toThrow("requires component props");
+  });
+});

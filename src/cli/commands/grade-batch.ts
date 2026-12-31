@@ -413,16 +413,17 @@ export async function runGradeBatch(
             };
           }
 
+          const profile =
+            pkg.profiles && findBestPackageProfile(pkg.profiles, relativePath);
           const { gradeResult } = await scoreExistingTest({
             projectRoot: pkg.root,
             testFile: absolutePath,
             code: code.toString("utf8"),
+            packagePath: stored?.packagePath ?? profile?.packagePath ?? ".",
             recordingFile:
               stored?.source.kind === "component" ? stored.source.path : null,
           });
           const quality = qualityFromScore(gradeResult);
-          const profile =
-            pkg.profiles && findBestPackageProfile(pkg.profiles, relativePath);
           const record: TaroGeneratedTestRecord = {
             createdAt: new Date().toISOString(),
             packagePath: stored?.packagePath ?? profile?.packagePath ?? ".",

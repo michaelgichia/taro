@@ -1298,6 +1298,7 @@ describe('Example flow', () => {
     const warnings = await generateCommandInternals.auditBoundaryPolicy(
       [
         `vi.mock('@/legacy/api')`,
+        `vi.mock('next/navigation')`,
         `vi.mock('@/ui/Modal')`,
         `vi.mock('@/orders/api')`,
         `vi.mock('@shared/ui')`,
@@ -1321,6 +1322,7 @@ describe('Example flow', () => {
           { strategy: "provider-wrapper", target: "@/providers/AppProviders" },
         ],
         effectiveRenderHelper: null,
+        boundaryPolicies: { "next/navigation": "real-runtime" },
         forbidBoundaryTargets: [],
         forbidMocks: ["@/legacy/api"],
       } as any,
@@ -1328,6 +1330,9 @@ describe('Example flow', () => {
     );
     expect(warnings).toContain(
       'Generated test mocks forbidden boundary target "@/legacy/api".'
+    );
+    expect(warnings).toContain(
+      'Generated test mocks forbidden boundary target "next/navigation".'
     );
     expect(warnings.join("\n")).toContain(
       'Generated test violates a keep-real boundary pattern for "@/ui/Modal".'

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateStructureScore, scoreGeneratedTest } from "#core/scorer.ts";
+import {
+  analyzeTestCode,
+  calculateStructureScore,
+  scoreGeneratedTest,
+} from "#core/scorer.ts";
 import type { ComponentScoreContext } from "#types/score.ts";
 
 function makeComponentContext(
@@ -900,4 +904,41 @@ describe('formatCurrency', () => {
       ])
     );
   });
+});
+
+describe("exact rejection evidence", () => {
+  it.each([
+    'await expect(setup()).rejects.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"})',
+    'return expect(setup()).rejects.toMatchObject({message:"Unavailable", digest:"NEXT_HTTP_ERROR_FALLBACK;404"})',
+    'expect(() => setup()).toThrow(expect.objectContaining({digest:"NEXT_HTTP_ERROR_FALLBACK;404"}))',
+  ])("recognizes an executed exact error assertion: %s", (assertion) => {
+    const analysis = analyzeTestCode(
+      `it("denies access", async () => { ${assertion} })`
+    );
+    expect(analysis.strongAssertionCount).toBe(1);
+    expect(analysis.unverifiedScenarioCount).toBe(0);
+  });
+  it.each([
+    "await setup()",
+    'expect(setup()).rejects.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"})',
+    "await expect(setup()).rejects.toMatchObject({})",
+    "await expect(setup()).rejects.toMatchObject({digest:expect.any(String)})",
+    'await expect(setup()).rejects.toMatchObject({digest:""})',
+    "await expect(setup()).rejects.toMatchObject({status:404})",
+    'await expect(setup()).rejects.not.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"})',
+    'await expect(setup()).resolves.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"})',
+    "await expect(setup()).rejects.toThrow()",
+    "expect(() => setup()).toThrow()",
+    'expect(async () => setup()).toThrow(expect.objectContaining({digest:"NEXT_HTTP_ERROR_FALLBACK;404"}))',
+    'const ignored = async () => { await expect(setup()).rejects.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"}) }',
+  ])(
+    "does not credit a generic, unused or unawaited expected error: %s",
+    (assertion) => {
+      const analysis = analyzeTestCode(
+        `it("denies access", async () => { ${assertion} })`
+      );
+      expect(analysis.strongAssertionCount).toBe(0);
+      expect(analysis.unverifiedScenarioCount).toBe(1);
+    }
+  );
 });
