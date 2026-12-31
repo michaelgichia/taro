@@ -154,6 +154,24 @@ function buildNextLinkMockBlock(
   ].join("\n");
 }
 
+/** Observe the framework boundary without replacing its not-found semantics. */
+function buildNextNotFoundMockBlock(runner: TaroTestRunner): string {
+  if (runner === "jest") {
+    return [
+      `jest.mock('next/navigation', () => {`,
+      `  const actual = jest.requireActual('next/navigation')`,
+      `  return { ...actual, notFound: jest.fn(actual.notFound) }`,
+      `})`,
+    ].join("\n");
+  }
+  return [
+    `vi.mock('next/navigation', async (importOriginal) => {`,
+    `  const actual = await importOriginal<typeof import('next/navigation')>()`,
+    `  return { ...actual, notFound: vi.fn(actual.notFound) }`,
+    `})`,
+  ].join("\n");
+}
+
 function buildNextDynamicMockBlock(runner: TaroTestRunner): string {
   const helperLines = [
     `function __taroDynamicPlaceholder() {`,
@@ -559,6 +577,17 @@ export async function planBoundarySupport(params: {
       if (!plan.mockBlocks.includes(mockBlock)) {
         plan.mockBlocks.push(mockBlock);
       }
+      continue;
+    }
+
+    if (
+      target === "next/navigation" &&
+      importedBoundary.importedNames.length === 1 &&
+      importedBoundary.importedNames[0] === "notFound" &&
+      !boundaryProfiles.has(target)
+    ) {
+      const mockBlock = buildNextNotFoundMockBlock(boundaryMockRunner);
+      if (!plan.mockBlocks.includes(mockBlock)) plan.mockBlocks.push(mockBlock);
       continue;
     }
 

@@ -336,6 +336,41 @@ describe("planBoundarySupport", () => {
     expect(plan.supportFiles).toEqual([]);
   });
 
+  it("delegates Next server notFound to its actual framework implementation and honors keep-real policies", async () => {
+    const root = await createSandbox();
+    vi.mocked(discoverBoundaryImportsFromSource).mockResolvedValue([
+      {
+        target: "next/navigation",
+        importedNames: ["notFound"],
+        kind: "router",
+        guardrailReason: null,
+      },
+    ]);
+    const params = {
+      projectRoot: root,
+      outputPath: join(root, "src", "feature.test.tsx"),
+      renderTargetFile: "src/Component.tsx",
+      renderTarget: null,
+    };
+    const plan = await planBoundarySupport({
+      ...params,
+      packageProfile: makePackageProfile(),
+    });
+    expect(plan.mockBlocks).toEqual([
+      "vi.mock('next/navigation', async (importOriginal) => {\n  const actual = await importOriginal<typeof import('next/navigation')>()\n  return { ...actual, notFound: vi.fn(actual.notFound) }\n})",
+    ]);
+    expect(plan.requiresReview).toBe(false);
+    expect(plan.supportFiles).toEqual([]);
+    const keepReal = await planBoundarySupport({
+      ...params,
+      packageProfile: {
+        ...makePackageProfile(),
+        boundaryPolicies: { "next/navigation": "real-runtime" },
+      },
+    });
+    expect(keepReal.mockBlocks).toEqual([]);
+  });
+
   it("emits inline next/dynamic mocks for framework imports", async () => {
     const root = await createSandbox();
 
