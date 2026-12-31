@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -309,32 +312,84 @@ describe("planBoundarySupport", () => {
     expect(plan.supportFiles).toEqual([]);
   });
 
-  it("emits inline next/link mocks for framework imports", async () => {
-    const root = await createSandbox();
+  it.each([
+    ["vitest", "tsx"],
+    ["vitest", "jsx"],
+    ["jest", "tsx"],
+    ["jest", "jsx"],
+  ] as const)(
+    "preserves real Next Link behavior in generated %s %s mocks",
+    async (runner, extension) => {
+      const root = await createSandbox();
 
-    vi.mocked(discoverBoundaryImportsFromSource).mockResolvedValue([
-      {
-        target: "next/link",
-        importedNames: ["default"],
-        kind: "router",
-        guardrailReason: null,
-      },
-    ]);
+      vi.mocked(discoverBoundaryImportsFromSource).mockResolvedValue([
+        {
+          target: "next/link",
+          importedNames: ["default"],
+          kind: "router",
+          guardrailReason: null,
+        },
+      ]);
 
-    const plan = await planBoundarySupport({
-      projectRoot: root,
-      outputPath: join(root, "src", "feature", "feature.test.tsx"),
-      packageProfile: makePackageProfile(),
-      renderTargetFile: "src/Component.tsx",
-      renderTarget: null,
-    });
+      const plan = await planBoundarySupport({
+        projectRoot: root,
+        outputPath: join(root, "src", "feature", `feature.test.${extension}`),
+        packageProfile: makePackageProfile({ effectiveRunner: runner }),
+        renderTargetFile: "src/Component.tsx",
+        renderTarget: null,
+      });
 
-    expect(plan.mockBlocks).toContain(
-      "vi.mock('next/link', () => ({\n  default: ({ href, children }: { href: string; children: import(\"react\").ReactNode }) => <a href={href}>{children}</a>,\n}))"
-    );
-    expect(plan.importLines).toEqual([]);
-    expect(plan.supportFiles).toEqual([]);
-  });
+      // Exercise the emitted boundary block against the actual Next/React versions
+      // installed by the UI workspace, not a fabricated anchor or fake Link module.
+      const uiRequire = createRequire(
+        new URL("../../../ui/package.json", import.meta.url)
+      );
+      const actual = uiRequire("next/link");
+      const React = uiRequire("react");
+      const { renderToStaticMarkup } = uiRequire("react-dom/server");
+      const register = vi.fn();
+      expect(plan.mockBlocks).toHaveLength(1);
+      const { outputText } = ts.transpileModule(plan.mockBlocks[0]!, {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2020,
+        },
+      });
+      runInNewContext(outputText, {
+        vi: { mock: register },
+        jest: { mock: register, requireActual: uiRequire },
+        require: uiRequire,
+      });
+      expect(register).toHaveBeenCalledExactlyOnceWith(
+        "next/link",
+        expect.any(Function)
+      );
+      const factory = register.mock.calls[0]![1];
+      const delegated = await factory(async () => actual);
+      expect(delegated.useLinkStatus).toBe(actual.useLinkStatus);
+      const markup = renderToStaticMarkup(
+        React.createElement(
+          delegated.default,
+          {
+            href: { pathname: "/school", query: { grade: 7 } },
+            "aria-label": "Open Grade 7",
+            "aria-current": "page",
+            className: "current",
+            target: "_blank",
+          },
+          "Grade 7"
+        )
+      );
+      expect(markup).toContain('href="/school?grade=7"');
+      expect(markup).toContain('aria-label="Open Grade 7"');
+      expect(markup).toContain('aria-current="page"');
+      expect(markup).toContain('class="current"');
+      expect(markup).toContain('target="_blank"');
+      expect(markup).toContain(">Grade 7</a>");
+      expect(plan.importLines).toEqual([]);
+      expect(plan.supportFiles).toEqual([]);
+    }
+  );
 
   it("delegates Next server notFound to its actual framework implementation and honors keep-real policies", async () => {
     const root = await createSandbox();
