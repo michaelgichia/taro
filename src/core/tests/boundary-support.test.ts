@@ -366,6 +366,10 @@ describe("planBoundarySupport", () => {
       );
       const factory = register.mock.calls[0]![1];
       const delegated = await factory(async () => actual);
+      // An anonymous forwardRef callback hides the component identity from
+      // React and fails consumers' react/display-name rule. Preserve an
+      // actual named render function in both typed and untyped output.
+      expect(delegated.default.render.name).toBe("TaroNextLink");
       expect(delegated.useLinkStatus).toBe(actual.useLinkStatus);
       const markup = renderToStaticMarkup(
         React.createElement(
