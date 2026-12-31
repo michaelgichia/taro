@@ -953,6 +953,26 @@ async function collectComponentSourceFiles(
   return { skippedFiles, sourceFiles: componentSourceFiles };
 }
 
+function usesSynchronousJsxTarget(code: string, symbol: string): boolean {
+  let found = false;
+  try {
+    const ast = babelParser.parse(code, {
+      sourceType: "module",
+      plugins: TEST_MIGRATION_AST_PLUGINS,
+    });
+    walk(ast, (node) => {
+      if (
+        t.isJSXOpeningElement(node) &&
+        t.isJSXIdentifier(node.name, { name: symbol })
+      )
+        found = true;
+    });
+  } catch {
+    // Ordinary syntax/quality checks still handle invalid existing output.
+  }
+  return found;
+}
+
 async function generateForFile(params: {
   componentPath: string;
   projectRoot: string;
@@ -981,6 +1001,14 @@ async function generateForFile(params: {
       : undefined,
     importStyle: packageProfile?.conventions.importStyle,
   });
+  if (
+    targetPlan.findings.some(
+      (finding) =>
+        finding.category === "async-render" && finding.severity === "BLOCKING"
+    )
+  ) {
+    return normalizeFindings(targetPlan.findings);
+  }
   const componentScoreContext = await loadComponentScoreContext(componentPath);
   const normalizedComponentScoreContext =
     normalizeComponentScoreContextForOutput({
@@ -1269,9 +1297,11 @@ async function generateForFile(params: {
     analyzedRecording.intentGroups,
     {
       additionalImports: targetPlan.additionalImports,
+      preludeImports: targetPlan.preludeImports,
       outputPath,
       conventions,
       enableSetupOverrides: targetPlan.enableSetupOverrides,
+      awaitSetup: targetPlan.awaitSetup,
       setupPropsType: targetPlan.setupPropsType,
       runner: packageProfile?.effectiveRunner ?? "unknown",
       jestDomImportPath:
@@ -1312,6 +1342,21 @@ async function generateForFile(params: {
     }
   }
 
+  if (
+    targetPlan.awaitSetup &&
+    existingCode &&
+    usesSynchronousJsxTarget(existingCode, renderTarget.symbol)
+  ) {
+    return normalizeFindings([
+      ...findings,
+      {
+        severity: "BLOCKING",
+        category: "async-render",
+        message:
+          "Existing output renders the async target as JSX. Review/archive the incompatible draft before generating awaited Server Component output; a score alone cannot validate that render boundary.",
+      },
+    ]);
+  }
   let existingAssessment = null;
   if (existingCode) {
     existingAssessment = await assessOutputAgainstRecording({

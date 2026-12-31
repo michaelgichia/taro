@@ -123,6 +123,9 @@ export interface SurfaceVisitContext {
 
 export interface ComponentTargetPlan {
   additionalImports?: string[];
+  preludeImports?: string[];
+  asyncComponent?: boolean;
+  awaitSetup?: boolean;
   analyzedRecording: AnalyzedRecording;
   enableSetupOverrides?: boolean;
   setupPropsType?: string;

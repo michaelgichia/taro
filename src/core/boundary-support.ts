@@ -135,22 +135,51 @@ function buildNextLinkMockBlock(
   runner: TaroTestRunner,
   outputPath: string
 ): string {
-  const props = /\.[cm]?tsx?$/u.test(outputPath)
-    ? `{ href, children }: { href: string; children: import("react").ReactNode }`
-    : "{ href, children }";
+  // Use Next's real anchor and URL handling; isolate only automatic prefetch.
+  const typed = /\.[cm]?tsx?$/u.test(outputPath);
+  const typeArgs = typed
+    ? `<import("react").ComponentRef<typeof actual.default>, import("react").ComponentPropsWithoutRef<typeof actual.default>>`
+    : "";
+  const component = `  const Link = React.forwardRef${typeArgs}((props, ref) => React.createElement(actual.default, { ...props, ref, prefetch: false }))`;
   if (runner === "jest") {
+    const nextType = typed ? `<typeof import('next/link')>` : "";
+    const reactType = typed ? `<typeof import('react')>` : "";
     return [
-      `jest.mock('next/link', () => ({`,
-      `  __esModule: true,`,
-      `  default: (${props}) => <a href={href}>{children}</a>,`,
-      `}))`,
+      `jest.mock('next/link', () => {`,
+      `  const actual = jest.requireActual${nextType}('next/link')`,
+      `  const React = jest.requireActual${reactType}('react')`,
+      component,
+      `  return { ...actual, __esModule: true, default: Link }`,
+      `})`,
     ].join("\n");
   }
 
+  const nextType = typed ? `<typeof import('next/link')>` : "";
   return [
-    `vi.mock('next/link', () => ({`,
-    `  default: (${props}) => <a href={href}>{children}</a>,`,
-    `}))`,
+    `vi.mock('next/link', async (importOriginal) => {`,
+    `  const actual = await importOriginal${nextType}()`,
+    `  const React = await import('react')`,
+    component,
+    `  return { ...actual, default: Link }`,
+    `})`,
+  ].join("\n");
+}
+
+/** Observe the framework boundary without replacing its not-found semantics. */
+function buildNextNotFoundMockBlock(runner: TaroTestRunner): string {
+  if (runner === "jest") {
+    return [
+      `jest.mock('next/navigation', () => {`,
+      `  const actual = jest.requireActual('next/navigation')`,
+      `  return { ...actual, notFound: jest.fn(actual.notFound) }`,
+      `})`,
+    ].join("\n");
+  }
+  return [
+    `vi.mock('next/navigation', async (importOriginal) => {`,
+    `  const actual = await importOriginal<typeof import('next/navigation')>()`,
+    `  return { ...actual, notFound: vi.fn(actual.notFound) }`,
+    `})`,
   ].join("\n");
 }
 
@@ -559,6 +588,17 @@ export async function planBoundarySupport(params: {
       if (!plan.mockBlocks.includes(mockBlock)) {
         plan.mockBlocks.push(mockBlock);
       }
+      continue;
+    }
+
+    if (
+      target === "next/navigation" &&
+      importedBoundary.importedNames.length === 1 &&
+      importedBoundary.importedNames[0] === "notFound" &&
+      !boundaryProfiles.has(target)
+    ) {
+      const mockBlock = buildNextNotFoundMockBlock(boundaryMockRunner);
+      if (!plan.mockBlocks.includes(mockBlock)) plan.mockBlocks.push(mockBlock);
       continue;
     }
 

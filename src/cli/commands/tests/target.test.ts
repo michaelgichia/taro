@@ -243,6 +243,69 @@ describe("createTargetCommand", () => {
     );
   });
 
+  it("generates awaited explicit Server Component scenarios at the unchanged target gate", async () => {
+    const root = await createSandbox("async-scenarios");
+    const componentPath = join(root, "src", "BookPanel.tsx");
+    const scenarioPath = join(root, "scenarios.json");
+    const output = join(root, "src", "tests", "BookPanel.test.tsx");
+    await mkdir(dirname(componentPath), { recursive: true });
+    await writeFile(
+      componentPath,
+      'export async function BookPanel({name}: {name: string}) {return <section aria-label="Book"><h2>{await Promise.resolve(name)}</h2><p role="status">Ready</p></section>}'
+    );
+    await writeFile(
+      scenarioPath,
+      JSON.stringify({
+        version: 1,
+        renderMode: "await-server-component",
+        scenarios: ["Fictional book A", "Fictional book B"].map((name) => ({
+          name: `shows ${name}`,
+          props: { name },
+          steps: [
+            {
+              action: "assert",
+              query: { role: "heading", name },
+              matcher: { kind: "text", value: name },
+            },
+            {
+              action: "assert",
+              query: { role: "status" },
+              matcher: { kind: "text", value: "Ready" },
+            },
+          ],
+        })),
+      })
+    );
+    const implicit = await runTarget([componentPath], root);
+    expect(implicit.exitCode).toBe(1);
+    expect(implicit.stdout).toContain("[BLOCKING] async-render");
+    await expect(readFile(output, "utf8")).rejects.toThrow();
+    const explicit = await runTarget(
+      [componentPath, "--scenarios", scenarioPath],
+      root
+    );
+    expect(explicit.exitCode).toBe(0);
+    expect(explicit.logs).toContain("Score: 100/100 (A)");
+    const generated = await readFile(output, "utf8");
+    expect(generated).toContain("render(await BookPanel(overrides))");
+    expect(generated).toContain('await setup({"name":"Fictional book A"})');
+    expect(generated).toContain('await setup({"name":"Fictional book B"})');
+    const incompatible = generated.replace(
+      "render(await BookPanel(overrides))",
+      "render(<BookPanel {...overrides} />)"
+    );
+    await writeFile(output, incompatible);
+    const blocked = await runTarget(
+      [componentPath, "--scenarios", scenarioPath],
+      root
+    );
+    expect(blocked.exitCode).toBe(1);
+    expect(blocked.stdout).toContain(
+      "Existing output renders the async target as JSX"
+    );
+    expect(await readFile(output, "utf8")).toBe(incompatible);
+  });
+
   it("prefers a sibling tests directory when local test evidence exists", async () => {
     const root = await createSandbox("local-tests-folder");
     const componentPath = join(root, "src", "widgets", "Button.tsx");

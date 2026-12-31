@@ -297,6 +297,7 @@ export function describeBlockMultiIt(
     renderFunctionName?: string;
     helpers?: HelperBlockTemplate[];
     enableSetupOverrides?: boolean;
+    awaitSetup?: boolean;
     setupPropsType?: string;
     needsCleanup?: boolean;
   } = {}
@@ -308,12 +309,13 @@ export function describeBlockMultiIt(
     helperBlock(block)
   );
   const hasAnyUserEvents = itBlocks.some((block) => block.hasUserEvents);
+  const asyncPrefix = options.awaitSetup ? "async " : "";
   const setupBlock = [
     options.setupPropsType
-      ? `const setup = (overrides: ${options.setupPropsType}) => {`
+      ? `const setup = ${asyncPrefix}(overrides: ${options.setupPropsType}) => {`
       : options.enableSetupOverrides
-        ? `const setup = (overrides = {}) => {`
-        : `const setup = () => {`,
+        ? `const setup = ${asyncPrefix}(overrides = {}) => {`
+        : `const setup = ${asyncPrefix}() => {`,
     ...(hasAnyUserEvents ? [`  const user = userEvent.setup()`] : []),
     `  const renderResult = ${renderFunctionName}(${renderExpression})`,
     hasAnyUserEvents
@@ -322,9 +324,10 @@ export function describeBlockMultiIt(
     `}`,
   ].join("\n");
   const blocks = itBlocks.map((block) => {
+    const awaitPrefix = options.awaitSetup ? "await " : "";
     const setupInvocation = block.setupArgs
-      ? `setup(${block.setupArgs})`
-      : "setup()";
+      ? `${awaitPrefix}setup(${block.setupArgs})`
+      : `${awaitPrefix}setup()`;
     const setupLine = block.hasUserEvents
       ? `    const { user } = ${setupInvocation}\n`
       : `    ${setupInvocation}\n`;

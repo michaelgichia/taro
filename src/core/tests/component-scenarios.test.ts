@@ -15,14 +15,20 @@ afterEach(async () => {
   );
 });
 
-async function makePlan(scenarios: unknown, fixtureModule?: string, rawJson?: string) {
+async function makePlan(
+  scenarios: unknown,
+  fixtureModule?: string,
+  rawJson?: string,
+  source?: string
+) {
   const root = await mkdtemp(join(tmpdir(), "taro-explicit-scenarios-"));
   roots.push(root);
   const componentPath = join(root, "Status.tsx");
   const file = join(root, "scenarios.json");
   await writeFile(
     componentPath,
-    'export function Status({ status }: { status: "active" | "pending" }) { return <p role="status">{status}</p> }'
+    source ??
+      'export function Status({ status }: { status: "active" | "pending" }) { return <p role="status">{status}</p> }'
   );
   await writeFile(
     join(root, "fixture.ts"),
@@ -154,10 +160,14 @@ describe("explicit component scenarios", () => {
         renderExpression: plan.renderExpression,
         setupPropsType: plan.setupPropsType,
         additionalImports: plan.additionalImports,
+        preludeImports: plan.preludeImports,
       }
     ).code;
     expect(code).toContain(
       'import { make as scenarioFixture0 } from "./fixture"'
+    );
+    expect(code.indexOf("import { make as scenarioFixture0 }")).toBeLessThan(
+      code.indexOf("import { Status }")
     );
     expect(code).toContain("const fixture = scenarioFixture0({})");
     expect(code).toContain("setup(fixture.props)");
@@ -230,20 +240,33 @@ describe("explicit component scenarios", () => {
     ).rejects.toThrow();
   });
   it("rejects a prototype-related key before parsing can silently remove it", async () => {
-    const props = JSON.parse('{"status":"active","__proto__":{"injected":true}}');
-    await expect(makePlan([{ ...makeScenario("active"), props }])).rejects.toThrow("Prototype-related keys");
+    const props = JSON.parse(
+      '{"status":"active","__proto__":{"injected":true}}'
+    );
+    await expect(
+      makePlan([{ ...makeScenario("active"), props }])
+    ).rejects.toThrow("Prototype-related keys");
   });
 
   it("rejects numbers that overflow finite JSON representation", async () => {
-    const raw = JSON.stringify({ version: 1, scenarios: [makeScenario("active")] }).replace('"status":"active"', '"status":1e999');
-    await expect(makePlan([], undefined, raw)).rejects.toThrow("Scenario numbers must be finite");
+    const raw = JSON.stringify({
+      version: 1,
+      scenarios: [makeScenario("active")],
+    }).replace('"status":"active"', '"status":1e999');
+    await expect(makePlan([], undefined, raw)).rejects.toThrow(
+      "Scenario numbers must be finite"
+    );
   });
 
   it("rejects a directory masquerading as a fixture module", async () => {
     const root = await mkdtemp(join(tmpdir(), "taro-fixture-directory-"));
     roots.push(root);
     await mkdir(join(root, "fixture.ts"));
-    await expect(fixtureImports(root, join(root, "Component.test.tsx"), "fixture.ts", ["make"])).rejects.toThrow("inside the owning project");
+    await expect(
+      fixtureImports(root, join(root, "Component.test.tsx"), "fixture.ts", [
+        "make",
+      ])
+    ).rejects.toThrow("inside the owning project");
   });
 
   it("emits package-native CommonJS fixture imports and prevents arbitrary export identifiers", async () => {
@@ -265,5 +288,80 @@ describe("explicit component scenarios", () => {
         "bad();",
       ])
     ).rejects.toThrow();
+  });
+});
+
+const asyncStatus =
+  'export async function Status({ status }: { status: "active" | "pending" }) { return <p role="status">{await Promise.resolve(status)}</p> }';
+const awaitedScenarios = (scenarios: unknown) =>
+  JSON.stringify({
+    version: 1,
+    renderMode: "await-server-component",
+    scenarios,
+  });
+
+describe("explicit async Server Component scenarios", () => {
+  it("awaits the real component before RTL render and before all assertions", async () => {
+    const cases = [makeScenario("active"), makeScenario("pending")];
+    const plan = await makePlan(
+      cases,
+      undefined,
+      awaitedScenarios(cases),
+      asyncStatus
+    );
+    expect(
+      plan.findings.some((finding) => finding.severity === "BLOCKING")
+    ).toBe(false);
+    const code = generateTestFromGroups(
+      "Status",
+      plan.analyzedRecording.intentGroups,
+      {
+        queryResults: plan.queryResults,
+        scenarios: plan.scenarios,
+        renderTarget: plan.renderTarget,
+        renderExpression: plan.renderExpression,
+        setupPropsType: plan.setupPropsType,
+        awaitSetup: plan.awaitSetup,
+      }
+    ).code;
+    expect(code).toContain(
+      "const setup = async (overrides: Parameters<typeof Status>[0])"
+    );
+    expect(code).toContain(
+      "const renderResult = render(await Status(overrides))"
+    );
+    expect(code).toContain('await setup({"status":"active"})');
+    expect(code).toContain('await setup({"status":"pending"})');
+    expect(code).toContain(
+      "screen.getByRole('status')).toHaveTextContent(\"active\")"
+    );
+    expect(code).not.toContain("<Status");
+  });
+
+  it("rejects implicit async rendering and misuse of direct invocation for a synchronous component", async () => {
+    const cases = [makeScenario("active")];
+    await expect(
+      makePlan(cases, undefined, undefined, asyncStatus)
+    ).rejects.toThrow("await-server-component");
+    await expect(
+      makePlan(cases, undefined, awaitedScenarios(cases))
+    ).rejects.toThrow("await-server-component");
+  });
+
+  it("blocks direct invocation of an async module explicitly marked as client", async () => {
+    const cases = [makeScenario("active")];
+    const plan = await makePlan(
+      cases,
+      undefined,
+      awaitedScenarios(cases),
+      `"use client"; ${asyncStatus}`
+    );
+    expect(plan.findings).toContainEqual(
+      expect.objectContaining({
+        severity: "BLOCKING",
+        message: expect.stringContaining("async client component"),
+      })
+    );
+    expect(plan.awaitSetup).toBeUndefined();
   });
 });

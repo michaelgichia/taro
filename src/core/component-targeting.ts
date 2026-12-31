@@ -1246,6 +1246,40 @@ export async function inferComponentTargetPlan(params: {
       "Component AST should be available when definition resolves"
     );
   }
+  const asyncComponent = definition.node.async;
+  const clientComponent = ast.program.directives.some(
+    (directive) => directive.value.value === "use client"
+  );
+  const propsParameter = definition.node.params[0];
+  const unsupportedProps = propsParameter && definition.props.length === 0;
+  if (
+    asyncComponent &&
+    (clientComponent || unsupportedProps || !params.scenarioFile)
+  ) {
+    return {
+      analyzedRecording: buildAnalyzedRecording(definition.name, []),
+      findings: [
+        {
+          severity: "BLOCKING",
+          category: "async-render",
+          message: clientComponent
+            ? "An async client component cannot be targeted as an awaited Server Component."
+            : unsupportedProps
+              ? "An awaited Server Component requires destructured named props or no parameters; unresolved parameters cannot be invoked safely."
+              : "Async components require explicit scenarios with renderMode: await-server-component; inferred or Recorder render paths are not supported.",
+        },
+      ],
+      queryResults: [],
+      renderTarget: {
+        symbol: definition.name,
+        importPath: componentPath,
+        importKind: definition.importKind,
+        sourceTestFile: relative(projectRoot, outputPath),
+        helperNames: [],
+        usesWithin: false,
+      },
+    };
+  }
   const importBindings = buildImportBindings(ast);
   const boundaryImports = buildBoundaryImports(ast);
   const surface = collectComponentSurface(definition.roots, {
@@ -1308,6 +1342,7 @@ export async function inferComponentTargetPlan(params: {
 
   const plan: ComponentTargetPlan = {
     additionalImports,
+    asyncComponent,
     analyzedRecording: buildAnalyzedRecording(definition.name, groups),
     enableSetupOverrides: definition.props.length > 0,
     findings,

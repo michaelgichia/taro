@@ -140,3 +140,44 @@ For function-valued props, React nodes, or deterministic async collaborator fixt
 Explicit `forbidMocks`, `forbidBoundaryTargets`, or `boundaryPolicies` of `real-runtime` or `forbid` are honored before first-time scaffold inference. For example, keep a pure repo-local URL builder real rather than creating mock scaffolding for it. No grade, review, or scoring rule changes.
 
 Mock review distinguishes actual selected-test findings from repository history: `mock-instability` is checked against the selected code, while `repo-mock-instability` retains HIGH severity and identifies the owning historical test. Likewise, `repo-mock-lifecycle` records unrelated lifecycle exemplars without attributing a mutation to the candidate; matching test evidence and Recorder suite contracts still trigger `mock-lifecycle`. Neither the scoring rubric nor gate is changed. Fixture modules must be regular source files; prototype-related keys and non-finite numbers in raw scenario JSON are rejected before schema parsing.
+
+### Explicit async Server Component scenarios
+
+For an exported async function that resolves to JSX, use the existing explicit scenario format with the opt-in `renderMode` value:
+
+```json
+{
+  "version": 1,
+  "renderMode": "await-server-component",
+  "scenarios": [
+    {
+      "name": "shows the available book",
+      "props": { "name": "Fictional book" },
+      "steps": [
+        {
+          "action": "assert",
+          "query": { "role": "heading", "name": "Fictional book" },
+          "matcher": { "kind": "text", "value": "Fictional book" }
+        },
+        {
+          "action": "assert",
+          "query": { "role": "status" },
+          "matcher": { "kind": "text", "value": "Ready" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+The emitted setup awaits the real component (`render(await BookPanel(props))`), and each generated test awaits setup before querying or interacting with the rendered UI. This is an isolated async component test, not an emulation of the Next.js RSC Flight protocol, Suspense streaming, serialization, or a complete page with nested unresolved async components. The test runner must supply the framework's actual server-module resolution where required. Keep production server/client import boundaries in place; test-only framework resolution must not become a production alias.
+
+Generated `next/link` boundary support delegates to the installed framework's real Link component and preserves its named exports, forwarded ref, anchor attributes, and URL-object handling. Only automatic prefetch is disabled to isolate ambient router/network activity. As with other framework boundaries, this is not a browser navigation or network acceptance test.
+
+This mode requires a genuinely async export with no `"use client"` directive and with destructured named props (or no parameters). Inferred/Recorder-only async targets, synchronous targets with this opt-in and unresolved prop parameters fail closed. An existing synchronous JSX-target draft is not reused as accepted async output based on score alone; review/archive that incompatible draft before regeneration.
+
+`fixtureModule` imports precede the target module import so explicit repo-local fixture modules can register external collaborator mocks before the target loads. The factory still runs fresh per scenario and receives only validated JSON data. For authenticated server routes, supply a fixture that controls the external HTTP/provider/framework boundary; keep repo-local components, authorization logic and transport adapters real via the existing `real-runtime`/`forbidMocks` policy. The fixture must use the actual boundary's contract; a successful generation grade does not guarantee runtime success.
+
+### Server Action behavior through a real form
+
+Target the actual React form that invokes the action, not a non-JSX action module. Use the existing `fill`, `select` and `click` interaction steps and await visible success/error feedback with `findByRole` (`"wait": true`). Supply fresh external HTTP/provider/framework fixtures as needed and keep repo-local action handlers, form components and adapters real. This tests the actual action through the user's submit interaction; no direct action test or internal action mock is generated. Multi-export modules currently resolve one component; target separate owner component modules for independent form suites. Actual framework transport, cache revalidation and provider correctness still require integration acceptance outside RTL. Scoring, review and minimum gates are unchanged for both async component and form scenarios.
