@@ -140,7 +140,9 @@ function buildNextLinkMockBlock(
   const typeArgs = typed
     ? `<import("react").ComponentRef<typeof actual.default>, import("react").ComponentPropsWithoutRef<typeof actual.default>>`
     : "";
-  const component = `  const Link = React.forwardRef${typeArgs}((props, ref) => React.createElement(actual.default, { ...props, ref, prefetch: false }))`;
+  // Keep the delegated component named for React DevTools, stack traces and
+  // consumers' react/display-name lint gate (including generated TSX tests).
+  const component = `  const Link = React.forwardRef${typeArgs}(function TaroNextLink(props, ref) { return React.createElement(actual.default, { ...props, ref, prefetch: false }) })`;
   if (runner === "jest") {
     const nextType = typed ? `<typeof import('next/link')>` : "";
     const reactType = typed ? `<typeof import('react')>` : "";
