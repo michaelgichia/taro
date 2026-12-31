@@ -133,13 +133,38 @@ Use `target --scenarios <file.json>` for a single component when production call
 }
 ```
 
-Use JSON-compatible props matching the component's declared prop names. The generated TypeScript setup is typed against the actual component. Supported user actions are `click`, `fill`, and `select`; query by accessible role and optional name. Assertion kinds are `text`, `value`, `attribute`, `absent`, `enabled`, and `disabled`. An assertion can set `"wait": true` to use `findByRole` for an asynchronous positive outcome. Absent queries remain synchronous. Every scenario must finish with an observable assertion.
+Use JSON-compatible props matching the component's declared prop names. The generated TypeScript setup is typed against the actual component. Supported user actions are `click`, `fill`, and `select`; query by accessible role and optional name. Assertion kinds are `text`, `value`, `attribute`, `absent`, `enabled`, and `disabled`. An assertion can set `"wait": true` to use `findByRole` for an asynchronous positive outcome. Absent queries remain synchronous. Every DOM scenario must finish with an observable assertion.
 
 For function-valued props, React nodes, or deterministic async collaborator fixtures, declare a `fixtureModule` relative to the project root and a named `factory` on a scenario. The factory receives the JSON `props` input and returns an object with `props` for the real component and optionally `controls` for a deterministic collaborator boundary. The generator writes an ordinary import and invokes a fresh factory for each case; it never evaluates fixture code during generation. Absolute and escaping fixture paths, arbitrary expression names, and final unasserted controls are rejected. A pending-state assertion can set `"afterControl": "complete"` so Taro awaits `fixture.controls.complete()` inside RTL `act` before subsequent assertions. Use controls only for external collaborators, not internal UI state or behavior that should be exercised through an actual user action.
 
 Explicit `forbidMocks`, `forbidBoundaryTargets`, or `boundaryPolicies` of `real-runtime` or `forbid` are honored before first-time scaffold inference. For example, keep a pure repo-local URL builder real rather than creating mock scaffolding for it. No grade, review, or scoring rule changes.
 
 Mock review distinguishes actual selected-test findings from repository history: `mock-instability` is checked against the selected code, while `repo-mock-instability` retains HIGH severity and identifies the owning historical test. Likewise, `repo-mock-lifecycle` records unrelated lifecycle exemplars without attributing a mutation to the candidate; matching test evidence and Recorder suite contracts still trigger `mock-lifecycle`. Neither the scoring rubric nor gate is changed. Fixture modules must be regular source files; prototype-related keys and non-finite numbers in raw scenario JSON are rejected before schema parsing.
+
+### Setup-only and explicit render rejection outcomes
+
+A route or component can have no props but still depend on the environment, cookies, or another external collaborator. Use `setupFactory` and optional JSON `setupData`, distinct from the existing prop-producing `factory`. The repo-local setup function is awaited before rendering each case; it does not inject props or return an alternate component. Keep real application modules under the existing boundary policy. Reset external stubs in ordinary runner lifecycle hooks. The setup-only factory and prop-producing factory cannot be combined, and fixture controls still require a prop-producing factory.
+
+A render that intentionally fails (for example, a framework's real not-found error) can declare `renderRejection` instead of `steps`. At least one nonempty exact `message` or `digest` is required; arbitrary matcher code, extra keys, and mixed DOM steps are rejected. A synchronous target uses an exact `toThrow(expect.objectContaining(...))` assertion around RTL render; an awaited Server Component uses `await expect(setup()).rejects.toMatchObject(...)`. Fixture setup remains outside the assertion, so its own errors cannot satisfy the render-rejection expectation. A successful render or wrong error must fail the test.
+
+```json
+{
+  "version": 1,
+  "renderMode": "await-server-component",
+  "fixtureModule": "tests/route-boundary-fixture.ts",
+  "scenarios": [
+    {
+      "name": "denies the disabled route",
+      "props": {},
+      "setupFactory": "setMode",
+      "setupData": { "mode": "disabled" },
+      "renderRejection": { "digest": "NEXT_HTTP_ERROR_FALLBACK;404" }
+    }
+  ]
+}
+```
+
+Render-rejection and ordinary observable DOM scenarios may coexist as separate cases in the same file. A different pre-existing test is not automatically retained or overwritten for rejection scenarios, because DOM flow reconciliation cannot establish that it preserves a thrown outcome. Review/archive that output before regenerating. The existing scoring rubric, review, runtime and minimum gates still apply. Exact awaited or returned native rejection matchers are detected as strong assertions; missing, unawaited, negated or generic checks are not credited. Explicit keep-real policy is honored by component scoring as well as generation, while other runtime collaborators still require their normal evidence. A module mock preserves exports only when its own actual-module import is spread into its returned exports; unrelated mocks, comments, and semicolon style are not evidence. This is not an alternate test acceptance path. Use the actual framework error and never mock it to make the outcome pass.
 
 ### Explicit async Server Component scenarios
 

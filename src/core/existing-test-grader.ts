@@ -5,10 +5,7 @@ import {
 } from "#core/repo-contracts.ts";
 import { affectedShare, applyDeductions, GRADING_CAPS } from "#core/rubric.ts";
 import { toGrade } from "#core/score-utils.ts";
-import {
-  analyzeTestCode,
-  type TestCodeAnalysis,
-} from "#core/scorer.ts";
+import { analyzeTestCode, type TestCodeAnalysis } from "#core/scorer.ts";
 import type {
   ExistingTestGradeDimensions,
   ExistingTestGradeReason,
@@ -29,15 +26,11 @@ const POSITIONAL_ROLE_QUERY_REGEX =
   /\b(?:getAllByRole|queryAllByRole|findAllByRole)\s*\([^\n]*\)\s*\[\s*\d+\s*\]/g;
 const SHARED_MOCK_IMPORT_REGEX =
   /from\s+["'][^"']*(?:tests\/mocks|__mocks__)[^"']*["']/g;
-const PASSTHROUGH_MODULE_MOCK_REGEX =
-  /\b(?:vi|jest)\.mock\s*\([\s\S]*?\bimportOriginal\b[\s\S]*?\bconst\s+actual\s*=\s*await\s+importOriginal(?:<[^>]+>)?\s*\([\s\S]*?\)\s*;[\s\S]*?\breturn\s*\{[\s\S]*?\.\.\.\s*actual\b[\s\S]*?\}/g;
 const RENDER_HELPER_IMPORT_REGEX =
   /(?:renderWith[A-Z]\w*|from\s+["'][^"']*tests\/render[^"']*["'])/g;
 const SETUP_HELPER_REGEX =
   /\b(?:const|function)\s+(setup|build[A-Z]\w*|render[A-Z]\w*|open[A-Z]\w*|make[A-Z]\w*|create[A-Z]\w*Props|with[A-Z]\w*)\b/g;
 const BEFORE_EACH_REGEX = /\bbeforeEach\s*\(/g;
-const FULL_MODULE_MOCK_REGEX =
-  /\b(?:vi|jest)\.mock\s*\(\s*["'][^."'][^"']*["']\s*,/u;
 const MOCK_RESET_REGEX =
   /\.(?:mockClear|mockReset|mockRestore)\s*\(|\breset[A-Z]\w*\s*\(/g;
 const BASE_PROPS_REGEX = /\b(?:BASE|DEFAULT)_[A-Z0-9_]*PROPS\b|\bbaseProps\b/g;
@@ -152,10 +145,7 @@ function collectSignals(
     visibilityAssertionCount: countMatches(code, VISIBILITY_ASSERTION_REGEX),
     mockCallAssertionCount: countMatches(code, MOCK_CALL_ASSERTION_REGEX),
     sharedMockImportCount: countMatches(code, SHARED_MOCK_IMPORT_REGEX),
-    passthroughModuleMockCount: countMatches(
-      code,
-      PASSTHROUGH_MODULE_MOCK_REGEX
-    ),
+    passthroughModuleMockCount: analysis.passthroughModuleMockCount,
     setupHelperCount:
       countMatches(code, SETUP_HELPER_REGEX) +
       countMatches(code, BASE_PROPS_REGEX),
@@ -395,8 +385,8 @@ function collectAssertionReasons(
 }
 
 function collectMockReasons(
-  code: string,
   signals: ExistingTestGradeSignals,
+  analysis: TestCodeAnalysis,
   reasons: ExistingTestGradeReason[]
 ): void {
   if (signals.sharedMockImportCount > 0) {
@@ -421,10 +411,7 @@ function collectMockReasons(
     });
   }
 
-  if (
-    signals.passthroughModuleMockCount === 0 &&
-    FULL_MODULE_MOCK_REGEX.test(code)
-  ) {
+  if (analysis.replacementModuleMockCount > 0) {
     pushReason(reasons, {
       code: "module-mock-replaces-exports",
       dimension: "mockFidelity",
@@ -517,7 +504,7 @@ export function gradeExistingTest(
   collectRobustnessReasons(code, signals, analysis, reasons);
   collectReadabilityReasons(signals, reasons);
   collectAssertionReasons(signals, analysis, reasons);
-  collectMockReasons(code, signals, reasons);
+  collectMockReasons(signals, analysis, reasons);
   collectMaintainabilityReasons(signals, analysis, reasons);
   for (const issue of repoIssues) {
     const config = ISSUE_REASON_CONFIG[issue.code];

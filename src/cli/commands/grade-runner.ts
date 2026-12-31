@@ -3,10 +3,13 @@ import { dirname, resolve } from "node:path";
 
 import { toImportPath } from "#cli/commands/generate-paths.ts";
 import { logToStderr } from "#cli/commands/log.ts";
-import { loadComponentScoreContext } from "#core/component-score-context.ts";
+import {
+  applyExplicitBoundaryPolicy,
+  loadComponentScoreContext,
+} from "#core/component-score-context.ts";
 import { resolveOwnedPath } from "#core/package-root.ts";
 import { formatGradeLabel } from "#core/score-utils.ts";
-import { appendGeneratedTestRecord } from "#core/state.ts";
+import { appendGeneratedTestRecord, readTaroOverrides } from "#core/state.ts";
 import {
   findBestPackageProfile,
   normalizeGeneratedTestHistoryPath,
@@ -149,6 +152,7 @@ async function resolveRecordedComponentScoreContext(params: {
   projectRoot: string;
   recordingFile: string | null;
   testFile: string;
+  packagePath?: string;
   followUpComments: string[];
 }): Promise<ComponentScoreContext | null> {
   if (!params.recordingFile) {
@@ -165,8 +169,10 @@ async function resolveRecordedComponentScoreContext(params: {
     logToStderr(warning);
     return null;
   }
-  const componentScoreContext = await loadComponentScoreContext(
-    resolvedRecordingFile
+  const overrides = await readTaroOverrides(params.projectRoot);
+  const componentScoreContext = applyExplicitBoundaryPolicy(
+    await loadComponentScoreContext(resolvedRecordingFile),
+    overrides.packages?.[params.packagePath ?? "."]
   );
 
   return normalizeComponentScoreContextForOutput({
@@ -181,6 +187,7 @@ export async function scoreExistingTest(params: {
   testFile: string;
   code: string;
   recordingFile: string | null;
+  packagePath?: string;
 }): Promise<{ gradeResult: ScoreResult; followUpComments: string[] }> {
   const followUpComments: string[] = [];
   const componentScoreContext = await resolveRecordedComponentScoreContext({
@@ -225,6 +232,7 @@ export async function runGradeForTestFile(params: {
   const { gradeResult, followUpComments } = await scoreExistingTest({
     projectRoot: params.projectRoot,
     recordingFile: persistenceContext.recordingFile,
+    packagePath: persistenceContext.packagePath,
     testFile: resolvedTestFile,
     code,
   });

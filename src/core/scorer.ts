@@ -16,10 +16,12 @@ import {
   matchingLines,
 } from "#core/finding-scope.ts";
 import { isRepoOwnedImportPath } from "#core/import-path-utils.ts";
+import { preservesMockExports } from "#core/module-mock-evidence.ts";
 import {
   getSupportedTestingLibraryQueryFamily,
   isTestIdQueryMethod,
 } from "#core/query-policy.ts";
+import { isExactRejectionAssertion } from "#core/rejection-evidence.ts";
 import {
   detectRepoContractIssues,
   formatRepoContractReason,
@@ -184,6 +186,8 @@ export interface TestCodeAnalysis extends ScenarioAssertions {
   hasOverrideRenderHelper: boolean;
   duplicatedInlineRenderCount: number;
   mockTargets: Set<string>;
+  passthroughModuleMockCount: number;
+  replacementModuleMockCount: number;
   hasStandaloneUtilityDescribe: boolean;
 }
 
@@ -664,6 +668,7 @@ function collectTestBlockMetrics(
   const exactPresencePositions: number[] = [];
   let firstOutcomeStep = Infinity;
   let deferredUntil = -1;
+  const awaitedOrReturned = new Set<t.Node>([callback.body]);
 
   walk(callback.body, (candidate) => {
     const position = candidate.start ?? Infinity;
@@ -678,6 +683,13 @@ function collectTestBlockMetrics(
         (t.isCallExpression(candidate) && steps.isInteraction(candidate)))
     ) {
       firstOutcomeStep = position;
+    }
+    if (
+      position >= deferredUntil &&
+      (t.isAwaitExpression(candidate) || t.isReturnStatement(candidate)) &&
+      candidate.argument
+    ) {
+      awaitedOrReturned.add(candidate.argument);
     }
     if (!t.isCallExpression(candidate)) {
       return;
@@ -710,7 +722,11 @@ function collectTestBlockMetrics(
       return;
     }
 
-    if (STRONG_ASSERTION_MATCHERS.has(matcherName)) {
+    if (
+      STRONG_ASSERTION_MATCHERS.has(matcherName) ||
+      (position >= deferredUntil &&
+        isExactRejectionAssertion(candidate, awaitedOrReturned.has(candidate)))
+    ) {
       metrics.strongAssertionCount += 1;
       return;
     }
@@ -861,6 +877,11 @@ export function analyzeTestCode(
         /Partial\s*</u.test(code) && /\.\.\.overrides/u.test(code),
       duplicatedInlineRenderCount: 0,
       mockTargets: collectFallbackMockTargets(code),
+      passthroughModuleMockCount: 0,
+      replacementModuleMockCount: countMatches(
+        code,
+        /\b(?:vi|jest)\.mock\s*\(\s*["'][^."'][^"']*["']\s*,/gu
+      ),
       hasStandaloneUtilityDescribe: false,
     };
   }
@@ -868,6 +889,8 @@ export function analyzeTestCode(
   const testCallbacks: { callback: TestCallback; line?: number }[] = [];
   const describeBlocks: DescribeBlockMetrics[] = [];
   const mockTargets = new Set<string>();
+  let passthroughModuleMockCount = 0;
+  let replacementModuleMockCount = 0;
   const userEventImports = new Set(["userEvent"]);
   const fireEventImports = new Set(["fireEvent"]);
   const waitMethods = new Set(["waitFor", "waitForElementToBeRemoved"]);
@@ -996,6 +1019,12 @@ export function analyzeTestCode(
     const mockTarget = getMockTarget(candidate);
     if (mockTarget) {
       mockTargets.add(mockTarget);
+      if (candidate.arguments.length > 1) {
+        if (preservesMockExports(candidate, mockTarget))
+          passthroughModuleMockCount += 1;
+        else if (!isRelativeImportPath(mockTarget))
+          replacementModuleMockCount += 1;
+      }
     }
   });
 
@@ -1122,6 +1151,8 @@ export function analyzeTestCode(
       testBlocks.flatMap(({ inlineRenderSignatures }) => inlineRenderSignatures)
     ).size,
     mockTargets,
+    passthroughModuleMockCount,
+    replacementModuleMockCount,
     hasStandaloneUtilityDescribe: collectDescribeBlocks(
       code,
       describeBlocks,
@@ -1249,6 +1280,7 @@ function analyzeMockCompleteness(params: {
   for (const reference of params.componentImportReferences) {
     if (
       reference.guardrailReason ||
+      reference.explicitKeepReal ||
       hasMockTargetCoverage(reference.target, params.mockTargets)
     ) {
       continue;

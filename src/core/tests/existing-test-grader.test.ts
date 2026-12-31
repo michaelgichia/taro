@@ -150,3 +150,43 @@ describe("gradeExistingTest", () => {
     );
   });
 });
+
+describe("actual module-mock export evidence", () => {
+  const body = `describe("route", () => { it("shows the route", () => { render(<Route />); expect(screen.getByRole("status")).toHaveTextContent("Ready") }) })`;
+  it.each([
+    'vi.mock("next/navigation", async (importOriginal) => { const actual = await importOriginal<typeof import("next/navigation")>()\n return { ...actual, useRouter: vi.fn() } })',
+    'vi.mock("next/navigation", async (loadOriginal) => { const actual = await loadOriginal(); return { ...actual, useRouter: vi.fn() }; })',
+    'jest.mock("next/navigation", () => { const actual = jest.requireActual("next/navigation")\n return { ...actual, useRouter: jest.fn() } })',
+  ])(
+    "recognizes actual exports independent of semicolons and runner: %s",
+    (mock) => {
+      const grade = gradeExistingTest(`${mock}\n${body}`);
+      expect(grade.signals.passthroughModuleMockCount).toBe(1);
+      expect(grade.reasons).not.toContainEqual(
+        expect.objectContaining({ code: "module-mock-replaces-exports" })
+      );
+    }
+  );
+  it.each([
+    'vi.mock("next/navigation", () => ({ useRouter: vi.fn() }))',
+    'vi.mock("next/navigation", async (importOriginal) => { const actual = await importOriginal(); return { useRouter: vi.fn() } })',
+    'vi.mock("next/navigation", async (importOriginal) => { const actual = { useRouter: vi.fn() }; return { ...actual } })',
+    'jest.mock("next/navigation", () => { const actual = jest.requireActual("another-module"); return { ...actual } })',
+    'vi.mock("next/navigation", () => ({ useRouter: vi.fn() })); // const actual = await importOriginal(); return { ...actual }',
+  ])("does not credit a replacement module factory: %s", (mock) => {
+    const grade = gradeExistingTest(`${mock}\n${body}`);
+    expect(grade.signals.passthroughModuleMockCount).toBe(0);
+    expect(grade.reasons).toContainEqual(
+      expect.objectContaining({ code: "module-mock-replaces-exports" })
+    );
+  });
+  it("does not let a separate real module spread hide another package replacement", () => {
+    const grade = gradeExistingTest(
+      `vi.mock("next/navigation", async (importOriginal) => { const actual = await importOriginal()\n return { ...actual, useRouter:vi.fn() } })\n vi.mock("sdk", () => ({ session:vi.fn() }))\n${body}`
+    );
+    expect(grade.signals.passthroughModuleMockCount).toBe(1);
+    expect(grade.reasons).toContainEqual(
+      expect.objectContaining({ code: "module-mock-replaces-exports" })
+    );
+  });
+});

@@ -57,20 +57,43 @@ const steps = z.discriminatedUnion("action", [
   z.object({ action: z.literal("fill"), query, value: singleLine }).strict(),
   z.object({ action: z.literal("select"), query, value: singleLine }).strict(),
 ]);
+const renderRejection = z
+  .object({ message: singleLine.optional(), digest: singleLine.optional() })
+  .strict()
+  .refine(
+    (value) => Boolean(value.message || value.digest),
+    "Render rejection requires an exact message or digest"
+  );
 const scenario = z
   .object({
     name: singleLine,
     props: z.record(z.string(), z.unknown()),
     factory: fixtureIdentifier.optional(),
+    setupFactory: fixtureIdentifier.optional(),
+    setupData: z.record(z.string(), z.unknown()).optional(),
+    renderRejection: renderRejection.optional(),
     steps: z
       .array(steps)
       .min(1)
       .refine((entries) => {
         const last = entries.at(-1);
         return last?.action === "assert" && !last.afterControl;
-      }, "The final step must assert an observable outcome"),
+      }, "The final step must assert an observable outcome")
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => Boolean(value.steps) !== Boolean(value.renderRejection),
+    "Supply either DOM steps or an exact render rejection, never both"
+  )
+  .refine(
+    (value) => !(value.factory && value.setupFactory),
+    "Prop and setup-only factories are mutually exclusive"
+  )
+  .refine(
+    (value) => !value.setupData || Boolean(value.setupFactory),
+    "Setup data requires a setup-only factory"
+  );
 const scenarioFile = z
   .object({
     version: z.literal(1),
@@ -188,7 +211,10 @@ export async function applyExplicitComponentScenarios(
     projectRoot,
     outputPath,
     input.fixtureModule,
-    input.scenarios.flatMap((entry) => (entry.factory ? [entry.factory] : [])),
+    input.scenarios.flatMap((entry) => {
+      const factory = entry.factory ?? entry.setupFactory;
+      return factory ? [factory] : [];
+    }),
     importStyle
   );
   const names = new Set<string>();
@@ -208,8 +234,9 @@ export async function applyExplicitComponentScenarios(
         "Scenario props must match the component's declared prop names"
       );
     }
+    const steps = entry.steps ?? [];
     if (
-      entry.steps.some(
+      steps.some(
         (step) =>
           step.action === "assert" &&
           step.wait &&
@@ -220,13 +247,13 @@ export async function applyExplicitComponentScenarios(
     }
     if (
       !entry.factory &&
-      entry.steps.some((step) => step.action === "assert" && step.afterControl)
+      steps.some((step) => step.action === "assert" && step.afterControl)
     ) {
       throw new Error("A fixture control requires a scenario factory");
     }
     if (entry.factory && !declaredProps.length)
       throw new Error("Fixture factory requires component props");
-    const normalized = entry.steps.map((step) =>
+    const normalized = steps.map((step) =>
       normalizeStep(step, `explicit-step-${++index}`)
     );
     const group = {
@@ -249,7 +276,10 @@ export async function applyExplicitComponentScenarios(
         : undefined,
       fixtureSetup: entry.factory
         ? `const fixture = ${fixtures.names.get(entry.factory)}(${serializeProps(entry.props)})`
-        : undefined,
+        : entry.setupFactory
+          ? `await ${fixtures.names.get(entry.setupFactory)}(${serializeProps(entry.setupData ?? {})})`
+          : undefined,
+      renderRejection: entry.renderRejection,
     });
   }
   const allSteps = groups.flatMap((g) => g.steps);

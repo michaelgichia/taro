@@ -306,6 +306,82 @@ describe("createTargetCommand", () => {
     expect(await readFile(output, "utf8")).toBe(incompatible);
   });
 
+  it("generates explicit render rejection and does not retain a stronger-looking output that omits it", async () => {
+    const root = await createSandbox("render-rejection");
+    const componentPath = join(root, "src", "BookPanel.tsx");
+    const scenarioPath = join(root, "scenarios.json");
+    const output = join(root, "src", "tests", "BookPanel.test.tsx");
+    await mkdir(dirname(componentPath), { recursive: true });
+    await writeFile(
+      componentPath,
+      'export async function BookPanel() { if (process.env.MODE === "restricted") throw Object.assign(new Error("Restricted"), {digest:"RESTRICTED;404"}); return <p role="status">Ready</p> }'
+    );
+    await writeFile(
+      join(root, "fixture.ts"),
+      "export const mode = ({ mode }: { mode: string }) => { process.env.MODE = mode }"
+    );
+    await writeFile(
+      scenarioPath,
+      JSON.stringify({
+        version: 1,
+        renderMode: "await-server-component",
+        fixtureModule: "fixture.ts",
+        scenarios: [
+          {
+            name: "restricted",
+            props: {},
+            setupFactory: "mode",
+            setupData: { mode: "restricted" },
+            renderRejection: { digest: "RESTRICTED;404" },
+          },
+          {
+            name: "open",
+            props: {},
+            setupFactory: "mode",
+            setupData: { mode: "open" },
+            steps: [
+              {
+                action: "assert",
+                query: { role: "status" },
+                matcher: { kind: "text", value: "Ready" },
+              },
+            ],
+          },
+        ],
+      })
+    );
+    const explicit = await runTarget(
+      [componentPath, "--scenarios", scenarioPath],
+      root
+    );
+    const generated = await readFile(output, "utf8");
+    expect(explicit.thrown).toBeUndefined();
+    expect(generated).toContain(
+      'await expect(setup()).rejects.toMatchObject({"digest":"RESTRICTED;404"})'
+    );
+    expect(generated).toContain(
+      'await scenarioFixture0({"mode":"restricted"})'
+    );
+    expect(generated).toContain('await scenarioFixture0({"mode":"open"})');
+    expect(generated).toContain(
+      "screen.getByRole('status')).toHaveTextContent(\"Ready\")"
+    );
+    const incompatible = generated.replace(
+      'await expect(setup()).rejects.toMatchObject({"digest":"RESTRICTED;404"})',
+      "await setup()"
+    );
+    await writeFile(output, incompatible);
+    const blocked = await runTarget(
+      [componentPath, "--scenarios", scenarioPath],
+      root
+    );
+    expect(blocked.exitCode).toBe(1);
+    expect(blocked.stdout).toContain(
+      "Existing output differs from explicit render-rejection scenarios"
+    );
+    expect(await readFile(output, "utf8")).toBe(incompatible);
+  });
+
   it("prefers a sibling tests directory when local test evidence exists", async () => {
     const root = await createSandbox("local-tests-folder");
     const componentPath = join(root, "src", "widgets", "Button.tsx");

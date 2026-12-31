@@ -76,7 +76,10 @@ import {
   materializeBoundarySupport,
   planBoundarySupport,
 } from "#core/boundary-support.ts";
-import { loadComponentScoreContext } from "#core/component-score-context.ts";
+import {
+  applyExplicitBoundaryPolicy,
+  loadComponentScoreContext,
+} from "#core/component-score-context.ts";
 import { emitQuerySummary, generateTestFromGroups } from "#core/generator.ts";
 import { loadInput } from "#core/input-loader.ts";
 import { parseJsRecording } from "#core/js-parser.ts";
@@ -474,7 +477,10 @@ export const planGenerationActor = fromPromise(
       renderTarget: repoRenderTarget,
     });
     const componentScoreContext = resolvedRenderTargetFile
-      ? await loadComponentScoreContext(resolvedRenderTargetFile)
+      ? applyExplicitBoundaryPolicy(
+          await loadComponentScoreContext(resolvedRenderTargetFile),
+          packageProfile
+        )
       : null;
     const jsSuitePlan = rawJsSuitePlan
       ? applyRepoRenderTarget(rawJsSuitePlan, repoRenderTarget)

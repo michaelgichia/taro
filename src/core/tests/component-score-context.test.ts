@@ -4,7 +4,11 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { loadComponentScoreContext } from "#core/component-score-context.ts";
+import {
+  applyExplicitBoundaryPolicy,
+  loadComponentScoreContext,
+} from "#core/component-score-context.ts";
+import { scoreGeneratedTest } from "#core/scorer.ts";
 
 const tempRoots: string[] = [];
 
@@ -153,4 +157,56 @@ describe("loadComponentScoreContext", () => {
 
     await expect(loadComponentScoreContext(componentPath)).resolves.toBeNull();
   });
+});
+
+it("preserves explicit keep-real boundary evidence while an unconfigured external collaborator still requires a mock", async () => {
+  const root = await createWorkspace("keep-real");
+  const componentPath = join(root, "Route.tsx");
+  await writeFile(
+    componentPath,
+    `import { notFound } from "next/navigation"; import { read } from "@/helpers/read"; import { cookies } from "next/headers"; export function Route() {return <p>{read(cookies()) || notFound()}</p>}`
+  );
+  const raw = await loadComponentScoreContext(componentPath);
+  const configured = applyExplicitBoundaryPolicy(raw, {
+    boundaryPolicies: { "next/navigation": "real-runtime" },
+    forbidMocks: ["@/helpers/read"],
+  });
+  expect(configured?.componentImportReferences).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        target: "next/navigation",
+        explicitKeepReal: true,
+      }),
+      expect.objectContaining({
+        target: "@/helpers/read",
+        explicitKeepReal: true,
+      }),
+      expect.objectContaining({
+        target: "next/headers",
+        explicitKeepReal: false,
+      }),
+    ])
+  );
+  expect(
+    raw?.componentImportReferences?.every(
+      (reference) => reference.explicitKeepReal === undefined
+    )
+  ).toBe(true);
+  const score = scoreGeneratedTest(
+    `it("route", async () => { await expect(setup()).rejects.toMatchObject({digest:"NEXT_HTTP_ERROR_FALLBACK;404"}) })`,
+    configured ?? {}
+  );
+  expect(score.signals.missingMockCount).toBe(1);
+  expect(score.reasons).toContainEqual(
+    expect.objectContaining({
+      code: "missing-framework-mock",
+      message: expect.stringContaining('"next/headers"'),
+    })
+  );
+  expect(score.reasons).not.toContainEqual(
+    expect.objectContaining({
+      code: "missing-framework-mock",
+      message: expect.stringContaining('"next/navigation"'),
+    })
+  );
 });

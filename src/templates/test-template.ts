@@ -28,6 +28,7 @@ interface ImportBlockOptions {
   needsWithin?: boolean;
   needsWaitFor?: boolean;
   needsAct?: boolean;
+  needsScreen?: boolean;
 }
 
 function buildFrameworkImport(
@@ -65,7 +66,7 @@ export function importBlock(
     options.runner ?? "unknown",
     { needsCleanup: options.needsCleanup }
   );
-  const testingLibraryMembers = ["screen"];
+  const testingLibraryMembers = options.needsScreen === false ? [] : ["screen"];
   if (options.needsCleanup) {
     testingLibraryMembers.unshift("cleanup");
   }
@@ -273,6 +274,7 @@ interface ItBlockTemplate {
   hasUserEvents: boolean;
   setupArgs?: string | null;
   fixtureSetup?: string;
+  renderRejection?: { message?: string; digest?: string };
 }
 
 interface HelperBlockTemplate {
@@ -324,13 +326,19 @@ export function describeBlockMultiIt(
     `}`,
   ].join("\n");
   const blocks = itBlocks.map((block) => {
-    const awaitPrefix = options.awaitSetup ? "await " : "";
-    const setupInvocation = block.setupArgs
-      ? `${awaitPrefix}setup(${block.setupArgs})`
-      : `${awaitPrefix}setup()`;
-    const setupLine = block.hasUserEvents
-      ? `    const { user } = ${setupInvocation}\n`
-      : `    ${setupInvocation}\n`;
+    const setupCall = block.setupArgs ? `setup(${block.setupArgs})` : "setup()";
+    const setupInvocation = options.awaitSetup
+      ? `await ${setupCall}`
+      : setupCall;
+    const rejection = block.renderRejection;
+    const expectedError = rejection ? JSON.stringify(rejection) : null;
+    const setupLine = rejection
+      ? options.awaitSetup
+        ? `    await expect(${setupCall}).rejects.toMatchObject(${expectedError})`
+        : `    expect(() => ${setupCall}).toThrow(expect.objectContaining(${expectedError}))`
+      : block.hasUserEvents
+        ? `    const { user } = ${setupInvocation}`
+        : `    ${setupInvocation}`;
     const indented = indentLines(block.stepLines.join("\n"), 4);
     return [
       `  it('${escapeSingleQuote(block.name)}', async () => {`,

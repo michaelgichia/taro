@@ -22,6 +22,7 @@ export interface ScoreImportReference {
   importedNames: string[];
   kind: ScoreImportKind;
   guardrailReason: TaroBoundaryGuardrailReason | null;
+  explicitKeepReal?: boolean;
 }
 
 export type HighSignalBranchFamily =
