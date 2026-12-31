@@ -38,8 +38,10 @@ export interface GenerateFromGroupsOptions {
   renderHelper?: TaroRenderHelperProfile | null;
   renderExpression?: string | null;
   additionalImports?: string[];
+  preludeImports?: string[];
   moduleStatements?: string[];
   enableSetupOverrides?: boolean;
+  awaitSetup?: boolean;
   setupPropsType?: string;
 }
 

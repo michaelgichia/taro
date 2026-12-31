@@ -74,6 +74,7 @@ const scenario = z
 const scenarioFile = z
   .object({
     version: z.literal(1),
+    renderMode: z.literal("await-server-component").optional(),
     fixtureModule: singleLine.optional(),
     scenarios: z.array(scenario).min(1),
   })
@@ -167,7 +168,9 @@ export async function applyExplicitComponentScenarios(
   const input = scenarioFile.parse(
     JSON.parse(await readFile(file, "utf8"), (key, value: unknown) => {
       if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        throw new Error("Prototype-related keys are not permitted in scenarios");
+        throw new Error(
+          "Prototype-related keys are not permitted in scenarios"
+        );
       }
       if (typeof value === "number" && !Number.isFinite(value)) {
         throw new Error("Scenario numbers must be finite");
@@ -175,6 +178,12 @@ export async function applyExplicitComponentScenarios(
       return value;
     })
   );
+  const awaitSetup = input.renderMode === "await-server-component";
+  if (Boolean(plan.asyncComponent) !== awaitSetup) {
+    throw new Error(
+      "Explicit await-server-component render mode is required only for an async Server Component"
+    );
+  }
   const fixtures = await fixtureImports(
     projectRoot,
     outputPath,
@@ -278,16 +287,20 @@ export async function applyExplicitComponentScenarios(
         intentGroupCount: groups.length,
       },
     },
-    additionalImports: fixtures.imports,
+    additionalImports: [],
+    preludeImports: fixtures.imports,
     moduleStatements: [],
+    awaitSetup,
     enableSetupOverrides: declaredProps.length > 0,
     setupPropsType:
       declaredProps.length && /\.[cm]?tsx?$/u.test(outputPath)
         ? `Parameters<typeof ${plan.renderTarget.symbol}>[0]`
         : undefined,
-    renderExpression: declaredProps.length
-      ? `<${plan.renderTarget.symbol} {...overrides} />`
-      : `<${plan.renderTarget.symbol} />`,
+    renderExpression: awaitSetup
+      ? `await ${plan.renderTarget.symbol}(${declaredProps.length ? "overrides" : ""})`
+      : declaredProps.length
+        ? `<${plan.renderTarget.symbol} {...overrides} />`
+        : `<${plan.renderTarget.symbol} />`,
     scenarios,
     queryResults,
   };

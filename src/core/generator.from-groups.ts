@@ -41,8 +41,10 @@ export function generateTestFromGroups(
     renderHelper = null,
     renderExpression: configuredRenderExpression,
     additionalImports = [],
+    preludeImports = [],
     moduleStatements = [],
     enableSetupOverrides = false,
+    awaitSetup = false,
     setupPropsType,
   } = options;
   const importStyle = conventions?.importStyle ?? "esm";
@@ -282,6 +284,7 @@ export function generateTestFromGroups(
   const describeCode = describeBlockMultiIt(title, itBlocks, {
     renderExpression,
     renderFunctionName,
+    awaitSetup,
     helpers: helperBlocks,
     enableSetupOverrides:
       enableSetupOverrides ||
@@ -289,7 +292,7 @@ export function generateTestFromGroups(
     needsCleanup,
     setupPropsType,
   });
-  const importSection = [imports, ...additionalImports]
+  const importSection = [...preludeImports, imports, ...additionalImports]
     .filter((line) => line.trim().length > 0)
     .join("\n");
   const moduleSection = moduleStatements
